@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Стенд FM: прогнать программу под T-72 или RDS в v06x без окна.
+
+    stand/run.py t72|rds ПРОГ.COM [--file ИМЯ=путь ...] [--keys КАДР:клавиша,...]
+                    [--shot КАДР ...] [--max КАДР] [--out каталог] [--hdd образ]
+
+Образ квазидиска -- копия base/co-t72.edd: на нём рабочая T-72. Программа
+кладётся на C: и запускается автоматически:
+  t72 -- INITIALC.SUB с её именем;
+  rds -- INITIALC.SUB = RDS, RDS.COM = base/rds310.rom (RDS забирает
+         машину), AUTOEXEC.BAT RDS с именем программы.
+Клавиши -- имена SDL, как у keytyper (robotnik.chai). Снимки -- PNG телевизора
+в каталоге --out (по умолчанию -- рабочий каталог во временном).
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = os.path.join(FM, 'base')
+# v06x (github.com/svofski/vector06sdl): обычная сборка и сборка с блиттером ComboLite
+VSDL = os.environ.get('V06X_SRC', os.path.expanduser('~/src/vector06c-co-t72/tools/vector06sdl'))
+V06X = os.environ.get('V06X', os.path.join(VSDL, 'build', 'v06x'))
+V06X_BLIT = os.environ.get('V06X_BLIT', os.path.join(VSDL, '.worktrees', 'blit', 'build', 'v06x'))
+ROBOT = os.path.join(VSDL, 'scripts', 'robotnik.chai')
+ROM = os.path.join(BASE, 't72', 'os-t72f.rom')
+RDS = os.path.join(BASE, 'rds310.rom')
+KDIMG = os.path.join(FM, 'tools', 'kdimg.py')
+
+
+def sub(text):
+    b = text.replace('\n', '\r\n').encode('koi8-r') + b'\r\n'
+    return b + b'\x1a' * (128 - len(b) % 128)
+
+
+CPMIMG = os.path.join(os.path.dirname(KDIMG), 'cpmimg.py')
+
+
+def kd(img, *args):
+    subprocess.run([sys.executable, KDIMG] + list(args), check=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('os', choices=['t72', 'rds'])
+    ap.add_argument('prog')
+    ap.add_argument('--file', action='append', default=[])
+    ap.add_argument('--keys', default='')
+    ap.add_argument('--hold', type=int, default=0,
+                    help='держать каждую клавишу N кадров (0 -- как робот: 2 кадра)')
+    ap.add_argument('--shot', type=int, action='append', default=[])
+    ap.add_argument('--max', type=int, default=0)
+    ap.add_argument('--out')
+    ap.add_argument('--hdd')
+    ap.add_argument('--rom', help='образ T-72 (по умолчанию base/t72/os-t72f.rom; с НЖМД -- os-t72hx.rom)')
+    ap.add_argument('--blit', action='store_true',
+                    help='v06x с блиттером ComboLite (worktree blit): --combolite-vga --combolite-blit, '
+                         'картинка VGA -- в vga/ каждые 50 кадров')
+    ap.add_argument('--vga-every', type=int, default=50, help='с --blit: кадр VGA каждые N кадров')
+    ap.add_argument('--mouse', action='append', default=[],
+                    help='КАДР:X:Y:КНОПКИ -- мышь KTSerg (X 0..511, Y 0..255 снизу, 1 левая, 2 правая); '
+                         'v06x из worktree blit')
+    ap.add_argument('--v06x-arg', action='append', default=[])
+    ap.add_argument('--afdd', help='свой образ дискеты A: вместо base/co-t72.fdd')
+    ap.add_argument('--on-a', action='store_true',
+                    help='программу и --file -- на дискету A:, запуск «A:» и имя (установка FM на C:)')
+    ap.add_argument('--on-d', action='store_true',
+                    help='второй квазидиск D:: программу и --file -- на него, запуск «D:» и имя')
+    ap.add_argument('--d-cmd', action='store_true',
+                    help='с --on-d: запуск одной командой «D:ИМЯ» с C:')
+    ap.add_argument('--dump', action='append', default=[],
+                    help='КАДР:АДРЕС:ДЛИНА -- выгрузить память в dump-КАДР-АДРЕС.bin')
+    ap.add_argument('--regs', type=int, action='append', default=[],
+                    help='КАДР -- записать pc, sp в regs-КАДР.bin')
+    ap.add_argument('--phase', help='адрес байта фаз (0x103): печатать кадр каждой смены')
+    a = ap.parse_args()
+
+    d = a.out or tempfile.mkdtemp(prefix='fmstand-')
+    os.makedirs(os.path.join(d, 'out'), exist_ok=True)
+    edd = os.path.join(d, 'e.edd')
+    shutil.copy(os.path.join(BASE, 'co-t72.edd'), edd)
+    shutil.copy(a.afdd or os.path.join(BASE, 'co-t72.fdd'), os.path.join(d, 'a.fdd'))
+    for n in ('CO.SCR', 'RUND.COM', 'MEDIT.COM', 'MEDIT.HLP', 'VDE.COM', 'VDE.QRF',
+              'DEMO.PK2', 'ARC2.COM', 'CO.HLP'):
+        subprocess.run([sys.executable, KDIMG, 'del', edd, n],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    name = os.path.splitext(os.path.basename(a.prog))[0].upper()
+    afdd = os.path.join(d, 'a.fdd')
+    dedd = os.path.join(d, 'd.edd')
+    if a.on_d:
+        subprocess.run([sys.executable, KDIMG, 'format', dedd], check=True, stdout=subprocess.DEVNULL)
+    put = (lambda p, n: subprocess.run([sys.executable, CPMIMG, '--geom', 'fdd', 'put', afdd, p, n],
+                                       check=True, stdout=subprocess.DEVNULL)) if a.on_a else \
+          (lambda p, n: kd(dedd, 'put', dedd, p, n)) if a.on_d else \
+          (lambda p, n: kd(edd, 'put', edd, p, n))
+    put(a.prog, name + '.COM')
+    for f in a.file:
+        n, p = f.split('=', 1)
+        if a.on_d and not n.upper().startswith('FM.'):
+            kd(edd, 'put', edd, p, n)   # файлы сценария -- на C:, как всегда
+        else:
+            put(p, n)
+    if a.on_a:
+        name = 'A:\n' + name
+    if a.on_d:
+        name = ('D:' if a.d_cmd else 'D:\n') + name
+    tmp = os.path.join(d, 'sub.tmp')
+    if a.os == 't72':
+        open(tmp, 'wb').write(sub(name))
+        kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
+    else:
+        open(tmp, 'wb').write(sub('RDS'))
+        kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
+        kd(edd, 'put', edd, RDS, 'RDS.COM')
+        open(tmp, 'wb').write(sub(name))
+        kd(edd, 'put', edd, tmp, 'AUTOEXEC.BAT')
+
+    keys = {}
+    for k in filter(None, a.keys.split(',')):
+        f, n = k.split(':', 1)
+        keys.setdefault(int(f), []).append(n)
+    # Фазы: при каждой смене байта -- пара (фаза, кадр) в phases.bin (по 3
+    # байта: фаза, кадр младший, старший). print не годится: v06x на выходе
+    # падает, и буфер вывода теряется.
+    chai = ['global ph = 0', 'global phv = VectorInt()', 'def framefunc(frameno) {']
+    if a.phase:
+        chai += ['    var p = read_memory(%d, 0)' % int(a.phase, 0),
+                 '    if (p != ph) { ph = p; phv.push_back(p); phv.push_back(frameno %% 256); '
+                 'phv.push_back(frameno / 256); write_file("%s", phv) }' % os.path.join(d, 'phases.bin')]
+    for dmp in a.dump:
+        f, ad, ln = dmp.split(':')
+        fn = os.path.join(d, 'dump-%s-%s.bin' % (f, ad))
+        chai.append('    if (frameno == %d) { var v = VectorInt(); for (var i = 0; i < %d; ++i) '
+                    '{ v.push_back(read_memory(%d + i, 0)) } write_file("%s", v) }'
+                    % (int(f), int(ln, 0), int(ad, 0), fn))
+    for f in a.regs:
+        fn = os.path.join(d, 'regs-%d.bin' % f)
+        chai.append('    if (frameno == %d) { var v = VectorInt(); var p = read_register("pc"); var q = read_register("sp"); '
+                    'v.push_back(p %% 256); v.push_back(p / 256); v.push_back(q %% 256); v.push_back(q / 256); '
+                    'write_file("%s", v) }' % (f, fn))
+    for f, ns in sorted(keys.items()):
+        if a.hold:
+            seq = ', '.join(('"%s", 20' % n) if n[:1] in '\\' else
+                            '"\\001%s", %d, "\\002%s", 20' % (n, a.hold, n) for n in ns)
+        else:
+            seq = ', '.join('"%s", 20' % n for n in ns)
+        chai.append('    if (frameno == %d) { keytyper.types([%s]) }' % (f, seq))
+    for m in a.mouse:
+        f, x, y, b = (int(v, 0) for v in m.split(':'))
+        chai.append('    if (frameno == %d) { mouse(%d, %d, %d) }' % (f, x, y, b))
+    chai += ['    keytyper.onframe()', '}', 'add_callback("frame", framefunc)']
+    open(os.path.join(d, 'k.chai'), 'w').write('\n'.join(chai) + '\n')
+
+    if a.hdd and not a.rom and a.os == 't72':
+        a.rom = os.path.join(BASE, 't72', 'os-t72hx.rom')
+    mx = a.max or (max(a.shot) + 10 if a.shot else 3000)
+    exe = V06X_BLIT if a.blit or a.mouse else V06X
+    cmd = [exe, '--rom', os.path.abspath(a.rom) if a.rom else ROM, '--fdd', 'a.fdd', '--edd', 'e.edd', '--novideo', '--nosound',
+           '--script', ROBOT, '--script', 'k.chai', '--max-frame', str(mx)]
+    if a.on_d:
+        cmd += ['--edd', 'd.edd']
+    if a.hdd:
+        cmd += ['--hdd', a.hdd]
+    if a.blit:
+        os.makedirs(os.path.join(d, 'vga'), exist_ok=True)
+        cmd += ['--combolite-vga', '--combolite-blit', '--vga-dump', 'vga', '--vga-dump-every', str(a.vga_every)]
+    cmd += a.v06x_arg
+    for s in a.shot:
+        cmd += ['--save-frame', str(s)]
+    r = subprocess.run(cmd, cwd=d, stdout=open(os.path.join(d, 'log'), 'w'),
+                       stderr=subprocess.STDOUT)
+    for s in a.shot:
+        rb = os.path.splitext(os.path.basename(a.rom or ROM))[0]
+        p = os.path.join(d, 'out', '%s_%d.png' % (rb, s))
+        print(p if os.path.exists(p) else 'нет снимка %d' % s)
+    pf = os.path.join(d, 'phases.bin')
+    if os.path.exists(pf):
+        b = open(pf, 'rb').read()
+        prev = None
+        for i in range(0, len(b) - 2, 3):
+            f = b[i + 1] | b[i + 2] << 8
+            print('фаза %d с кадра %d%s' % (b[i], f, '' if prev is None else ' (+%d)' % (f - prev)))
+            prev = f
+    print('каталог:', d, 'код v06x:', r.returncode)
+
+
+if __name__ == '__main__':
+    main()

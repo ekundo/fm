@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""Сценарии FM на стенде: клавиши, снимок кадра, текст экрана.
+
+Каждый сценарий запускает FM под T-72 и/или RDS (stand/run.py), жмёт клавиши
+и в конце снимает кадр. Текст экрана читает scrtext.py, проверка -- есть ли
+нужные строки (и нет ли запрещённых) в заданной строке экрана или где угодно.
+Сравнение -- после свёртки кириллицы и латиницы одного начертания.
+
+Мерка объективная: строка на экране появляется, только если функция
+отработала. «Не упал» сценарием не считается.
+
+    python3 stand/check.py                  все сценарии, обе ОС
+    python3 stand/check.py view help        только эти
+    python3 stand/check.py --os t72         только T-72
+    python3 stand/check.py --hdd X.hdd      свой образ винчестера (иначе -- mkhdd())
+    python3 stand/check.py -v               текст экрана у каждого
+    python3 stand/check.py --keep DIR       каталоги прогонов -- в DIR
+
+Время -- в кадрах от готовности FM: T-72 -- кадр 500, RDS -- 900 (RDS
+сначала грузит себя). Клавиши под RDS держатся по 6 кадров (--hold 6).
+"""
+
+import argparse
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FM = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import scrtext  # noqa: E402
+
+READY = {'t72': 500, 'rds': 900}
+SH = '\\001Left Shift'                      # СС нажать ...
+SHU = '\\002Left Shift'                     # ... и отпустить
+
+
+def ss(k):
+    """СС+клавиша -- одним заходом keytyper, как в check-funcs.sh."""
+    return (SH, k, SHU)
+
+LINES = b'\r\n'.join(('%03d The quick brown fox jumps over lazy dog' % i).encode()
+                     for i in range(1, 80)) + b'\r\n\x1a'
+
+LONG = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
+                     for i in range(1, 921)) + b'\r\n\x1a'      # 44 КБ, три экстента
+
+
+class S:
+    """keys -- [(пауза, клавиша), ...]; wait -- кадров от последней клавиши до
+    снимка; expect/absent -- [(строка экрана или None, подстрока), ...];
+    files -- {имя: байты} на C:. Файлы сценариев зовутся A.*: в панели C:
+    они первые под обеими ОС (A.TXT раньше AUTOEXEC.BAT), курсор уже на них.
+    Без FM.SWP FM начинает на правой панели (A:), как CO с CO.PRM поставки;
+    c=True -- сначала ТАБ на левую (C:)."""
+
+    def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
+                 os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
+                 junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False):
+        if c:
+            keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
+        self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
+        self.wait, self.files, self.os, self.hdd = wait, files or {}, os_, hdd
+        self.junk = junk        # клетки «?» допустимы (указатель мыши и т. п.)
+        self.blit = blit        # с --blit: свой expect (вывод блиттера другой по делу)
+        self.kd2 = kd2                      # второй квазидиск D: (пустой; 'junk' -- не размечен)
+        self.on_a = on_a                    # FM -- на дискете A:, запуск с A:
+        self.afiles = afiles or {}          # {имя: (пользователь, байты)} -- на A:
+        self.rom = rom                      # свой образ T-72 (t72/<имя>)
+        self.dirjunk = dirjunk              # на A: за концом каталога -- E5 E5 и мусор
+        self.c_home = c_home                # только с домом на C: (пути C: в файлах сценария)
+        self.d_cmd = d_cmd                  # с on_d: запуск «D:FM» с C:, а не «D:» и «FM»
+        self.on_d = on_d                    # дом FM -- D: (FM.* на втором квазидиске)
+
+
+SCEN = [
+    S('mouse-right', [(20, 'm:46:220:0'), (0, 'm:46:220:2'), (0, 'm:46:220:0')],
+      [(3, '║CO      ·'), (22, '  1/ ')], blit=[(3, '■'), (22, '  1/ ')]),
+    S('mouse-bar', [(20, 'm:20:10:0'), (0, 'm:20:10:1'), (0, 'm:20:10:0')],
+      [(24, 'F1Вверх'), (2, 'Клавиши управления помощью')],
+      blit=[(24, 'F2Шрифт'), (2, 'Клавиши управления помощью')], wait=150),
+    S('mouse-bar7', [(20, 'm:325:10:0'), (0, 'm:325:10:1'), (0, 'm:325:10:0')], [(23, '"A"  "B"  "C"')], wait=150),
+    S('dir-junk', [], [(0, 'Файлов  32'), (2, '║ARC2     COM│')], absent=[(None, 'user 3'), (None, 'user 7')],
+      c=False, dirjunk=True),
+    # записи каталога из нулей (0001_Boot платы): не файлы, пустых строк нет
+    S('dir-zero', [], [(0, 'Файлов  32'), (2, '║ARC2     COM│')], absent=[(None, 'user 3'), (2, '║    ')],
+      c=False, dirjunk='zero'),
+    S('start', [], [(0, 'Диск  C'), (0, 'Диск  A'), (23, 'A>'), (24, '1Помощь'), (24, '9Настр.'), (24, '0Экран')],
+      c=False),
+    S('help', [(0, '1')], [(24, 'F1Вверх'), (2, 'Клавиши управления помощью')], wait=120),
+    # Помощь, когда панель у пользователя 1: FM.HLP -- у пользователя 0
+    S('help-u1', [(0, 'Return'), (150, '1')], [(24, 'F1Вверх'), (2, 'Клавиши управления помощью')],
+      c=False, afiles={'U1.TXT': (1, b'x' * 300)}, wait=150),
+    S('view', [(0, '3')], [(0, 'С-0001 П-000'), (2, '001 The quick'), (21, '020 The quick')],
+      files={'A.TXT': LINES}, wait=120),
+    S('view-f4', [(0, '3'), (120, 'F4'), (40, 'F4'), (40, 'F1')],
+      [(0, 'С-0002'), (2, '002 The quick'), (21, '021 The quick')],
+      files={'A.TXT': LINES}, wait=40),
+    # Поиск без находки: наверх -- строка, где кончился текст (CO 2FD0)
+    S('view-snf', [(0, '3'), (120, 'Right Alt'), (30, 'Q'), (10, 'Q'), (10, 'Return')],
+      [(0, 'С-0080')], absent=[(None, 'The quick')], files={'A.TXT': LINES}, wait=150),
+    # Поиск через куски по 8 записей и с совпадением первого знака без
+    # остального («0»), «ab» в «aab» не находится (без отката, как CO)
+    S('view-find2', [(0, '3'), (120, 'Right Alt'), (50, '0'), (30, '9'), (30, '1'), (30, '3'), (30, 'space'),
+                     (30, 'T'), (30, 'Return')],
+      [(0, 'С-0913'), (2, '0913 The quick')], files={'A.TXT': LONG}, wait=1100),
+    S('view-aab', [(0, '3'), (120, 'Right Alt'), (50, 'A'), (30, 'B'), (30, 'Return')],
+      [(0, 'С-0031')], files={'A.TXT': b'\r\n'.join(b'AAB' if i == 25 else b'l%d' % i
+                                                    for i in range(1, 31)) + b'\r\n\x1a'}, wait=150),
+    S('view-find', [(0, '3'), (120, 'Right Alt'), (30, 'Z'), (10, 'Z'), (10, 'Return'),
+                    (80, 'Escape'), (60, '3'), (120, 'Return')],
+      [(0, 'С-0030'), (2, 'line 30 ZZ')],
+      files={'A.TXT': b'\r\n'.join(b'line %d' % i if i != 30 else b'line 30 ZZ'
+                                   for i in range(1, 40)) + b'\r\n\x1a'},
+      wait=120),
+    S('view-wide', [(0, '3'), (120, 'F7')], [(0, 'A.TXT'), (2, '001 The quick brown fox jumps over lazy dog')],
+      files={'A.TXT': LINES}, wait=120),
+    S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')]),
+    # C: -> D: -> C: (быстрая запись на D:, быстрое чтение с D:), три экстента:
+    # копия на D:, правая панель на D:, C:A.TXT стереть, D:A.TXT -> C:, СТР 900
+    S('copy-dd', [(0, '5'), (100, 'D'), (40, 'Return'), (400, 'Tab'), (40, '7'), (60, 'Right'),
+                  (30, 'Right'), (30, 'Right'), (40, 'Return'), (150, 'Tab'), (40, '8'), (60, 'Left'),
+                  (40, 'Return'), (150, 'Tab'), (40, '5'), (100, 'C'), (40, 'Return'), (400, 'Tab'),
+                  (40, '3'), (150, 'F8'), (60, '9'), (20, '0'), (20, '0'), (20, 'Return')],
+      [(2, '0900 The quick'), (21, '0919 The quick')], files={'A.TXT': LONG}, kd2=True, wait=800),
+    # Ровно 16 КБ (экстент полон, следующего нет) C: -> D: без дисковода: ф.15
+    # на несуществующий экстент T-72 искала бы на A: -- ошибка диска
+    S('copy-16k', [(0, '5'), (100, 'D'), (40, 'Return'), (400, 'Tab'), (40, '7'), (60, 'Right'),
+                   (30, 'Right'), (30, 'Right'), (40, 'Return'), (150, '3'), (150, 'F8'), (60, '3'), (20, '4'), (20, '8'), (20, 'Return')],
+      [(2, '0348 The quick brown fox ju'), (3, '')], absent=[(None, 'Ошибка'), (None, 'БСВВ')],
+      files={'A.TXT': LONG[:16384]}, kd2=True, os_=('t72',), rom='os-t72k.rom', wait=800),
+    # FM только на дискете A:, запуск с A: -- ставит себя на C: и работает оттуда
+    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=300),
+    # D: не размечен (случайные байты): FM с A: ставится на C:, D: не трогает
+    S('install-dj', [], [(23, 'A>'), (24, '1Помощь')], absent=[(None, 'D:FM')], c=False, on_a=True,
+      kd2='junk', wait=300),
+    # выход «0» и снова FM: C:FM.COM системный -- T-72 должна его найти
+    S('rerun', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
+      os_=('t72',), wait=400),
+    S('rerun-a', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
+      os_=('t72',), c=False, on_a=True, wait=500),
+    # экран T-72 прокручен (сдвиг не FFh) -- FM ставит свой, шапка в строке 0
+    S('rerun-scr', [(0, '0'), (40, 'Y'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
+                    (120, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (120, 'F'), (20, 'M'), (20, 'Return')],
+      [(0, 'Диск  C'), (24, '1Помощь')], os_=('t72',), wait=500),
+    S('rerun-hx', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
+      os_=('t72',), rom='os-t72hx.rom', wait=400),
+    # команда с активной A: -- RDS после своего CCP читал C: с дискеты A:
+    S('ret-a', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')], [(23, 'A>'), (0, 'Диск  C')],
+      absent=[(None, '. user 1 dir'), (0, 'Файлов   4')], c=False, wait=900),
+    # команда у пользователя 1: T-72 читала 0004h (10h) как диск «Q:» и висла
+    S('ret-user', [(0, 'Return'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')],
+      [(23, '1A>'), (3, 'U1       TXT')], absent=[(None, 'Ошибка')], c=False, wait=900,
+      afiles={'U1.TXT': (1, b'x' * 300)}),
+    # СС+5 в самого себя (тот же диск, пользователь, имя) -- файл цел
+    S('copy-self', [(0, ss('5')), (60, 'A'), (10, '.'), (10, 'T'), (10, 'X'), (10, 'T'), (10, 'Return'),
+                    (60, 'C'), (40, 'Return'), (250, '3')],
+      [(2, '001 The quick')], files={'A.TXT': LINES}, wait=150),
+    # «0» без дисковода (ПЗУ k): FM.SCR нет -- гашение, без ошибки диска на A:
+    S('blank-nofdd', [(0, '0')], [], absent=[(None, 'Ошибка'), (None, 'Диск')], os_=('t72',),
+      rom='os-t72k.rom', c=False, wait=100),
+    # Р/Л как у CO под T-72: 0Fh/0Eh рисуются (✱ ♫) и занимают место, регистр
+    # переходит на следующую строку, в латинице C0-FF -> 40-7F
+    S('view-rl', [(0, '3'), (150, 'F2'), (50, 'Left'), (20, 'Left'), (20, 'Left'), (20, 'Return')],
+      [(2, '1 ·LAT'), (3, '║abc ABC'), (4, '║ABC · '), (4, 'БЦ'), (5, '║·ABC')],
+      blit=[(2, '1 *LAT'), (3, '║abc ABC'), (4, '║ABC ∙ '), (4, 'БЦ'), (5, '║*ABC')],
+      files={'A.TXT': b'line1 \x0fLAT\r\nabc ABC\r\n\xc1\xc2\xc3 \x0e abc\r\n\x0f\xc1\xc2\xc3\r\n\x1a'}, wait=150),
+    # Ф2 в панелях: набранная команда остаётся (CO 27F5)
+    S('f2-cmd', [(0, 'A'), (20, 'B'), (20, 'C'), (40, 'F2'), (80, 'Left'), (40, 'Return')],
+      [(23, 'C>ABC')], wait=80),
+    # «2»: заголовок как у CO 39D3 (колонка 12 панели); Ф1 в меню -- ничего
+    S('menu-f1', [(0, '2'), (150, 'F1'), (150, 'F1')],
+      [(0, 'Меню пользователя'), (2, 'E) Эхо')], absent=[(None, 'FM.BAT'), (None, 'FM      BAT'), (None, '?')],
+      files={'FM.MNU': 'E) Эхо\r\nECHO !.!\r\n0) Возврат\r\n\x1a'.encode('koi8-r')}, wait=150),
+    # история: команда, возврат, Ф3 -- она же в строке (HIST в окне КД, подкачка)
+    S('hist', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR')],
+      c=False, wait=60),
+    S('hist-2', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'E'), (20, 'R'), (20, 'A'),
+                 (20, 'space'), (20, 'Q'), (20, 'period'), (20, 'Q'), (20, 'Return'), (900, 'F3'), (40, 'F3')],
+      [(23, '>DIR')], absent=[(23, 'ERA')], c=False, wait=60),
+    # пакет меню: две команды -- FM.BAT на доме FM, после него FM снова
+    S('menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'Диск  C')], absent=[(None, 'FM       BAT')], c_home=True,
+      files={'FM.MNU': ('E) Пакет\r\nDIR\r\nT72:E C:FM.BAT\r\nRDS:ERA C:FM.BAT\r\nC:FM\r\n'
+                        '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=1500),
+    # дом FM -- D:: на C: ничего не ставится, перезапуск, история, помощь, копия
+    S('d-menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'Диск  C')], absent=[(None, 'FM       BAT')],
+      on_d=True, files={'FM.MNU': ('E) Пакет\r\nDIR\r\nT72:E D:FM.BAT\r\nRDS:ERA D:FM.BAT\r\nD:FM\r\n'
+                                  '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=1500),
+    # «D:FM» с C:, на C: FM нет: дом D: (RDS -- по ФУБ загрузки 004Ch)
+    S('d-cmd', [(0, '1')], [(24, 'F1Вверх'), (2, 'Клавиши управления помощью')],
+      absent=[(None, 'не найден')], on_d=True, d_cmd=True, wait=150),
+    S('d-start', [], [(0, 'Диск  C'), (24, '1Помощь')], absent=[(None, 'FM       OVL')],
+      c=False, on_d=True),
+    S('d-hist', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR')],
+      absent=[(None, 'FM       OVL')], c=False, on_d=True, wait=60),
+    S('d-help', [(0, '1')], [(24, 'F1Вверх'), (2, 'Клавиши управления помощью')], on_d=True, wait=120),
+    S('d-copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов  33 '), (2, '║║A        TXT')],
+      files={'A.TXT': LINES}, on_d=True, wait=250),
+    S('drives-d', [(0, '7')], [(23, '"A"  "B"  "C"  "D"')], kd2=True),
+    # «5» на D: -- буква приёмника, ВК; правая панель -- на D: (с «A» три шага),
+    # «3» -- копия читается
+    S('copy-d', [(0, '5'), (100, 'D'), (40, 'Return'), (250, 'Tab'), (40, '7'), (60, 'Right'),
+                 (30, 'Right'), (30, 'Right'), (40, 'Return'), (150, '3')],
+      [(0, 'Диск  D'), (2, '001 The quick'), (21, '020 The quick')],
+      files={'A.TXT': LINES}, kd2=True, wait=150),
+    S('free', [(0, ss('/'))], [(23, 'Байт')]),
+    S('tab', [(0, 'Tab')], [(23, 'C>')], c=False),
+    # «5»: приёмник, затем пользователь -- два ВК
+    S('copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов  33 '), (2, '║║A        TXT')],
+      files={'A.TXT': LINES}, wait=250),
+    S('rename', [(0, '6'), (60, 'Z'), (10, 'Return')], [(None, 'Z        TXT')],
+      absent=[(None, 'A        TXT')], files={'A.TXT': LINES}, wait=120),
+    # «8»: меню «Удалять  Выйти  Удалить "BAK"», курсор на «Выйти»
+    S('delete-menu', [(0, '8')], [(23, 'Удалять  Выйти  Удалить "BAK"')]),
+    S('delete', [(0, '8'), (60, 'Left'), (40, 'Return')], [],
+      absent=[(None, 'A        TXT')], files={'A.TXT': LINES}, wait=120),
+    # «8» на защищённом и системном: имя без признаков, отступы как у CO 153F/156D
+    S('del-ro', [(0, ss('2')), (120, 'Left'), (40, 'Left'), (40, 'Return'), (120, '8'), (60, 'Left'),
+                 (40, 'Return')], [(23, ' Файл A       TXT  Защищен    Удалять? (Y/N)')],
+      files={'A.TXT': LINES}, wait=80),
+    # файл с признаками «только чтение» и «системный»: буквы с признаком в
+    # старшем разряде -- знаки КОИ-8 (t, x -- «т», «ь»), у CO так же (снимок CO)
+    S('attr-panel', [(0, ss('2')), (120, 'Left'), (40, 'Left'), (40, 'Return'), (120, ss('2')),
+                     (120, 'Left'), (40, 'Return'), (120, 'Down')], [(2, 'A        тьT')],
+      files={'A.TXT': LINES}, os_=('t72',), wait=120),
+    S('del-sys', [(0, ss('2')), (120, 'Left'), (40, 'Return'), (120, '8'), (60, 'Left'),
+                  (40, 'Return')], [(23, ' Файл  A       TXT  Системный  Удалять? (Y/N)')],
+      files={'A.TXT': LINES}, wait=80),
+    # СС+5: имя копии, ВК, буква приёмника (сразу -- пользователь), ВК
+    S('copy-c', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return')],
+      [(None, 'X        TXT'), (None, 'A        TXT')],
+      files={'A.TXT': LINES}, wait=250),
+    S('tape', [(0, ss('6'))], [(23, 'По типу  С указанием'), (24, '6Запись'), (24, '3Просм7'), (24, '7Печать')]),
+    S('sysprm', [(0, '9')], [(23, 'Р.копир.  Диск"B"  Сорт.  Экран  Р.DIR')]),
+    # «Экран» без блиттера -- три поля, как CO; умолчания -- CO.PRM поставки
+    S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон 00  Символы 38  Пауза 0F')], c=False,
+      blit=[(23, 'Панели C0  Рамки F8  Символы FF  Фон 00  Пауза 0F')]),
+    # отметка (7Fh) видна и с блиттером: в его шрифте 7Fh пуст, FM ставит ■
+    S('mark', [(0, 'Down'), (20, 'F8'), (20, 'F8')], [(2, '║A '), (3, '·'), (4, '·'), (22, '  2/ ')],
+      blit=[(3, '■'), (4, '■'), (22, '  2/ ')], files={'A.TXT': LINES}),
+    # винчестер (образ -- mkhdd(): дискеты 1..3, A.TXT на 1 и 3, B.COM на 2)
+    # список дискет -- ВК на «..» (курсор на ней после старта); только A:/B:
+    S('hdd-list', [(0, 'Return')], [(None, '0000│Дисковод'), (None, '0001│ПРОВЕРКА'),
+                                   (24, '1       2       3'), (24, '5       6Метка  7       8')],
+      hdd=True, wait=150, c=False),
+    # «..» на A: с дискетой НЖМД (затея владельца): первой строкой, ВК -- список
+    # дискет, как СС+7; файлов в счёте не прибавляет
+    S('hdd-up', [], [(0, 'Диск  A Файлов   1'), (2, '║..          │')], hdd=True, c=False),
+    # мышь в списке дискет: щелчок -- курсор на строку (0003), двойной -- открыть
+    S('hdd-click', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (0, 'm:340:203:0')],
+      [(None, '0001│ПРОВЕРКА')], absent=[(None, 'A        TXT')], hdd=True, wait=100, c=False),
+    S('hdd-click-go', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (0, 'm:340:203:0'), (60, 'Return')],
+      [(1, '0003'), (3, '║A        TXT')], hdd=True, wait=200, c=False),
+    S('hdd-dbl', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (-15, 'm:340:203:0'),
+                  (-15, 'm:340:203:1'), (-15, 'm:340:203:0')],   # шаг стенда 20 кадров, окно -- 25
+      [(1, '0003'), (3, '║A        TXT')], hdd=True, wait=200, c=False),
+    # выбор дискеты: сразу пустая панель (каталог -- потом); снимок через 20 кадров (блиттер)
+    S('hdd-empty', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (-15, 'm:340:203:0'),
+                    (-15, 'm:340:203:1'), (-15, 'm:340:203:0')],
+      [(2, '║            │            │            ║')], absent=[(None, '0001│')], hdd=True, wait=0, c=False, junk=True),
+    # «5» в списке без платы ComboLite (стенд): ничего, список на месте
+    S('hdd-5', [(0, 'Return'), (150, 'Down'), (20, '5')], [(None, '0001│ПРОВЕРКА'), (24, '5       6Метка')],
+      absent=[(None, 'ComboLite')], hdd=True, wait=100, c=False),
+    # СС+7 -- сразу номер дискеты (у CO -- УС+СС+7)
+    S('hdd-num', [(0, ss('7'))], [(23, 'Номер дискеты')], hdd=True, c=False),
+    # одна дискета на двух буквах -- обмен: B: 0002, потом на B: 0001 (она на A:) -- A: получает 0002
+    S('hdd-swap', [(0, '7'), (60, 'Left'), (30, 'Return'), (150, ss('7')), (40, '2'), (20, 'Return'), (200, ss('7')), (40, '1'),
+                   (20, 'Return')], [(1, '═ 0001 ПРОВЕРКА ══╗╔'), (1, '═ 0002 ══╗'), (0, 'Диск  B'), (0, 'Диск  A')],
+      hdd=True, wait=250),
+    S('hdd-bar', [(0, 'Escape')], [(24, '6Поиск'), (24, '7Hdd'), (24, '3ПросК7')], absent=[(24, '6Запись')], hdd=True),
+    S('hdd-find', [(0, ss('6')), (60, 'A'), (20, 'Return')],
+      [(23, 'Найдено 2'), (2, '0001│A       .TXT│ПРОВЕРКА'), (3, '0003│A       .TXT')], hdd=True, wait=200),
+    # ВК на находке: панель C: уходит на A: с этой дискетой, курсор на файле
+    S('hdd-find-go', [(0, ss('6')), (60, 'A'), (20, 'Return'), (200, 'Down'), (20, 'Return')],
+      [(0, 'Диск  A'), (1, '0003'), (2, '║..'), (3, '║A        TXT'), (23, 'A>')], hdd=True, wait=200),
+]
+
+
+def mkimg(tmp, name, data):
+    p = os.path.join(tmp, name)
+    open(p, 'wb').write(data)
+    return p
+
+
+def mkhdd(tmp):
+    """Винчестер на три дискеты: A.TXT на 1 и 3, B.COM на 2, метка у 1."""
+    mk = os.path.join(FM, 'tools', 'mkhdd.py')
+    h = os.path.join(tmp, 'check.hdd')
+    a = mkimg(tmp, 'A.TXT', LINES)
+    b = mkimg(tmp, 'B.COM', b'\xc9' * 128)
+    for args in (['create', h, '--disks', '3'], ['put', h, '1', a], ['put', h, '2', b],
+                 ['put', h, '3', a], ['label', h, '1', 'ПРОВЕРКА']):
+        subprocess.run([sys.executable, mk] + args, check=True, stdout=subprocess.DEVNULL)
+    return h
+
+
+def mkfdd(d, afiles, dirjunk=False):
+    """Копия дискеты стенда с файлами afiles {имя: (пользователь, байты)}.
+    dirjunk: за последней занятой записью -- пустая (E5 E5) и мусор с
+    пользователями 0, 3, 7 (как на старых дискетах: каталог не размечен)."""
+    sys.path.insert(0, os.path.join(FM, 'tools'))
+    import cpmimg
+    f = os.path.join(d, 'a-own.fdd')
+    shutil.copy(os.path.join(FM, 'base', 'co-t72.fdd'), f)
+    if dirjunk:
+        import random
+        rnd = random.Random(1)
+        img = bytearray(open(f, 'rb').read())
+        g = cpmimg.FDD
+        at = lambda i: g.data_start + i * 32
+        i = max(k for k in range(g.dir_entries) if img[at(k)] != 0xE5) + 1
+        if dirjunk == 'zero':            # как на 0001_Boot платы: записи из нулей
+            for k in range(i, i + 4):
+                img[at(k):at(k) + 32] = bytes(32)
+            i += 4
+        img[at(i):at(i) + 32] = b'\xe5' * 32
+        for k, u in ((i + 1, 0), (i + 2, 3), (i + 3, 7), (i + 4, 0)):
+            img[at(k)] = u
+            img[at(k) + 1:at(k) + 32] = bytes(rnd.randrange(256) for _ in range(31))
+        open(f, 'wb').write(img)
+    for n, (u, data) in afiles.items():
+        p = mkimg(d, n, data)
+        subprocess.run([sys.executable, cpmimg.__file__, '--geom', 'fdd', 'put', f, p, n],
+                       check=True, stdout=subprocess.DEVNULL)
+        img = bytearray(open(f, 'rb').read())
+        nm, ex = cpmimg.parse_name(n)
+        key = (nm + ex).encode()
+        g = cpmimg.FDD
+        for i in range(g.dir_entries):
+            o = g.data_start + i * 32
+            if img[o] == 0 and bytes(c & 0x7f for c in img[o + 1:o + 12]) == key:
+                img[o] = u
+        open(f, 'wb').write(img)
+    return f
+
+
+def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=False):
+    d = tempfile.mkdtemp(prefix='fmchk-', dir=keep)
+    t = READY[osn]
+    keys, mice = [], []
+    for gap, k in sc.keys:              # k -- клавиша или кортеж: одним заходом
+        t += gap                        # «m:x:y:кнопки» -- мышь
+        ks = k if isinstance(k, tuple) else (k,)
+        keys += ['%d:%s' % (t, x) for x in ks if not x.startswith('m:')]
+        mice += ['%d:%s' % (t, x[2:]) for x in ks if x.startswith('m:')]
+        t += 20 * len(ks)
+    shot = t + sc.wait
+    cmd = [sys.executable, os.path.join(HERE, 'run.py'), osn, fmcom,
+           '--file', 'FM.OVL=' + fmovl, '--file', 'FM.HLP=' + fmhlp, '--shot', str(shot), '--max', str(shot + 3),
+           '--out', d]
+    if keys:
+        cmd += ['--keys', ','.join(keys)]
+    for m in mice:
+        cmd += ['--mouse', m]
+    if osn == 'rds':
+        cmd += ['--hold', '6']
+    if blit:                            # кадр VGA ровно в кадр снимка
+        cmd += ['--blit', '--vga-every', str(shot)]
+    if sc.hdd:
+        h = os.path.join(d, 'h.hdd')
+        shutil.copy(hdd, h)
+        cmd += ['--hdd', h]
+    if sc.on_a:
+        cmd += ['--on-a']
+    elif on_d or sc.on_d:
+        cmd += ['--on-d']
+        if sc.d_cmd:
+            cmd += ['--d-cmd']
+    if sc.rom:
+        cmd += ['--rom', os.path.join(FM, 'base', 't72', sc.rom)]
+    if sc.afiles or sc.dirjunk:
+        cmd += ['--afdd', mkfdd(d, sc.afiles, sc.dirjunk)]
+    if sc.kd2 and not (on_d or sc.on_d):
+        e2 = os.path.join(d, 'd.edd')
+        if sc.kd2 == 'junk':
+            with open(e2, 'wb') as f:
+                f.write(random.Random(72).randbytes(262144))
+        else:
+            subprocess.run([sys.executable, os.path.join(FM, 'tools', 'kdimg.py'), 'format', e2],
+                           check=True, stdout=subprocess.DEVNULL)
+        cmd += ['--v06x-arg=--edd', '--v06x-arg=' + e2]
+    files = os.path.join(d, 'files')
+    os.makedirs(files, exist_ok=True)
+    for n, data in sc.files.items():
+        cmd += ['--file', '%s=%s' % (n, mkimg(files, n, data))]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if blit:
+        v = os.path.join(d, 'vga', 'vga%06d.ppm' % shot)
+        if not os.path.exists(v):
+            return False, ['нет кадра VGA (v06x упал?)'], [], d
+        pix, o = scrtext.ppm(v), (0, 0)
+        text, inv = scrtext.screen(None, fmcom, pix=pix, t72=scrtext.t72cells(), ox=0, oy=0)
+    else:
+        png = [f for f in os.listdir(os.path.join(d, 'out')) if f.endswith('_%d.png' % shot)]
+        if not png:
+            return False, ['нет снимка (v06x упал?)'], [], d
+        pix, o = scrtext.png(os.path.join(d, 'out', png[0])), ()
+        text, inv = scrtext.screen(None, fmcom, pix=pix)
+    ft = [scrtext.fold(s) for s in text]
+    bad = []
+    # стрелка мыши: где её оставил сценарий; с блиттером без мыши -- посреди экрана
+    skip = None
+    if mice:
+        mx, my = (int(v) for v in mice[-1].split(':')[1:3])
+        skip = scrtext.pointer(mx, my)
+    elif blit:
+        skip = scrtext.pointer(256, 128)
+    cells, edge = scrtext.garbage(text, pix, *o, skip=skip)
+    if cells and not sc.junk:
+        bad.append('мусор: %d клеток не знаки (первая -- строка %d, колонка %d)' % ((len(cells),) + cells[0]))
+    if edge:
+        bad.append('мусор: %d точек вне сетки 80 x 25' % edge)
+    for row, sub in (sc.blit if blit and sc.blit is not None else sc.expect):
+        f = scrtext.fold(sub)
+        ok = f in ft[row] if row is not None else any(f in s for s in ft)
+        if not ok:
+            bad.append('нет «%s»%s' % (sub, '' if row is None else ' в строке %d' % row))
+    for row, sub in sc.absent:
+        f = scrtext.fold(sub)
+        hit = f in ft[row] if row is not None else any(f in s for s in ft)
+        if hit:
+            bad.append('лишнее «%s»%s' % (sub, '' if row is None else ' в строке %d' % row))
+    return not bad, bad, text, d
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('names', nargs='*')
+    ap.add_argument('--os', choices=['t72', 'rds'])
+    ap.add_argument('--hdd')
+    ap.add_argument('--fm', default=os.path.join(FM, 'out'), help='каталог с FM.COM и FM.OVL')
+    ap.add_argument('--keep')
+    ap.add_argument('-v', action='store_true')
+    ap.add_argument('--blit', action='store_true', help='с блиттером ComboLite: текст и мусор -- по кадру VGA')
+    ap.add_argument('--on-d', action='store_true', help='дом FM -- второй квазидиск D:')
+    a = ap.parse_args()
+
+    # копия сборки: соседняя пересборка в out/ не должна менять прогон на ходу
+    tmp = tempfile.mkdtemp(prefix='fmchk-bin-')
+    fmcom = shutil.copy(os.path.join(a.fm, 'FM.COM'), tmp)
+    fmovl = shutil.copy(os.path.join(a.fm, 'FM.OVL'), tmp)
+    fmhlp = shutil.copy(os.path.join(a.fm, 'FM.HLP'), tmp)
+    if a.keep:
+        os.makedirs(a.keep, exist_ok=True)
+
+    hdd = a.hdd
+    if not hdd and any(sc.hdd for sc in SCEN):
+        hdd = mkhdd(tmp)
+    fails = 0
+    for sc in SCEN:
+        if a.names and sc.name not in a.names:
+            continue
+        for osn in sc.os:
+            if a.os and osn != a.os:
+                continue
+            if sc.c_home and a.on_d:
+                continue
+            ok, bad, text, d = run1(sc, osn, fmcom, fmovl, fmhlp, hdd, a.keep, a.v, a.blit, a.on_d)
+            print('%-4s %-12s %s' % (osn, sc.name, 'да' if ok else 'НЕТ: ' + '; '.join(bad)))
+            if a.v or not ok:
+                for i, s in enumerate(text):
+                    print('   %2d|%s' % (i, s))
+            fails += not ok
+            if not a.keep:
+                shutil.rmtree(d, ignore_errors=True)
+    # блиттер: мусор в каждом кадре VGA -- на старте и после прокрутки T-72
+    # blit-space: пробел туда и обратно, каждый кадр (мусор держался один кадр)
+    for name, extra in (('blit-junk', ['--max', '500']), ('blit-scroll', ['--max', '800', '--scroll', '87']),
+                        ('blit-space', ['--max', '760', '--every', '1', '--from', '590',
+                                        '--keys', '600:Space,680:Space'])):
+        if (a.names and name not in a.names) or a.os == 'rds' or a.on_d:
+            continue
+        for _ in range(3):                      # v06x иногда падает -- ещё раз
+            r = subprocess.run([sys.executable, os.path.join(HERE, 'blitjunk.py'), '--fm', tmp,
+                                '--every', '10'] + extra, capture_output=True, text=True)
+            if r.returncode != 2:
+                break
+        ok = r.returncode == 0
+        print('%-4s %-12s %s' % ('t72', name, 'да' if ok else 'НЕТ: ' + r.stdout.strip().replace('\n', '; ')))
+        fails += not ok
+    # blit-sys: с блиттером пробел -- экран системы виден в её цветах, не чёрный
+    # (fm-nc4: RDS брала «цвета системы» из палитры, которую FM уже погасил)
+    for osn in ('t72', 'rds'):
+        if (a.names and 'blit-sys' not in a.names) or (a.os and a.os != osn) or a.on_d:
+            continue
+        lit = None
+        for _ in range(3):
+            d = tempfile.mkdtemp(prefix='fmsys-')
+            subprocess.run([sys.executable, os.path.join(HERE, 'run.py'), osn, os.path.join(tmp, 'FM.COM'),
+                            '--file', 'FM.OVL=' + os.path.join(tmp, 'FM.OVL'),
+                            '--file', 'FM.HLP=' + os.path.join(tmp, 'FM.HLP'), '--blit', '--vga-every', '20',
+                            '--keys', '560:Space', '--max', '642', '--out', d],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            f = os.path.join(d, 'vga', 'vga000640.ppm')
+            if os.path.exists(f):
+                px = open(f, 'rb').read()
+                px = px[px.index(b'255\n') + 4:]
+                lit = sum(1 for k in range(0, len(px), 3) if px[k] | px[k + 1] | px[k + 2])
+            shutil.rmtree(d, ignore_errors=True)
+            if lit is not None:
+                break
+        ok = bool(lit and lit > 1000)
+        print('%-4s %-12s %s' % (osn, 'blit-sys', 'да' if ok else 'НЕТ: экран системы чёрный (%s точек)' % lit))
+        fails += not ok
+    shutil.rmtree(tmp, ignore_errors=True)
+    print('не прошло: %d' % fails if fails else 'всё прошло')
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

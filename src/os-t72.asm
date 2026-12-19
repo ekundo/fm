@@ -1,0 +1,406 @@
+; Драйвер ОС для MicroDOS T-72 (сборки ImproverX f, h, hx, k). Встаёт в OSDRV,
+; входы -- в layout.inc. Разбор -- docs/fm-design.md, разделы 1 и 5.
+
+        INCLUDE layout.inc
+        ORG  OSDRV
+        JMP  T_INIT
+        JMP  T_KEY
+        JMP  T_WOFF
+        JMP  T_WON
+        JMP  T_PAL
+        JMP  T_DONE
+        JMP  T_GSCR
+        JMP  T_SSCR
+        JMP  T_RUN
+        JMP  T_UNRG
+        JMP  T_COLR
+        JMP  T_COLG
+        JMP  T_HDG
+        JMP  T_HDS
+        JMP  T_ETRP
+        JMP  T_DRDY
+
+; Ошибка диска -- мимо вопроса ОС «Игнорировать (Y/N)?»: вектор F80A, как CO
+; 12A7 на время поиска файла.
+T_ETRP: MOV  A,H
+        ORA  L
+        JZ   te1
+        PUSH H
+        LHLD 0F80Ah
+        SHLD TEOLD
+        POP  H
+        SHLD 0F80Ah
+        RET
+te1:    LHLD TEOLD
+        SHLD 0F80Ah
+        RET
+TEOLD:  .dw  0
+; Готов ли дисковод A (0 A:, 1 B:): CY -- нет. Дискета НЖМД -- готова. Иначе
+; флаг «не готов» ВГ93 (1Bh, разряд 7), как у самой T-72 (E83E), но ждём не
+; 4 x 65536 оборотов с вопросом «ошибка диска», а до 0,5 с: столько дисковод
+; раскручивается. 1Ch T-72 ставит перед каждым обменом сама.
+T_DRDY: PUSH PSW
+        MOV  E,A
+        CALL T_HDG
+        JC   tdr0
+        MOV  A,H
+        ORA  L
+        JZ   tdr0
+        POP  PSW
+        ORA  A
+        RET
+tdr0:   POP  PSW
+        ANI  1
+        ORI  04h
+        MOV  B,A
+        LXI  H,DRDYN
+tdr1:   MOV  A,B
+        OUT  1Ch
+        IN   1Bh
+        RLC
+        RNC
+        XTHL
+        XTHL
+        XTHL
+        XTHL
+        DCX  H
+        MOV  A,H
+        ORA  L
+        JNZ  tdr1
+        STC
+        RET
+
+T_INIT: XRA  A
+        STA  PALSET
+        RET
+
+; Клавиша мимо БДОС: F81B -- FFh, если нет (через БДОС теряется Ф1 и
+; работают ^S, ^C). FFC6 -- признак «пора мигнуть курсором», его ставит
+; прерывание; при опросе F81B рисовал бы курсор поверх нашей картинки.
+T_KEY:  DI                      ; иначе прерывание между сбросом и проверкой
+        XRA  A                  ; FFC6 (раз в 8 кадров) рисовало курсор T-72
+        STA  0FFC6h             ; поверх FM; опрос (FE57) начинается с EI, и
+        JMP  0F81Bh             ; FFC6 он читает раньше, чем пустит прерывание
+
+T_WOFF: DI
+        XRA  A
+        OUT  10h
+        RET
+T_WON:  MVI  A,WIN
+        OUT  10h
+        EI
+        RET
+
+; Палитра, 16 ячеек с HL. Своя загрузка T-72 (L_F600) ставит только фон и
+; знак, поэтому на один кадр прерывание -- на PALIRQ: она в начале кадра, пока
+; луч в бордюре, пишет ячейки (OUT 2 -- номер, OUT 0Ch -- цвет, дважды, как
+; L_F600) и уходит в обычное прерывание T-72. Вне начала кадра писать нельзя:
+; номер ячейки тогда берётся из-под луча.
+T_PAL:  LXI  D,PALT
+        MVI  B,16
+tp1:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  tp1
+        LHLD 0039h              ; обычное прерывание: если вектор -- на загрузке
+        MOV  A,M                ; палитры (PUSH PSW, PUSH D), то оно на 30h
+        CPI  0F5h               ; дальше (L_F600 -- F65C, L_F630 -- F68C у
+        JNZ  tp2                ; сборок ImproverX; метки в исходнике -- по
+        INX  H                  ; старым адресам)
+        MOV  A,M
+        DCX  H
+        CPI  0D5h
+        JNZ  tp2
+        LXI  D,30h
+        DAD  D
+tp2:    SHLD PLAIN
+        DI
+        LXI  H,PALIRQ
+        SHLD 0039h
+        EI
+        HLT
+        HLT
+        MVI  A,1
+        STA  PALSET
+        RET
+PALIRQ: PUSH PSW
+        PUSH H
+        PUSH B
+        LXI  H,PALT+15
+        MVI  C,15
+pi1:    MOV  A,C
+        OUT  02h
+        MOV  A,M
+        OUT  0Ch
+        PUSH PSW
+        POP  PSW
+        PUSH PSW
+        POP  PSW
+        OUT  0Ch
+        DCX  H
+        DCR  C
+        JP   pi1
+        LHLD PLAIN
+        SHLD 0039h
+        POP  B
+        POP  H
+        POP  PSW
+        PUSH H
+        LHLD PLAIN
+        XTHL
+        RET
+
+; Палитру ставили -- вернуть системную: «ЭСК P фон знак» консолью, T-72
+; заново грузит её из FFBF/FFC0.
+T_DONE: LDA  PALSET
+        ORA  A
+        RZ
+        MVI  E,1Bh
+        CALL CONOUT
+        MVI  E,'P'
+        CALL CONOUT
+        LDA  0FFBFh
+        MOV  E,A
+        CALL CONOUT
+        LDA  0FFC0h
+        MOV  E,A
+CONOUT: MVI  C,2
+        JMP  BDOS
+
+T_GSCR: LDA  0FFABh            ; прерывание T-72 пишет её в порт 3 каждый кадр
+        RET
+T_SSCR: STA  0FFABh
+        OUT  03h
+        RET
+
+; ---- запуск команды с возвратом (как CO, проба 4) -------------------------
+; Команда -- в строку ПКК (DF14: длина, знаки, ВК), ввод строки ПКК (операнд
+; по C05D) -- на ловушку RHK1: ПКК зовёт её вместо ввода, строка уже лежит.
+; Ловушка ставит на горячий старт (DA31) переход на код возврата по DF63, тот
+; после программы кладёт в строку ПКК «C:FM» (D:FM, если дом FM -- D:) и пользователя 0 (DE60 -- его
+; ячейка у T-72): FM.COM лежит у пользователя 0, а команда могла работать у
+; другого -- у CO тут «C:CO?». Код возврата обязан уложиться в DF63-DF93:
+; дальше, с DF94, -- ячейки самой ПКК. Отсюда и предел команды: DF15-DF61,
+; 77 знаков.
+T_RUN:  MOV  A,B
+        CPI  2
+        JZ   trscr
+        STA  RUNRET
+        LXI  D,0DF15h           ; знаки
+        MVI  B,0
+tr1:    MOV  A,M
+        ORA  A
+        JZ   tr2
+        STAX D
+        INX  H
+        INX  D
+        INR  B
+        MOV  A,B
+        CPI  77
+        JC   tr1
+tr2:    MVI  A,0Dh
+        STAX D
+        MOV  A,B
+        STA  0DF14h
+        LXI  H,RETCODE          ; код возврата -- на DF63
+        LXI  D,0DF63h
+        MVI  B,RETEND-RETBEG
+tr3:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  tr3
+        CALL rhome
+        LXI  H,RHK1
+        LDA  RUNRET
+        ORA  A
+        JNZ  tr4
+        LXI  H,RHK0             ; без возврата (CO 2066)
+tr4:    SHLD 0C05Dh
+        JMP  0
+RHK0:   PUSH H
+        LXI  H,0C713h
+        SHLD 0C05Dh
+        POP  H
+        RET
+RUNRET: .db  1
+RHK1:   PUSH H
+        LXI  H,0C713h           ; ввод строки -- на место
+        SHLD 0C05Dh
+        LXI  H,0DF63h           ; DA31: JMP DF63
+        SHLD 0DA32h
+        MVI  A,0C3h
+        STA  0DA31h
+        POP  H
+        RET
+; B = 2: код возврата -- на DF63 и DA31 = JMP DF65 (CO 203A): после
+; тёплого старта ПКК выполнит C:FM.
+trscr:  LXI  H,RETCODE
+        LXI  D,0DF63h
+        MVI  B,RETEND-RETBEG
+trs1:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  trs1
+        CALL rhome
+        LXI  H,0DF63h
+        SHLD 0DA32h
+        MVI  A,0C3h
+        STA  0DA31h
+        RET
+T_UNRG: RET
+; Буква дома FM -- в «C:FM» кода возврата (уже на DF63).
+rhome:  LDA  HOME
+        ADI  'A'-1
+        STA  RHL+2
+        RET
+
+T_COLG: LDA  0FFBFh             ; ESC P кладёт их сюда
+        MOV  B,A
+        LDA  0FFC0h
+        MOV  C,A
+        ORA  A
+        RET
+
+; Цвета: ESC P фон знаки, как CO 151F. С блиттером цвета -- свои (COLORS).
+T_COLR: LDA  SCKIND
+        CPI  1
+        RNZ
+        PUSH B
+        MVI  E,1Bh
+        CALL CONOUT
+        MVI  E,'P'
+        CALL CONOUT
+        POP  B
+        PUSH B
+        MOV  E,B
+        CALL CONOUT
+        POP  B
+        MOV  E,C
+        JMP  CONOUT
+
+
+RETCODE:
+        PHASE 0DF63h
+RETBEG: LXI  H,RHOOK            ; ввод строки ПКК -- на RHOOK
+        SHLD 0C05Dh
+        LXI  H,0E176h           ; горячий старт -- снова как был
+        SHLD 0DA32h
+        MVI  A,31h              ; LXI SP
+        STA  0DA31h
+        JMP  0DA34h
+RHOOK:  LXI  H,0C713h           ; строка ПКК: «C:FM», ВК (HL ПКК после
+                                ; ввода берёт заново -- беречь не надо)
+        SHLD 0C05Dh
+RHL:    LXI  H,4304h            ; 04, 'C' (буква -- HOME, rhome)
+        SHLD 0DF14h
+        LXI  H,463Ah            ; ':', 'F'
+        SHLD 0DF16h
+        LXI  H,0D4Dh            ; 'M', ВК
+        SHLD 0DF18h
+        XRA  A                  ; пользователь 0
+        STA  0DE60h
+        RET
+RETEND:
+        DEPHASE
+
+; ---- дискеты НЖМД (co-src/hdprobe.asm, hdinfo.asm, hdcmd.asm) ----------------
+; Таблица оборудования T-72: FFC9 -- дисков (3, 4), FFCA -- дискет НЖМД (0 --
+; нет), FFCC/FFCE -- адреса записей дискет A:/B: (слово номера -- первое),
+; FFD0 -- BCh или C0h. Признака у таблицы нет: старые сборки -- мимо по
+; сочетанию значений, как у CO.
+T_HDG:  LDA  0FFC9h
+        CPI  3
+        RC
+        CPI  5
+        CMC
+        RC
+        LDA  0FFD0h
+        CPI  0BCh
+        JZ   thg1
+        CPI  0C0h
+        STC
+        RNZ
+thg1:   LDA  0FFCDh
+        CPI  0E0h
+        RC
+        LHLD 0FFCAh
+        MOV  A,H
+        ORA  L
+        STC
+        RZ                      ; дискет нет
+        PUSH H
+        LXI  H,0FFCCh
+        MOV  A,E
+        ORA  A
+        JZ   thg2
+        INX  H
+        INX  H
+thg2:   MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG                    ; HL -- номер
+        POP  D
+        ORA  A
+        RET
+
+; Назначить -- командой ОС «9» через E218 (как CO docmd): ФУБ 005C -- диск
+; (1 A:, 2 B:), имя -- 4 16-ричных знака номера, 0080 -- длина. Команда сама
+; сбрасывает дисковый буфер и снимает ту же дискету с другого диска. Печатает
+; ПС консолью: на последней строке консоль прокрутила бы экран -- сдвиг
+; возвращаем.
+T_HDS:  PUSH H
+        LDA  0FFABh
+        STA  thsscr
+        MOV  A,E
+        INR  A
+        STA  005Ch
+        LXI  H,005Dh
+        MVI  B,11
+ths1:   MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  ths1
+        POP  H
+        LXI  D,005Dh
+        MOV  A,H
+        CALL ths2
+        MOV  A,L
+        CALL ths2
+        MVI  A,4
+        STA  0080h
+        MVI  B,0
+        MVI  A,9
+        CALL 0E218h
+        LDA  thsscr
+        JMP  T_SSCR
+ths2:   PUSH PSW
+        RRC
+        RRC
+        RRC
+        RRC
+        CALL ths3
+        POP  PSW
+ths3:   ANI  0Fh
+        ADI  90h
+        DAA
+        ACI  40h
+        DAA
+        STAX D
+        INX  D
+        RET
+thsscr: .db  0
+
+PALSET: .db  0
+PLAIN:  .dw  0
+PALT:   .ds  16
+        END

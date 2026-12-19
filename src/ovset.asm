@@ -1,0 +1,431 @@
+; Накладка M_SET: «9» -- настройки, как у CO (co.asm 23AC, 2479, 2456, 23CF,
+; 24E8, 249C). Меню -- в строке 23 (общее меню CO 0CF1, ovui.inc). Значения
+; -- байты SETS ядра и поля панели; в подкачку их пишет ядро (STSAVE) при
+; выходе и перед запуском программы, как CO пишет CO.PRM.
+
+        INCLUDE ../out/core.sym
+        ORG  OVLWIN
+        JMP  fset               ; 0 -- «9»
+        JMP  finst              ; 1 -- поставить FM на C: (старт не с C:)
+
+ROWD    EQU  23
+        INCLUDE ovui.inc
+
+fset:   CALL CURHIDE
+        LXI  H,mmain
+        LXI  D,0603h            ; выбран «Сорт.»
+        CALL omenu
+        CPI  1
+        JZ   sverif
+        CPI  2
+        JZ   sdiskb
+        CPI  3
+        JZ   ssort
+        CPI  4
+        JZ   sscreen
+        CPI  5
+        JZ   sdir
+sret:   CALL oclr
+        JMP  SC_SHOW
+mmain:  .db  0,'Р.копир.',0,'Диск"B"',0,'Сорт.',0,'Экран',0,'Р.DIR',0
+
+; ---- да/нет по байту HL: 'Y' -- пункт 1, 'N' -- 2 (CO 2479, 2456) -----------
+syn:    PUSH H
+        MOV  A,M
+        MVI  E,1
+        CPI  'Y'
+        JZ   syn1
+        INR  E
+syn1:   MOV  H,B
+        MOV  L,C
+        MVI  D,3
+        CALL omenu
+        POP  H
+        CPI  1
+        JNZ  syn2
+        MVI  M,'Y'
+        JMP  sret
+syn2:   CPI  2
+        JNZ  sret
+        MVI  M,'N'
+        JMP  sret
+sverif: LXI  H,VERIFY
+        LXI  B,mverif
+        JMP  syn
+sdiskb: LXI  H,BENA
+        LXI  B,mdiskb
+        JMP  syn
+mverif: .db  'Проверку',0,'Делать',0,'Не делать',0
+mdiskb: .db  'Диск "B"',0,'Доступен',0,'Отключен',0
+
+; ---- сортировка активной панели (CO 23CF) -----------------------------------
+ssort:  LDA  ACTIVE
+        STA  DPAN
+        MVI  E,P_SORT
+        CALL PGET
+        MOV  E,A
+        LXI  H,msort
+        MVI  D,5
+        CALL omenu
+        CPI  1Bh
+        JZ   sret
+        PUSH PSW
+        LDA  ACTIVE
+        CALL PANPTR
+        INX  H
+        INX  H                  ; P_SORT
+        POP  PSW
+        MOV  M,A
+        LDA  ACTIVE             ; курсор -- на том же месте
+        STA  DPAN
+        MVI  E,P_CUR
+        CALL PGET
+        STA  scur
+        CALL sreread
+        LDA  ACTIVE
+        STA  DPAN
+        CALL PANSET
+        LDA  scur
+        CALL SETCUR
+        JMP  sret
+msort:  .db  0,'По имени',0,'По типу',0,'По размеру',0,'Реально',0
+scur:   .db  0
+
+; ---- системные файлы активной панели (CO 249C) -------------------------------
+sdir:   LDA  ACTIVE
+        STA  DPAN
+        MVI  E,P_SHOW
+        CALL PGET
+        MOV  B,A
+        MVI  E,1                ; 1 -- показаны: пункт 1
+        ORA  A
+        JNZ  sd1
+        INR  E
+sd1:    LXI  H,mdir
+        MVI  D,3
+        CALL omenu
+        CPI  1
+        MVI  B,1
+        JZ   sd2
+        CPI  2
+        JNZ  sret
+        MVI  B,0
+sd2:    PUSH B
+        LDA  ACTIVE
+        CALL PANPTR
+        INX  H
+        INX  H
+        INX  H                  ; P_SHOW
+        POP  B
+        MOV  A,M
+        CMP  B
+        JZ   sret               ; не изменилось -- просто выход
+        MOV  M,B
+        CALL sreread            ; курсор -- на первый файл
+        JMP  sret
+mdir:   .db  'Системные файлы',0,'Показаны',0,'Спрятаны',0
+
+; Активную панель -- заново (каталог, рисунок, курсор на 1).
+sreread:
+        LDA  ACTIVE
+        PUSH PSW
+        CALL DIRLOAD
+        POP  PSW
+        PUSH PSW
+        CALL DRAWPAN
+        POP  PSW
+        STA  DPAN
+        MVI  A,1
+        JMP  HILITE
+
+; ---- «Экран»: фон, знаки, пауза (CO 24E8) ------------------------------------
+; Поля « Фон NN », « Символы NN », « Пауза NN » с колонки 3, выбранное --
+; негативом; ←→ -- поле (по кругу), ↑ -- +1, ↓ -- -1, АР2 -- выход. Цвета --
+; сразу (CO 151F); отмены нет. С блиттером цвета -- свои четыре (COLORS,
+; хранятся отдельно от цветов консоли ОС): фон, символы, сообщения, курсор.
+; Поле таблицы: адрес байта, подпись до 0.
+sscreen:
+        LXI  H,tscrc
+        LDA  SCKIND
+        CPI  2
+        JNZ  ss0
+        LXI  H,tscrb
+ss0:    SHLD stab
+        CALL scount
+        MOV  A,C
+        STA  snf
+        STA  sfld               ; выбрано последнее -- «Пауза», как у CO
+ss1:    MVI  A,3
+        STA  ocx
+        MVI  C,1
+ss2:    PUSH B
+        CALL sfind              ; HL -- поле C
+        LDA  sfld
+        CMP  C
+        MVI  A,R_CMD
+        JNZ  ss3
+        MVI  A,R_CURS
+ss3:    STA  srol
+        MOV  E,M                ; адрес значения
+        INX  H
+        MOV  D,M
+        INX  H
+        LDAX D
+        PUSH PSW
+        MVI  A,' '              ; « подпись NN »
+        STA  sbuf
+        LXI  D,sbuf+1
+ss4:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        ORA  A
+        JNZ  ss4
+        DCX  D
+        MVI  A,' '
+        STAX D
+        INX  D
+        POP  PSW                ; значение -- двумя цифрами
+        PUSH PSW
+        RRC
+        RRC
+        RRC
+        RRC
+        CALL HEXD1
+        STAX D
+        INX  D
+        POP  PSW
+        CALL HEXD1
+        STAX D
+        INX  D
+        MVI  A,' '
+        STAX D
+        INX  D
+        XRA  A
+        STAX D
+        LXI  H,sbuf
+        LDA  srol
+        CALL oputr
+        POP  B
+        INR  C
+        LDA  snf
+        CMP  C
+        JNC  ss2
+        LDA  SCKIND             ; цвета -- сразу
+        CPI  2
+        JNZ  ssc
+        XRA  A                  ; блиттер: палитра из COLORS
+        CALL SC_BLNK
+        JMP  ssw
+ssc:    LDA  COLBG
+        MOV  B,A
+        LDA  COLFG
+        MOV  C,A
+        CALL OS_COLR
+ssw:    CALL SC_SHOW
+        CALL GETKEY
+        LXI  H,sfld
+        CPI  1Bh
+        JZ   sret
+        CPI  08h
+        JNZ  ss5
+        DCR  M
+        JNZ  ss1
+        LDA  snf
+        MOV  M,A
+        JMP  ss1
+ss5:    CPI  18h
+        JNZ  ss6
+        INR  M
+        LDA  snf
+        CMP  M
+        JNC  ss1
+        MVI  M,1
+        JMP  ss1
+ss6:    PUSH PSW
+        MOV  C,M
+        CALL sfind
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG
+        POP  PSW
+        CPI  19h
+        JNZ  ss7
+        INR  M
+        JMP  ss1
+ss7:    CPI  1Ah
+        JNZ  ss1
+        DCR  M
+        JMP  ss1
+; C -- номер поля (с 1): HL -- оно. B портит.
+sfind:  LHLD stab
+        MOV  B,C
+sf1:    DCR  B
+        RZ
+        CALL sskip
+        JMP  sf1
+; HL -- поле: HL -- следующее.
+sskip:  INX  H
+        INX  H
+ssk1:   MOV  A,M
+        INX  H
+        ORA  A
+        JNZ  ssk1
+        RET
+; C -- число полей.
+scount: LHLD stab
+        MVI  C,0
+sc1:    MOV  A,M
+        INX  H
+        ORA  M
+        DCX  H
+        RZ
+        INR  C
+        CALL sskip
+        JMP  sc1
+tscrc:  .dw  COLBG
+        .db  'Фон',0
+        .dw  COLFG
+        .db  'Символы',0
+        .dw  PAUSE
+        .db  'Пауза',0
+        .dw  0
+tscrb:  .dw  COLORS+3            ; подложка панелей
+        .db  'Панели',0
+        .dw  COLORS+1            ; рамки, курсор, подсказка
+        .db  'Рамки',0
+        .dw  COLORS+2            ; файлы, шапки, командная строка
+        .db  'Символы',0
+        .dw  COLORS              ; фон экрана вне панелей и бордюр, знаки курсора
+        .db  'Фон',0
+        .dw  PAUSE
+        .db  'Пауза',0
+        .dw  0
+stab:   .dw  0
+snf:    .db  0
+sfld:   .db  3
+srol:   .db  0
+sbuf:   .ds  16
+
+; ---- установка на C: ------------------------------------------------------------
+; FM запущен не с C:, а FM.OVL этой сборки нашёлся на диске FCBO. Скопировать
+; оттуда FM.COM, FM.OVL, FM.HLP на C: (пользователь 0; чего нет -- пропустить),
+; открыть C:FM.OVL заново. Экрана ещё нет -- сообщения через БДОС. Z -- норма;
+; места на C: не хватило -- сообщение и выход в ОС.
+finst:  LXI  D,mins
+        MVI  C,9
+        CALL BDOS
+        CALL USER0
+        LXI  H,iname
+        CALL icopy
+        LXI  H,iname+11
+        CALL icopy
+        LXI  H,iname+22
+        CALL icopy
+        CALL USERBK
+        MVI  A,3
+        STA  FCBO
+        JMP  OVOPEN
+; HL -- имя (11 знаков): скопировать с диска FCBO на C:.
+icopy:  PUSH H
+        LXI  H,ifs              ; ФУБ источника и приёмника, признак конца
+        MVI  B,73
+ic1:    MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  ic1
+        POP  H
+        PUSH H
+        LXI  D,ifs+1
+        CALL icp11
+        POP  H
+        LXI  D,ifd+1
+        CALL icp11
+        LDA  FCBO
+        STA  ifs
+        MVI  A,3
+        STA  ifd
+        LXI  D,ifs
+        MVI  C,15
+        CALL BDOS
+        INR  A
+        RZ                      ; нет такого -- пропустить
+        LXI  D,ifd
+        MVI  C,19
+        CALL BDOS
+        LXI  D,ifd
+        MVI  C,22
+        CALL BDOS
+        INR  A
+        JZ   ifull
+ic2:    LXI  H,WBUF             ; до 96 записей -- в WBUF
+        MVI  B,0
+ic3:    CALL idma
+        LXI  D,ifs
+        MVI  C,20
+        CALL BDOS
+        POP  H
+        POP  B
+        ORA  A
+        JNZ  ic4
+        CALL inext
+        INR  B
+        MOV  A,B
+        CPI  96
+        JC   ic3
+        JMP  ic4a
+ic4:    MVI  A,1                ; файл кончился
+        STA  ieof
+ic4a:   MOV  A,B                ; прочитано B -- записать
+        ORA  A
+        JZ   ic6
+        LXI  H,WBUF
+ic5:    CALL idma
+        LXI  D,ifd
+        MVI  C,21
+        CALL BDOS
+        POP  H
+        POP  B
+        ORA  A
+        JNZ  ifull
+        CALL inext
+        DCR  B
+        JNZ  ic5
+        LDA  ieof
+        ORA  A
+        JZ   ic2
+ic6:    LXI  D,ifd
+        MVI  C,16
+        JMP  BDOS
+; ДМА = HL; B, HL -- на стек (их снимает зовущий после ф. 20/21).
+idma:   POP  D
+        PUSH B
+        PUSH H
+        PUSH D
+        XCHG
+        MVI  C,26
+        JMP  BDOS
+inext:  LXI  D,128
+        DAD  D
+        RET
+icp11:  MVI  B,11
+icp1:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  icp1
+        RET
+ifull:  LXI  D,mfull
+        MVI  C,9
+        CALL BDOS
+        JMP  0
+iname:  .db  'FM      COM','FM      OVL','FM      HLP'
+mins:   .db  'FM: копирую FM на C:',13,10,'$'
+mfull:  .db  'FM: на C: нет места',13,10,'$'
+ifs:    .ds  36
+ifd:    .ds  36
+ieof:   .db  0
+
+        END

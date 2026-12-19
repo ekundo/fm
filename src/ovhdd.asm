@@ -1,0 +1,1385 @@
+; Накладка M_HDD: дискеты НЖМД -- СС+7 (список), УС+СС+7 (номер вручную),
+; СС+6 (поиск файла, ovfind.inc), пусковое восстановление выбора. Как доработка CO этого проекта
+; (co-src/hdlist.asm, hdcmd.asm, hdprobe.asm; docs/co-hdd-list.md).
+;
+; Список -- в поле активной панели (строки 2..21), по строке на дискету:
+; номер (4 16-ричных), метка (24 знака, длиннее -- «...»), файлов (3), занято
+; (3 и «K»). Строка 0 -- «0000 Дисковод». Страница -- 20 строк. ↑↓ -- курсор
+; (за край -- соседняя страница), ← → -- страница, влево-вверх -- в начало,
+; ВК -- назначить на диск панели, «6» -- метка, АР2 -- назад. Винчестер --
+; портами (hd.inc ядра), назначение -- драйвером ОС (OS_HDS).
+
+        INCLUDE ../out/core.sym
+        ORG  OVLWIN
+        JMP  hlist              ; 0 -- СС+7
+        JMP  hask               ; 1 -- УС+СС+7
+        JMP  hboot              ; 2 -- старт
+        JMP  hfind              ; 3 -- СС+6 поиск файла
+
+ROWD    EQU  23
+        INCLUDE ovui.inc
+
+ROWBUF  EQU  WBUF               ; 20 строк по 40
+DIRBUF  EQU  WBUF+800h          ; каталог дискеты, 4 КБ
+FBUF    EQU  WBUF+1800h         ; находки поиска по 16 байт, до A000h
+FMAX    EQU  384
+NROWS   EQU  20
+
+; ---- старт: НЖМД нет -- подсказка «7-Печать», как у CO без НЖМД; есть --
+; выбранные в FM дискеты -- обратно на A: и B: (CO hdinit0, каждый старт).
+hboot:  CALL hwprb
+        MVI  E,0
+        CALL OS_HDG
+        JNC  hb1
+        LXI  H,tplain
+        LXI  D,BAR2S3
+        MVI  B,6
+        CALL hb0
+        LXI  H,tplain7
+        LXI  D,BAR2S7
+        MVI  B,6
+        JMP  hb0
+hb1:    LXI  H,tfbar            ; НЖМД есть -- СС+6 ищет на нём
+        LXI  D,BAR2S6
+        MVI  B,6
+        CALL hb0
+        JMP  hb3
+hb0:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  hb0
+        RET
+tfbar:  .db  'Поиск '
+hb3:    LHLD HDNA
+        MVI  E,0
+        CALL hb2
+        LHLD HDNB
+        MVI  E,1
+hb2:    MOV  A,H
+        ORA  L
+        RZ
+        DCX  H
+        JMP  OS_HDS
+; Проба оборудования (CO hdprobe.asm). Второй квазидиск: BIOS «выбрать диск»
+; с номером 3 возвращает 0, если его нет; выбор потом вернуть -- на текущий
+; диск БДОС (вызов меняет диск за спиной БДОС, поэтому только на старте). Дисководы:
+; у T-72 таблица ImproverX (FFC9 -- дисков 3..4, FFD0 -- верх памяти BCh с
+; флоповодами, C0h без, FFCD -- адрес записи дискеты НЖМД в области ОС); нет
+; ни флоповодов, ни дискет НЖМД -- A: и B: нет. У RDS таблицы нет -- есть.
+; Панель на диске, которого нет, -- на C: (CO PDTAB).
+hwprb:  LHLD 0001h              ; BIOS + 18h -- SELDSK
+        LXI  D,18h
+        DAD  D
+        SHLD hbsel+1
+        MVI  C,3
+        MVI  E,0                ; впервые
+        CALL hbsel
+        MOV  A,H
+        ORA  L
+        MVI  A,'N'
+        JZ   hw1
+        MVI  A,'Y'
+hw1:    STA  DRVD
+        MVI  C,25               ; вернуть выбор на текущий диск БДОС (не 0004:
+        CALL BDOS               ; у RDS после своего CCP БДОС стоит на C:, а в
+        MOV  C,A                ; 0004 -- диск панели; тогда чтение C: шло с A:)
+        MVI  E,1
+        CALL hbsel
+        MVI  A,'Y'
+        STA  DRVAB
+        LDA  OSKIND
+        CPI  1
+        JNZ  hw3
+        LDA  0FFC9h
+        CPI  3
+        JC   hw3
+        CPI  5
+        JNC  hw3
+        LDA  0FFCDh
+        CPI  0E0h
+        JC   hw3
+        LDA  0FFD0h
+        CPI  0BCh
+        JZ   hw3
+        CPI  0C0h
+        JNZ  hw3
+        LHLD 0FFCAh
+        MOV  A,H
+        ORA  L
+        JNZ  hw3
+        MVI  A,'N'
+        STA  DRVAB
+hw3:    LDA  OSKIND             ; T-72: C:FM.COM системным ставила сборка 0c2279c
+        DCR  A                  ; (возврат к пользователю 0 теперь делает код
+        JNZ  hw3a               ; возврата) -- признак снять, если стоит
+        CALL USER0
+        LXI  D,0080h
+        MVI  C,26
+        CALL BDOS
+        LXI  D,fmsys
+        MVI  C,17
+        CALL BDOS
+        CPI  4
+        JNC  hw3b
+        RRC                     ; запись каталога: 80h + 32 * A, t2 -- +10
+        RRC
+        RRC
+        ADI  80h+10
+        MOV  L,A
+        MVI  H,0
+        MOV  A,M
+        ORA  A
+        JP   hw3b
+        LXI  D,fmsys
+        MVI  C,30
+        CALL BDOS
+hw3b:   CALL USERBK
+hw3a:   XRA  A
+        CALL hw4
+        MVI  A,1
+hw4:    CALL PANPTR             ; HL -- P_DRV панели
+        MOV  A,M
+        CPI  2
+        RZ
+        JC   hw5
+        LDA  DRVD
+        JMP  hw6
+hw5:    LDA  DRVAB
+hw6:    CPI  'Y'
+        RZ
+        MVI  M,2
+        RET
+hbsel:  JMP  0
+fmsys:  .db  3,'FM      COM'
+        .ds  24
+
+tplain: .db  'Просм7'         ; CO без НЖМД: «3-Просм7», «7-Печать»
+tplain7: .db 'Печать'
+
+; НЖМД нет -- СС+7 у CO печать файла (накладка просмотра, вход 4); назад
+; мимо вызвавшего.
+hnohd:  MVI  E,0
+        CALL OS_HDG
+        RNC
+        POP  H
+        MVI  A,M_VIEW
+        MVI  B,4
+        JMP  OVLCALL
+
+; ---- общее -----------------------------------------------------------------
+; Ядро шлёт СС+6 сюда же, что и СС+7 (на свой вход места в ядре нет): Z --
+; это была СС+6 («&», во втором наборе подсказки -- «6»).
+hkey6:  LDA  LASTK
+        ANI  0EFh
+        CPI  26h
+        RET
+
+; Диск активной панели -> hdisk; HL -- дискета на нём, hmax -- сколько.
+; CY -- не A:/B: или НЖМД нет.
+hprep:  LDA  ACTIVE
+        STA  DPAN
+        CALL PCOL0
+        MVI  E,P_DRV
+        CALL PGET
+        CPI  2
+        CMC
+        RC
+        STA  hdisk
+        MOV  E,A
+        CALL OS_HDG
+        RC
+        XCHG
+        SHLD hmax
+        XCHG
+        PUSH H
+        CALL hgmax
+        POP  H
+        ORA  A
+        RET
+; Сколько дискет -- из заголовка винчестера (слово 84h), как у CO: номера
+; до FFFFh; у T-72 в FFCA -- только младший байт (324 дискеты она видит как
+; 68). Не прочитался -- число от ОС (уже в hmax).
+hgmax:  LXI  H,0
+        SHLD HLBA
+        XRA  A
+        STA  HLBA+2
+        LXI  H,HDBUF
+        CALL HDRD
+        RNZ
+        LHLD HDBUF+84h
+        MOV  A,H
+        ORA  L
+        RZ
+        SHLD hmax
+        RET
+
+; Дискета hwn висит на другой букве: ОС сняла бы её оттуда в 0000 (T-72
+; «9»), а дисковода может не быть. Обмен (решение владельца 2026-12-19):
+; другой букве -- прежняя дискета hdisk; там был дисковод -- 0001 (hwn = 1 --
+; 0000). Соседняя панель на этой букве -- перечитать. 0000 на обеих буквах --
+; разные дисководы, не конфликт.
+hswap:  LHLD hwn
+        MOV  A,H
+        ORA  L
+        RZ
+        LDA  hdisk
+        MOV  E,A
+        CALL OS_HDG
+        RC                      ; НЖМД нет
+        SHLD hwprv
+        LDA  hdisk
+        XRI  1
+        MOV  E,A
+        CALL OS_HDG
+        RC
+        XCHG
+        LHLD hwn
+        MOV  A,L
+        CMP  E
+        RNZ
+        MOV  A,H
+        CMP  D
+        RNZ
+        LHLD hwprv
+        MOV  A,H
+        ORA  L
+        JNZ  hsw1
+        LHLD hwn
+        DCX  H
+        MOV  A,H
+        ORA  L
+        LXI  H,1
+        JNZ  hsw1
+        LXI  H,0
+hsw1:    PUSH H
+        LDA  hdisk
+        XRI  1
+        MOV  E,A
+        CALL OS_HDS
+        POP  H
+        INX  H                  ; в памяти FM -- номер + 1
+        LDA  hdisk
+        ORA  A
+        JZ   hsw2
+        SHLD HDNA
+        JMP  hsw3
+hsw2:    SHLD HDNB
+hsw3:    LDA  ACTIVE
+        XRI  1
+        STA  DPAN
+        CALL PANPTR
+        LDA  hdisk
+        XRI  1
+        CMP  M                  ; P_DRV -- первый байт
+        RNZ
+        LDA  ACTIVE
+        XRI  1
+        PUSH PSW
+        CALL DIRLOAD
+        POP  PSW
+        JMP  DRAWPAN
+hwn:    .dw  0
+hwprv:  .dw  0
+
+; Назначить дискету HL на hdisk, запомнить (HDNA/HDNB = номер + 1),
+; перечитать панель.
+hset:   SHLD hwn             ; дискета HL уже на другой букве -- обмен
+        CALL hswap
+        LHLD hwn
+        PUSH H
+        LDA  hdisk
+        MOV  E,A
+        CALL OS_HDS
+        POP  H
+        INX  H
+        LDA  hdisk              ; та же дискета на другом диске ОС снята
+        ORA  A                  ; (там дисковод, номер 0) -- и в памяти FM
+        JNZ  hs1
+        SHLD HDNA
+        LXI  D,HDNB
+        JMP  hs2
+hs1:    SHLD HDNB
+        LXI  D,HDNA
+hs2:    LDAX D
+        CMP  L
+        JNZ  hs3
+        INX  D
+        LDAX D
+        DCX  D
+        CMP  H
+        JNZ  hs3
+        MVI  A,1
+        STAX D
+        INX  D
+        XRA  A
+        STAX D
+hs3:    LDA  ACTIVE             ; сразу -- пустая панель: выбор виден до
+        STA  DPAN               ; чтения каталога. Шапка и метка в рамке --
+        CALL PANPTR             ; потом: метка -- тоже чтение НЖМД, и рамку
+        LXI  D,P_N              ; DRAWPAN всё равно перерисует (мигнула бы)
+        DAD  D
+        MVI  M,0
+        CALL DRAWROWS
+        CALL SC_SHOW
+        LDA  ACTIVE             ; как «7-Диск» (CO 28AE): только активная
+        PUSH PSW
+        CALL DIRLOAD
+        POP  PSW
+        PUSH PSW
+        CALL DRAWPAN
+        POP  PSW
+        STA  DPAN
+        MVI  A,1
+        CALL HILITE
+        LDA  ACTIVE             ; шапка соседней: ПС консоли T-72 мог её задеть
+        XRI  1
+        STA  DPAN
+        CALL DRAWHD1
+        CALL DRAWBAR
+        CALL oclr
+        JMP  SC_SHOW
+
+; ---- УС+СС+7: номер вручную (CO hdask) ---------------------------------------
+hask:   CALL hkey6
+        JZ   hfind
+        CALL hnohd
+        CALL hprep
+        RC
+        CALL CURHIDE
+        CALL oclr
+        LXI  H,tnum
+        CALL oputs
+        LXI  H,0
+        MVI  C,0                ; набрано знаков
+ha1:    PUSH H
+        PUSH B
+        CALL okey
+        POP  B
+        POP  H
+        CPI  0Dh
+        JZ   ha5
+        CPI  1Bh
+        JZ   oclr
+        MOV  B,A
+        SUI  '0'
+        JC   ha1
+        CPI  10
+        JC   ha2
+        SUI  'A'-'0'-10
+        CPI  10
+        JC   ha1
+        CPI  16
+        JNC  ha1
+ha2:    MOV  D,A
+        MOV  A,C
+        CPI  4
+        JZ   ha1
+        INR  C
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        MOV  A,L
+        ORA  D
+        MOV  L,A
+        PUSH H
+        PUSH B
+        MOV  A,B
+        CALL oputc
+        CALL SC_SHOW
+        POP  B
+        POP  H
+        JMP  ha1
+ha5:    MOV  A,C
+        ORA  A
+        JZ   oclr
+        XCHG                    ; больше, чем дискет, -- мимо (ОС ответила бы
+        LHLD hmax               ; «Неверное имя» консолью поверх экрана)
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        XCHG
+        JC   oclr
+        JMP  hset
+tnum:   .db  ' Номер дискеты - ',0
+
+; ---- СС+7: список ------------------------------------------------------------
+hlist:  CALL hkey6
+        JZ   hfind
+        CALL hnohd
+        CALL hprep
+        RC
+        XRA  A
+        STA  hmode
+        PUSH H
+        CALL CURHIDE
+        POP  H
+        PUSH H                  ; открыться на назначенной: страница и строка
+        XCHG
+        LHLD hmax
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        POP  H
+        JNC  hl1
+        LXI  H,0                ; больше, чем есть, -- с начала
+hl1:    LXI  D,0                ; база страницы
+hl2:    MOV  A,L
+        SUI  NROWS
+        MOV  C,A
+        MOV  A,H
+        SBI  0
+        JC   hl3
+        MOV  H,A
+        MOV  L,C
+        PUSH H
+        LXI  H,NROWS
+        DAD  D
+        XCHG
+        POP  H
+        JMP  hl2
+hl3:    MOV  A,L
+        INR  A
+        XCHG
+        CALL hpage
+        CALL hvset              ; «5» -- если на шине есть канал ComboLite
+        CALL hbar
+hloop:  CALL SC_SHOW
+        CALL hfillk             ; дочитать строки, пока клавиш нет
+        CPI  0FFh
+        JNZ  hl5
+        MVI  A,3
+        CALL GETKM
+hl5:    CPI  0FEh
+        JZ   hmclk
+        CPI  19h
+        JZ   hup
+        CPI  1Ah
+        JZ   hdn
+        CPI  08h
+        JZ   hleft
+        CPI  18h
+        JZ   hdng
+        CPI  0Ch
+        JZ   hhome
+        CPI  0Dh
+        JZ   hsel
+        CPI  '6'
+        JZ   hlabel
+        CPI  '5'
+        JZ   hmount
+        CPI  1Bh
+        JNZ  hloop
+        CALL oclr
+        LDA  ACTIVE             ; АР2: панель как была (CO 2DC3)
+        PUSH PSW
+        CALL DRAWPAN
+        POP  PSW
+        STA  DPAN
+        MVI  A,1
+        CALL HILITE
+        CALL DRAWBAR
+        JMP  SC_SHOW
+
+; Щелчок левой по строке: курсор -- на неё; по той же строке ещё раз, пока
+; окно двойного щелчка открыто, -- ВК (как программа в панели файлов).
+hmclk:  LXI  H,MSHIT
+        MOV  A,M
+        ORA  A
+        JZ   hloop              ; «Ч» с клавиатуры
+        MVI  M,0
+        LHLD MSCELL             ; L -- колонка, H -- строка
+        LDA  PCOL
+        MOV  B,A
+        MOV  A,L
+        SUB  B
+        JC   hloop
+        CPI  40
+        JNC  hloop
+        MOV  A,H
+        SUI  2
+        CPI  NROWS
+        JNC  hloop
+        INR  A
+        MOV  B,A                ; строка страницы, 1..NROWS
+        CALL hnrows
+        CMP  B
+        JC   hloop              ; ниже последней дискеты
+        LDA  hcur
+        CMP  B
+        JNZ  hmc1
+        LDA  MSDBL
+        ORA  A
+        JNZ  hsel
+hmc1:   MVI  A,MDBLN
+        STA  MSDBL
+        PUSH B
+        CALL hplain
+        POP  B
+        MOV  A,B
+        STA  hcur
+        CALL hhi
+        JMP  hloop
+
+hup:    LDA  hcur
+        DCR  A
+        JZ   hupg
+        CALL hplain
+        LXI  H,hcur
+        DCR  M
+        CALL hhi
+        JMP  hloop
+hupg:   CALL hpgbck
+        JC   hloop
+        MVI  A,NROWS
+        CALL hpage
+        JMP  hloop
+hdn:    CALL hnrows
+        LXI  H,hcur
+        CMP  M
+        JZ   hdng
+        CALL hplain
+        LXI  H,hcur
+        INR  M
+        CALL hhi
+        JMP  hloop
+hdng:   CALL hpgfwd
+        JC   hloop
+        MVI  A,1
+        CALL hpage
+        JMP  hloop
+hleft:  CALL hpgbck
+        JC   hloop
+        MVI  A,1
+        CALL hpage
+        JMP  hloop
+hhome:  LHLD hbase
+        MOV  A,H
+        ORA  L
+        JNZ  hhm1
+        CALL hplain
+        MVI  A,1
+        STA  hcur
+        CALL hhi
+        JMP  hloop
+hhm1:   LXI  H,0
+        MVI  A,1
+        CALL hpage
+        JMP  hloop
+
+hsel:   CALL hnrows
+        LXI  H,hcur
+        CMP  M
+        JC   hloop              ; за последней -- нечего
+        LDA  hmode
+        ORA  A
+        JNZ  hfsel
+        CALL hcurno
+        JMP  hset
+
+; Страница назад/вперёд: HL -- новая база, CY -- некуда.
+hpgbck: LHLD hbase
+        MOV  A,H
+        ORA  A
+        JNZ  hpb1
+        MOV  A,L
+        CPI  NROWS
+        RC
+hpb1:   LXI  D,-NROWS
+        DAD  D
+        ORA  A
+        RET
+hpgfwd: LHLD hbase
+        LXI  D,NROWS
+        DAD  D
+        XCHG
+        LHLD hmax
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        XCHG
+        RET
+
+; Занятых строк на странице: min(20, hmax - hbase + 1).
+hnrows: LHLD hbase
+        XCHG
+        LHLD hmax
+        MOV  A,L
+        SUB  E
+        MOV  L,A
+        MOV  A,H
+        SBB  D
+        MOV  H,A
+        INX  H
+        MOV  A,H
+        ORA  A
+        MVI  A,NROWS
+        RNZ
+        MOV  A,L
+        CPI  NROWS+1
+        RC
+        MVI  A,NROWS
+        RET
+
+; HL -- номер дискеты под курсором.
+hcurno: LDA  hcur
+        DCR  A
+hrowno: MOV  E,A                ; A -- строка страницы
+        MVI  D,0
+        LHLD hbase
+        DAD  D
+        RET
+
+; Страница с базой HL, курсор -- на строку A. Списку дискет строки сначала
+; -- одни номера (метка и каталог -- 9 секторов на дискету, страница -- 171,
+; на Векторе с платой 1,7 с), остальное дочитывает hfillk между клавишами в
+; два прохода: сперва метки всех строк (19 секторов, 0,2 с), потом каталоги
+; -- файлы и занятое. Находкам поиска читать нечего -- строки сразу целиком.
+hpage:  STA  hcur
+        SHLD hbase
+        LDA  hmode
+        ORA  A
+        MVI  A,2*NROWS
+        JNZ  hpg0
+        XRA  A
+hpg0:   STA  hfill
+        MVI  A,0
+hpg1:   STA  hrow
+        CALL hmkrow
+        LDA  hrow
+        INR  A
+        CPI  NROWS
+        JC   hpg1
+; Вся страница: верхняя рамка -- без надписи (номер и метка той дискеты, что
+; стоит сейчас, только сбивают -- CO lframe), строки. Поле не чистим: строка
+; -- все 38 колонок.
+        MVI  B,B_TL
+        MVI  C,B_H
+        MVI  D,B_TR
+        CALL MKLINE
+        LDA  PCOL
+        MOV  E,A
+        MVI  D,1
+        LXI  H,LBUF
+        MVI  A,R_FRAME
+        CALL SC_PUTS
+        XRA  A
+hpg2:   STA  hrow
+        MVI  B,R_NORM
+        CALL hdrow
+        LDA  hrow
+        INR  A
+        CPI  NROWS
+        JC   hpg2
+        JMP  hhi
+
+; Дочитать строки страницы по одной, пока нет клавиши: hfill 0..NROWS-1 --
+; метка строки hfill, NROWS..2*NROWS-1 -- каталог строки hfill-NROWS. A --
+; клавиша, FFh -- дочитано всё.
+hfillk: LDA  hfill
+        CPI  2*NROWS
+        MVI  A,0FFh
+        RNC
+        CALL OS_KEY
+        CPI  0FFh
+        RNZ
+        MVI  A,3                ; и мышь: колесо и кнопки -- как в GETKEY,
+        CALL MPMODE             ; иначе курсор стоял, пока всё не дочитано
+        CALL MPOLL
+        CPI  0FFh
+        RNZ
+        LDA  hfill
+        MOV  B,A
+        INR  A
+        STA  hfill              ; hmkrow смотрит, что уже дочитано
+        MOV  A,B
+        CPI  NROWS
+        JC   hfk0
+        SUI  NROWS
+hfk0:   STA  hrow
+        CALL hmkrow
+        LDA  hcur               ; ролью курсора, если он на ней
+        DCR  A
+        MOV  B,A
+        LDA  hrow
+        CMP  B
+        MVI  B,R_NORM
+        JNZ  hfk1
+        MVI  B,R_CURS
+hfk1:   CALL hdrow
+        CALL SC_SHOW
+        JMP  hfillk
+
+; Строка hrow -- ролью B.
+hdrow:  LDA  hrow
+        CALL hraddr
+        LDA  hrow
+        ADI  2
+        MOV  D,A
+        LDA  PCOL
+        INR  A
+        MOV  E,A
+        MOV  A,B
+        JMP  SC_PUTS
+hplain: LDA  hcur
+        DCR  A
+        STA  hrow
+        MVI  B,R_NORM
+        JMP  hdrow
+hhi:    LDA  hcur
+        DCR  A
+        STA  hrow
+        MVI  B,R_CURS
+        JMP  hdrow
+
+; HL -> строка A в ROWBUF (по 40).
+hraddr: MOV  L,A
+        MVI  H,0
+        DAD  H
+        DAD  H
+        DAD  H
+        PUSH H
+        DAD  H
+        DAD  H
+        POP  D
+        DAD  D
+        LXI  D,ROWBUF
+        DAD  D
+        RET
+
+; Собрать строку hrow: пробелы; номер; для 0 -- «Дисковод»; для дискеты --
+; метка, файлы, занято; дальше последней -- пусто.
+hmkrow: LDA  hrow
+        CALL hraddr
+        PUSH H
+        MVI  B,38
+hmk1:   MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  hmk1
+        MVI  M,0
+        POP  H                  ; разделители колонок, как у панелей файлов,
+        PUSH H                  ; и на пустых строках: список -- номер│метка│
+        LXI  D,4                ; файлы│занято (4, 29, 33), находки --
+        DAD  D                  ; номер│имя│метка (4, 17)
+        MVI  M,B_VS
+        LDA  hmode
+        ORA  A
+        LXI  D,13
+        JNZ  hmk0
+        LXI  D,25
+        DAD  D
+        MVI  M,B_VS
+        LXI  D,4
+hmk0:   DAD  D
+        MVI  M,B_VS
+        LDA  hrow
+        CALL hrowno
+        SHLD hno
+        XCHG
+        LHLD hmax
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        POP  D                  ; DE -- строка
+        RC                      ; такой дискеты нет
+        LDA  hmode
+        ORA  A
+        JNZ  hfrow
+        LHLD hno
+        CALL hhex4
+        INX  D
+        MOV  A,H
+        ORA  L
+        JNZ  hmk3
+        LXI  H,tdrv
+hmk2:   MOV  A,M
+        ORA  A
+        RZ
+        STAX D
+        INX  H
+        INX  D
+        JMP  hmk2
+hmk3:   LDA  hfill            ; метка строки ещё не дочитана -- только номер
+        MOV  B,A
+        LDA  hrow
+        CMP  B
+        RNC
+        PUSH D
+        CALL HDGLAB             ; метка: 24 знака, длиннее -- «...»
+        POP  D
+        ORA  A
+        JZ   hmk6
+        MOV  C,A
+        LXI  H,HDBUF+4
+        MVI  B,24
+hmk4:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  hmk4
+        MOV  A,C
+        CPI  25
+        JC   hmk5
+        DCX  D
+        DCX  D
+        DCX  D
+        MVI  A,'.'
+        STAX D
+        INX  D
+        STAX D
+        INX  D
+        STAX D
+        INX  D
+        JMP  hmk7
+hmk5:   JMP  hmk7
+hmk6:   LXI  H,24
+        DAD  D
+        XCHG
+hmk7:   INX  D                  ; DE -- колонка 30: файлы
+        LDA  hfill              ; каталог ещё не дочитан -- без файлов
+        SUI  NROWS
+        RC
+        MOV  B,A
+        LDA  hrow
+        CMP  B
+        RNC
+        PUSH D
+        CALL hcount
+        POP  D
+        RNZ                     ; каталог не читается -- пусто
+        LDA  hnf
+        MOV  L,A
+        MVI  H,0
+        CALL hdec3
+        INX  D
+        LHLD hnu
+        DAD  H                  ; блоки по 2 КБ
+        CALL hdec3
+        MVI  A,'K'
+        STAX D
+        RET
+tdrv:   .db  'Дисковод',0
+
+; Каталог дискеты hno: hnf -- файлов (нулевой экстент), hnu -- занятых
+; блоков (ненулевые 16-битные ссылки). NZ -- не прочитался.
+hcount: CALL hrddir
+        RNZ
+        XRA  A
+        STA  hnf
+        LXI  H,0
+        SHLD hnu
+        LXI  H,DIRBUF
+        MVI  C,128
+        JMP  hc2
+; Каталог дискеты hno -> DIRBUF; NZ -- не прочитался.
+hrddir: LHLD hno
+        CALL HDSEEK
+        LXI  H,DIRBUF
+        MVI  C,8
+hc1:    PUSH B
+        PUSH H
+        CALL HDRD
+        POP  H
+        POP  B
+        RNZ
+        LXI  D,512
+        DAD  D
+        PUSH H
+        PUSH B
+        LXI  D,1
+        CALL HDADD
+        POP  B
+        POP  H
+        DCR  C
+        JNZ  hc1
+        XRA  A
+        RET
+hc2:    MOV  A,M                ; E5 E5 -- конец каталога, как в списке
+        CPI  0E5h               ; файлов (DIRLOAD)
+        JNZ  hc2a
+        INX  H
+        CMP  M
+        DCX  H
+        JZ   hc7
+hc2a:   CPI  16
+        JNC  hc6
+        INX  H                  ; имя с пробела или знака меньше -- не файл
+        MOV  A,M                ; (у 0001_Boot записи из нулей)
+        DCX  H
+        ANI  7Fh
+        CPI  21h
+        JC   hc6
+        PUSH H
+        LXI  D,12
+        DAD  D
+        MOV  A,M
+        ANI  1Fh
+        INX  H
+        INX  H
+        ORA  M
+        JNZ  hc3
+        LDA  hnf
+        INR  A
+        STA  hnf
+hc3:    POP  H
+        PUSH H
+        LXI  D,16
+        DAD  D
+        MVI  B,8
+hc4:    MOV  A,M
+        INX  H
+        ORA  M
+        INX  H
+        JZ   hc5
+        XCHG
+        LHLD hnu
+        INX  H
+        SHLD hnu
+        XCHG
+hc5:    DCR  B
+        JNZ  hc4
+        POP  H
+hc6:    LXI  D,32
+        DAD  D
+        DCR  C
+        JNZ  hc2
+hc7:    XRA  A
+        RET
+
+; Четыре 16-ричных знака HL -> DE.
+hhex4:  MOV  A,H
+        CALL hhex2
+        MOV  A,L
+hhex2:  PUSH PSW
+        RRC
+        RRC
+        RRC
+        RRC
+        CALL HEXD1
+        STAX D
+        INX  D
+        POP  PSW
+        CALL HEXD1
+        STAX D
+        INX  D
+        RET
+
+; Три десятичных знака HL (больше 999 -- 999) -> DE, ведущие нули -- пробелы.
+hdec3:  PUSH H
+        LXI  B,-1000
+        DAD  B
+        POP  H
+        JNC  hd0
+        LXI  H,999
+hd0:    PUSH D
+        MVI  A,'0'-1
+        LXI  B,-100
+hd1:    INR  A
+        DAD  B
+        JC   hd1
+        LXI  B,100
+        DAD  B
+        STAX D
+        INX  D
+        MVI  A,'0'-1
+        LXI  B,-10
+hd2:    INR  A
+        DAD  B
+        JC   hd2
+        LXI  B,10
+        DAD  B
+        STAX D
+        INX  D
+        MOV  A,L
+        ADI  '0'
+        STAX D
+        INX  D
+        POP  H
+        MOV  A,M
+        CPI  '0'
+        RNZ
+        MVI  M,' '
+        INX  H
+        MOV  A,M
+        CPI  '0'
+        RNZ
+        MVI  M,' '
+        RET
+
+; Подсказка на время списка: вся строка вывороткой, на месте «6-Имя» --
+; «6-Метка» (CO lhint).
+hbar:   LXI  H,tbar
+        LXI  D,1800h
+        CALL BARDRW
+        LDA  hmode              ; у находок «6» нет
+        ORA  A
+        RZ
+        LXI  D,1829h            ; у находок «6» и «5» -- пустые голубые
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_BAR
+        CALL SC_FILL
+        LXI  D,1821h
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_BAR
+        JMP  SC_FILL
+; Все десять клавиш, как BAR1 (NC): у неактивных -- пустая голубая подпись.
+tbar:   .db  1,'1',2,'      '
+        .db  1,' 2',2,'      ',1,' 3',2,'      ',1,' 4',2,'      ',1,' 5',2
+tbar5:  .db  '      '
+        .db  1,' 6',2,'Метка ',1,' 7',2,'      ',1,' 8',2,'      '
+        .db  1,' 9',2,'      ',1,' 0',2,'      ',0
+
+; ---- «6»: метка (CO llabel) -----------------------------------------------------
+hlabel: LDA  hmode
+        ORA  A
+        JNZ  hloop
+        CALL hnrows
+        LXI  H,hcur
+        CMP  M
+        JC   hloop
+        CALL hcurno
+        MOV  A,H
+        ORA  L
+        JZ   hloop              ; дисковод -- нечего метить
+        SHLD hno
+        CALL oclr
+        LXI  H,tlab
+        CALL oputs
+        MVI  A,32
+        STA  oimax
+        CALL oinput
+        PUSH PSW
+        MVI  A,14
+        STA  oimax
+        CALL oclr
+        POP  PSW
+        ORA  A
+        JZ   hl9                ; пусто -- как было (снять -- пробел)
+        LXI  H,HDBUF            ; сектор: E5, «HDLB», 32 знака
+        LXI  B,512
+hlb1:   MVI  M,0E5h
+        INX  H
+        DCX  B
+        MOV  A,B
+        ORA  C
+        JNZ  hlb1
+        LXI  H,HDSIG
+        LXI  D,HDBUF
+        MVI  B,4
+hlb2:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  hlb2
+        LXI  H,obuf
+        LDA  olen
+        MOV  C,A
+        MVI  B,32
+hlb3:   MOV  A,C
+        ORA  A
+        MVI  A,' '
+        JZ   hlb4
+        MOV  A,M
+        INX  H
+        DCR  C
+hlb4:   STAX D
+        INX  D
+        DCR  B
+        JNZ  hlb3
+        LHLD hno
+        CALL HDSEEK
+        LXI  D,HDLAB
+        CALL HDADD
+        LXI  H,HDBUF
+        CALL HDWR
+        LDA  hcur
+        DCR  A
+        STA  hrow
+        CALL hmkrow
+hl9:    CALL hhi
+        JMP  hloop
+tlab:   .db  ' Метка дискеты - ',0
+
+hdisk:  .db  0
+hmax:   .dw  0
+hbase:  .dw  0
+hcur:   .db  1
+hrow:   .db  0
+hfill:  .db  2*NROWS             ; строки ниже -- ещё не дочитаны (только номер)
+hno:    .dw  0
+hnf:    .db  0
+hnu:    .dw  0
+hmode:  .db  0                  ; 0 -- список дискет, 1 -- находки поиска
+
+        INCLUDE ovfind.inc
+
+        END
+
+; ---- «5»: дискету -- в виртуальный дисковод ComboLite ------------------------
+; Затея владельца (2026-12-19), у CO нет. Канал платы -- UART 16550 на портах
+; 28h-2Dh, кадры настроек (v06c-combolite fw/vchan.h, как SETUP.COM): FILE 1,
+; N-1 -- имя образа дискеты N в /fdd; STRSET 3 -- его в виртуальный дисковод;
+; SET 20 -- дисковод на букву панели. Потом на этой букве -- 0000 «Дисковод»:
+; образ виден сразу. Канала нет (LSR & 9Eh не 0: пустая шина -- FFh) --
+; клавиши нет.
+VPDAT   EQU  28h
+VPIER   EQU  29h
+VPFCR   EQU  2Ah
+VPLCR   EQU  2Bh
+VPMCR   EQU  2Ch
+VPLSR   EQU  2Dh
+
+hvset:  IN   VPLSR
+        ANI  9Eh
+        LXI  H,tvfd
+        JZ   hvs1
+        LXI  H,tblank
+hvs1:   STA  hvnone
+        LXI  D,tbar5
+        MVI  B,6
+        JMP  hb0
+tvfd:   .db  'Привод'
+tblank: .db  '      '
+hvnone: .db  1
+
+hmount: LDA  hmode
+        ORA  A
+        JNZ  hloop
+        LDA  hvnone
+        ORA  A
+        JNZ  hloop
+        CALL hnrows
+        LXI  H,hcur
+        CMP  M
+        JC   hloop
+        CALL hcurno             ; 256 и дальше -- FILE не назовёт
+        MOV  A,H
+        ORA  A
+        JNZ  hloop
+        MOV  A,L
+        STA  hvno
+        DCR  L
+        MOV  A,L
+        STA  hvq+1
+        CALL oclr
+        LXI  H,tvwait
+        CALL oputs
+        CALL SC_SHOW
+        XRA  A                  ; порт: без прерываний, 8N1, DTR и RTS
+        OUT  VPIER
+        MVI  A,3
+        OUT  VPLCR
+        OUT  VPMCR
+        MVI  A,6                ; очистка, AT*CL -- кадры
+        OUT  VPFCR
+        LXI  H,tatcl
+hm1:    MOV  A,M
+        ORA  A
+        JZ   hm2
+        CALL hvtx
+        INX  H
+        JMP  hm1
+hm2:    LDA  hvno               ; 0000 «Дисковод» -- виртуальный долой:
+        ORA  A                  ; SET 20 = 0, на букве -- физический
+        JZ   hm4
+        MVI  A,1                ; FILE 1, N-1 -> имя
+        STA  hvq
+        MVI  A,11h
+        MVI  B,2
+        CALL hvreq
+        JC   hmerr
+        LDA  hvrl               ; имя -- за статусом и числом образов
+        SUI  2
+        JC   hmerr
+        JZ   hmerr
+        MOV  B,A
+        INR  B                  ; STRSET 3, имя
+        MVI  A,3
+        STA  hvq
+        LXI  H,hvr+2
+        LXI  D,hvq+1
+        MOV  C,B
+        DCR  C
+hm3:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  C
+        JNZ  hm3
+        MVI  A,10h
+        CALL hvreq
+        JC   hmerr
+        LDA  hdisk              ; SET: поле 20 (буква дисковода) -- A: 1, B: 2
+        INR  A
+hm4:    STA  hvq+1
+        MVI  A,20
+        STA  hvq
+        MVI  A,03h
+        MVI  B,2
+        CALL hvreq
+        JC   hmerr
+        MVI  A,6                ; очистка -- снова модем
+        OUT  VPFCR
+        CALL oclr
+        LDA  hvno               ; та же дискета на другой букве -- обмен
+        MOV  L,A
+        MVI  H,0
+        SHLD hwn
+        CALL hswap
+        LXI  H,0                ; на букве -- дисковод
+        JMP  hset
+hmerr:  MVI  A,6
+        OUT  VPFCR
+        CALL oclr
+        LXI  H,tverr
+        CALL oputs
+        JMP  hloop
+tvwait: .db  ' ComboLite: привод...',0
+tverr:  .db  ' ComboLite не ответил или не принял образ',0
+tatcl:  .db  'AT*CL',13,0
+
+; Запрос A с B байтами из hvq; ответ -- hvrl, hvr (hvr+0 -- статус). CY --
+; нет ответа (около 8 с) или статус не 0.
+hvreq:  STA  hvop
+        MOV  A,B
+        STA  hvql
+        LXI  H,hvseq
+        INR  M
+        MVI  A,0A5h
+        CALL hvtx
+        LDA  hvseq
+        MOV  C,A
+        CALL hvtx
+        LDA  hvop
+        CALL hvtxs
+        LDA  hvql
+        CALL hvtxs
+        LXI  H,hvq
+        LDA  hvql
+        MOV  B,A
+hq1:    MOV  A,B
+        ORA  A
+        JZ   hq2
+        MOV  A,M
+        CALL hvtxs
+        INX  H
+        DCR  B
+        JMP  hq1
+hq2:    MOV  A,C
+        CALL hvtx
+        MVI  C,8                ; первый байт -- до ~8 с
+hq3:    LXI  D,0
+hq4:    IN   VPLSR
+        RRC
+        JC   hq5
+        DCX  D
+        MOV  A,D
+        ORA  E
+        JNZ  hq4
+        DCR  C
+        JNZ  hq3
+        STC
+        RET
+hq5:    CALL hvrx               ; кадр: A5 seq op len data sum
+        RC
+        CPI  0A5h
+        JNZ  hq5
+        CALL hvrx
+        RC
+        MOV  D,A                ; seq
+        MOV  C,A
+        CALL hvrx
+        RC
+        ADD  C
+        MOV  C,A
+        CALL hvrx
+        RC
+        CPI  33
+        JNC  hq5
+        STA  hvrl
+        MOV  B,A
+        ADD  C
+        MOV  C,A
+        LXI  H,hvr
+        MOV  A,B
+        ORA  A
+        JZ   hq7
+hq6:    CALL hvrx
+        RC
+        MOV  M,A
+        INX  H
+        ADD  C
+        MOV  C,A
+        DCR  B
+        JNZ  hq6
+hq7:    CALL hvrx
+        RC
+        CMP  C
+        JNZ  hq5
+        LDA  hvseq
+        CMP  D
+        JNZ  hq5                ; чужой ответ (остаток прошлой программы)
+        LDA  hvrl
+        ORA  A
+        STC
+        RZ
+        LDA  hvr                ; статус VS_OK
+        ORA  A
+        RZ
+        STC
+        RET
+
+hvtxs:  PUSH PSW
+        ADD  C
+        MOV  C,A
+        POP  PSW
+; Байт в канал: ждём «есть место» (около секунды). Регистры целы.
+hvtx:   PUSH D
+        PUSH PSW
+        LXI  D,0
+hvt1:   IN   VPLSR
+        ANI  20h
+        JNZ  hvt2
+        DCX  D
+        MOV  A,D
+        ORA  E
+        JNZ  hvt1
+hvt2:   POP  PSW
+        OUT  VPDAT
+        POP  D
+        RET
+; Байт из канала в A; CY -- около секунды ничего.
+hvrx:   PUSH D
+        LXI  D,0
+hvr1:   IN   VPLSR
+        RRC
+        JC   hvr2
+        DCX  D
+        MOV  A,D
+        ORA  E
+        JNZ  hvr1
+        POP  D
+        STC
+        RET
+hvr2:   IN   VPDAT
+        POP  D
+        ORA  A
+        RET
+hvno:   .db  0
+hvseq:  .db  0
+hvop:   .db  0
+hvql:   .db  0
+hvrl:   .db  0
+hvq:    .ds  33
+hvr:    .ds  33
