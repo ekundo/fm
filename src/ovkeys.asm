@@ -1,24 +1,24 @@
 ; Накладка M_KEYS: прочие клавиши CO над непустой панелью (таблица CO 0637):
-; СС+4 MEDIT (у CO -- «4»; «4» у FM -- свой редактор), СС+9 SID (CO 397D-39C6), СС+6 магнитофон (CO 3ADA),
+; СС+4 MEDIT (у CO - «4»; «4» у FM - свой редактор), СС+9 SID (CO 397D-39C6), СС+6 магнитофон (CO 3ADA),
 ; «=» (CO 37AD), «/» (CO 3D69), «?» (CO 0682, 12DA), «+» (CO 22C7).
-; Вход -- номер клавиши в KOTAB ядра с конца.
+; Вход - номер клавиши в KOTAB ядра с конца.
 ;
 ; Чего у CO не повторяем: «?» считает длину по наибольшему экстенту (CO
 ; складывает RC до первого неполного и переполняется за 512 КБ), КБ считает
-; сам (в списке панели -- байт); «=» и «+» сравнивают имена без старших
+; сам (в списке панели - байт); «=» и «+» сравнивают имена без старших
 ; разрядов (у CO защищённый или системный файл не совпадал); строки
-; пользователей не отмечаются; тип файла в командах -- без признаков.
+; пользователей не отмечаются; тип файла в командах - без признаков.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
         JMP  kret               ; 0
-        JMP  kplus              ; 1 -- «+» отметить по маске
-        JMP  kquest             ; 2 -- «?» длина файла
-        JMP  kinv               ; 3 -- «/» метки наоборот
-        JMP  keq                ; 4 -- «=» есть на другой панели
-        JMP  ksid               ; 5 -- СС+9 SID
-        JMP  ktape              ; 6 -- СС+6 запись на магнитофон
-        JMP  kmedit             ; 7 -- СС+4 MEDIT
+        JMP  kplus              ; 1 - «+» отметить по маске
+        JMP  kquest             ; 2 - «?» длина файла
+        JMP  kinv               ; 3 - «/» метки наоборот
+        JMP  keq                ; 4 - «=» есть на другой панели
+        JMP  ksid               ; 5 - СС+9 SID
+        JMP  ktape              ; 6 - СС+6 запись на магнитофон
+        JMP  kmedit             ; 7 - СС+4 MEDIT
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -26,7 +26,7 @@ ROWD    EQU  23
 
 kret:   RET
 
-; Запись HL -- строка пользователя? NZ -- да (HL цел).
+; Запись HL - строка пользователя? NZ - да (HL цел).
 kisusr: PUSH H
         LXI  D,E_USR
         DAD  D
@@ -46,9 +46,9 @@ kcpy7:  MOV  A,M
         RET
 
 ; ==== запуск программы на файле (CO 3980) =========================================
-; Программа ищется на C:, A:, B: (не нашлась -- «Файл ... не найден»). Без УС
-; -- «P:ПРОГ    D:ИМЯ.ТИП» выполняется как набранная строка (CO 2CBF: имя
-; программы -- 8 знаков с пробелами). С УС -- в командную строку идёт «P:» и
+; Программа ищется на C:, A:, B: (не нашлась - «Файл ... не найден»). Без УС
+; - «P:ПРОГ    D:ИМЯ.ТИП» выполняется как набранная строка (CO 2CBF: имя
+; программы - 8 знаков с пробелами). С УС - в командную строку идёт «P:» и
 ; шесть знаков имени программы, дальше набирает пользователь (CO 399C).
 kmedit: LXI  H,tmedit
         JMP  krun
@@ -63,13 +63,13 @@ krun:   SHLD kpn
         LXI  H,kpfcb+1
         MVI  A,' '
         JMP  NOTFND
-kr1:    LDA  KMOD               ; УС нажата -- разряд 6 в нуле
+kr1:    LDA  KMOD               ; УС нажата - разряд 6 в нуле
         ANI  40h
         JZ   kru
         CALL CURREC
         RZ
         CALL kisusr
-        RNZ                     ; строка пользователя -- имени нет
+        RNZ                     ; строка пользователя - имени нет
         SHLD EXREC
         LXI  H,CLBUF
         LDA  FDRV
@@ -171,8 +171,8 @@ krc3:   LDA  ACTIVE
         JMP  HILITE
 ksum:   .dw  0
 
-; Обойти файлы активной панели (без строк пользователей): обработчик HL --
-; на каждой записи (HL -- запись).
+; Обойти файлы активной панели (без строк пользователей): обработчик HL -
+; на каждой записи (HL - запись).
 kfiles: SHLD kffn
         LDA  ACTIVE
         STA  DPAN
@@ -208,7 +208,7 @@ kmark:  LXI  D,E_MARK
         MVI  M,B_MARK
         RET
 
-; «/» -- отмеченные снять, прочие отметить (CO 3D69).
+; «/» - отмеченные снять, прочие отметить (CO 3D69).
 kinv:   LXI  H,kinv1
         CALL kfiles
         JMP  krecnt
@@ -221,7 +221,7 @@ kinv1:  LXI  D,E_MARK
         MVI  M,' '
         RET
 
-; «=» -- отметить файлы, которые есть и на другой панели (CO 37AD).
+; «=» - отметить файлы, которые есть и на другой панели (CO 37AD).
 keq:    LDA  ACTIVE
         XRI  1
         STA  DPAN
@@ -234,7 +234,7 @@ keq:    LDA  ACTIVE
         LXI  H,keq1
         CALL kfiles
         JMP  krecnt
-keq1:   SHLD keqr               ; запись -- по списку другой панели
+keq1:   SHLD keqr               ; запись - по списку другой панели
         LHLD keql
         LDA  keqn
         MOV  C,A
@@ -246,7 +246,7 @@ ke1:    MOV  A,C
         PUSH H
         XCHG
         LHLD keqr
-        CALL kname              ; Z -- имена совпали
+        CALL kname              ; Z - имена совпали
         POP  H
         JNZ  ke3
         LHLD keqr
@@ -259,7 +259,7 @@ keqn:   .db  0
 keql:   .dw  0
 keqr:   .dw  0
 
-; Имя и тип записей HL и DE без старших разрядов: Z -- одинаковы.
+; Имя и тип записей HL и DE без старших разрядов: Z - одинаковы.
 kname:  MVI  B,12
 kn1:    MOV  A,B
         CPI  4                  ; мимо метки
@@ -274,7 +274,7 @@ kn2:    INX  H
         JNZ  kn1
         RET
 
-; «+» -- отметить по маске (CO 22C7, 231E).
+; «+» - отметить по маске (CO 22C7, 231E).
 kplus:  CALL CURHIDE
         CALL oclr
         LXI  H,tmask
@@ -287,7 +287,7 @@ kplus:  CALL CURHIDE
         LXI  H,kplus1
         CALL kfiles
         JMP  krecnt
-kplus1: PUSH H                  ; «?» маски -- любой знак (CO 20DC)
+kplus1: PUSH H                  ; «?» маски - любой знак (CO 20DC)
         LXI  D,omask
         MVI  B,12
 kp1:    MOV  A,B
@@ -309,9 +309,9 @@ kp2:    INX  H
         JMP  kmark
 tmask:  .db  '  маска - ',0
 
-; ==== «?» -- длина файла (CO 12DA) ===================================================
-; « [d]ddd ddd Байт   (kkk Кб) » в строке 23 с колонки 3; клавиша -- строку
-; на место. Записей -- наибольшее (экстент * 128 + RC) по всем экстентам.
+; ==== «?» - длина файла (CO 12DA) ===================================================
+; « [d]ddd ddd Байт   (kkk Кб) » в строке 23 с колонки 3; клавиша - строку
+; на место. Записей - наибольшее (экстент * 128 + RC) по всем экстентам.
 kquest: CALL CURREC
         RZ
         CALL kisusr
@@ -336,7 +336,7 @@ kquest: CALL CURREC
         INX  H
         MVI  B,3
         CALL kcpy7
-        XCHG                    ; экстент и S2 -- любые
+        XCHG                    ; экстент и S2 - любые
         MVI  M,'?'
         INX  H
         MVI  M,0
@@ -424,7 +424,7 @@ q3:     LXI  D,0080h
         LXI  H,qline
         MVI  M,' '
         INX  H
-        LDA  qdg                ; миллионы -- если есть
+        LDA  qdg                ; миллионы - если есть
         CPI  '0'
         JZ   q4
         MOV  M,A
@@ -439,7 +439,7 @@ q3:     LXI  D,0080h
         MOV  M,A
         INX  H
         JMP  q6
-q4:     LXI  D,qdg+1            ; ведущие нули тысяч -- пробелами (CO 1385)
+q4:     LXI  D,qdg+1            ; ведущие нули тысяч - пробелами (CO 1385)
         MVI  B,3
         MVI  C,0
 q5:     LDAX D
@@ -491,7 +491,7 @@ q7:     XRA  A
         POP  D
         LXI  H,tkb1
         CALL ocpyz
-        LDA  qdg+3              ; тысяча КБ и больше -- 4 знака
+        LDA  qdg+3              ; тысяча КБ и больше - 4 знака
         CPI  '0'
         JZ   q8
         STAX D
@@ -500,7 +500,7 @@ q7:     XRA  A
         MVI  B,3
         CALL ocpy3
         JMP  q9
-q8:     LXI  H,qdg+4            ; иначе 3, нули слева -- пробелами (CO 0E1B)
+q8:     LXI  H,qdg+4            ; иначе 3, нули слева - пробелами (CO 0E1B)
         MVI  B,2
 q8a:    MOV  A,M
         CPI  '0'
@@ -525,7 +525,7 @@ q9:     LXI  H,tkb2
         CALL GETKEY
         JMP  oclr
 
-; B байт из HL в DE; ocpyz -- до 0 (0 не переносится).
+; B байт из HL в DE; ocpyz - до 0 (0 не переносится).
 ocpy3:  MOV  A,M
         STAX D
         INX  H
@@ -548,7 +548,7 @@ qz1:    MVI  B,'0'
 qz2:    PUSH D
         PUSH H
         LXI  H,qv
-        XCHG                    ; HL -- степень, DE -- qv
+        XCHG                    ; HL - степень, DE - qv
         LDAX D
         SUB  M
         STA  qt
@@ -595,11 +595,11 @@ qline:  .ds  40
 qfcb:   .ds  36
 qbuf:   .ds  128
 
-; ==== СС+6 -- запись на магнитофон (CO 3ADA, 29AC, 3B51, 3B06, 3824, 2C6A) ==========
-; «По типу»: BAS, COM, ASM, MON -- SAVEBAS, SAVEROM, SAVEASM, SAVEMON; прочие
-; и «С указанием» -- меню форматов на каждый файл. Строки «P:SAVEXXX D:ИМЯ.ТИП»
-; (у ROM -- « 102», у BAS, ASM, MON -- «"ИМЯ"» вплотную) собираются в C:FM.BAT,
-; за ними -- стереть FM.BAT и снова FM; запуск -- как пакет меню «2».
+; ==== СС+6 - запись на магнитофон (CO 3ADA, 29AC, 3B51, 3B06, 3824, 2C6A) ==========
+; «По типу»: BAS, COM, ASM, MON - SAVEBAS, SAVEROM, SAVEASM, SAVEMON; прочие
+; и «С указанием» - меню форматов на каждый файл. Строки «P:SAVEXXX D:ИМЯ.ТИП»
+; (у ROM - « 102», у BAS, ASM, MON - «"ИМЯ"» вплотную) собираются в C:FM.BAT,
+; за ними - стереть FM.BAT и снова FM; запуск - как пакет меню «2».
 TTOK    EQU  WBUF+2000h
 
 ktape:  CALL ocango
@@ -628,7 +628,7 @@ ktape:  CALL ocango
         CALL GETKEY
         CPI  1Bh
         JZ   oclr
-        LDA  HOME               ; буква дома FM -- в строки и ФУБ пакета
+        LDA  HOME               ; буква дома FM - в строки и ФУБ пакета
         STA  tfcb
         ADI  'A'-1
         STA  tera+2
@@ -644,7 +644,7 @@ ktape:  CALL ocango
 kt1:    CALL tline
         LXI  H,tfm
         CALL tline
-kt2:    MVI  A,1Ah              ; до конца записи -- 1Ah
+kt2:    MVI  A,1Ah              ; до конца записи - 1Ah
         STAX D
         INX  D
         MOV  A,E
@@ -715,9 +715,9 @@ tcrlf:  MVI  A,0Dh
         INX  D
         RET
 
-; Один файл (HL -- запись).
+; Один файл (HL - запись).
 tfile:  LDA  tptr+1             ; ещё строка (до 40 байт) и хвост пакета не
-        CPI  (WBUFEND >> 8) - 1 ; влезут до A000 (за ним кольцо блиттера) --
+        CPI  (WBUFEND >> 8) - 1 ; влезут до A000 (за ним кольцо блиттера) -
         JC   tf0                ; дальше не идём
         STA  oabort
         RET
@@ -769,7 +769,7 @@ tt2:    LDAX D
         JNZ  tt2
         POP  D
         POP  H
-        LXI  D,12               ; суффикс -- через 12 байт (COM -> ROM)
+        LXI  D,12               ; суффикс - через 12 байт (COM -> ROM)
         DAD  D
         JMP  tgo
 tt3:    POP  D
@@ -800,7 +800,7 @@ tm3:    LXI  H,thead
         LXI  D,0601h
         CALL omenu
         CPI  1Bh
-        RZ                      ; АР2 -- этот файл мимо
+        RZ                      ; АР2 - этот файл мимо
         DCR  A
         ADD  A
         ADD  A
@@ -850,10 +850,10 @@ tg1:    LHLD tptr               ; «P:SAVEXXX D:ИМЯ.ТИП»
         JZ   tg3
         CPI  'R'
         JNZ  tg2
-        LXI  H,t102             ; ROM -- адрес « 102»
+        LXI  H,t102             ; ROM - адрес « 102»
         CALL ocpyz
         JMP  tg3
-tg2:    MVI  A,'"'              ; прочие -- «"ИМЯ"»
+tg2:    MVI  A,'"'              ; прочие - «"ИМЯ"»
         STAX D
         INX  D
         LXI  H,tname

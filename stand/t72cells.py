@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import scrtext  # noqa: E402
 
-# 20h..FFh функцией 2, после каждых 64 знаков -- ВК ПС; потом -- стоять.
+# 20h..FFh функцией 2, после каждых 64 знаков - ВК ПС; потом - стоять.
 CHARS = bytes.fromhex('0620c5580e02cd0500c178e63ffe3fc22201c51e0d0e02cd05001e0a0e02cd0500c104c20201c32601')
 
 

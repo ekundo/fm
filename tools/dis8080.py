@@ -3,7 +3,7 @@
 
 Usage: dis8080.py <file.com> [--org 0x100] [--entry 0x100] [--out listing.asm]
 
-Produces a listing plus a report of references that leave the image -- those are
+Produces a listing plus a report of references that leave the image - those are
 the addresses that matter when moving a program between BIOS versions.
 """
 
@@ -19,7 +19,7 @@ UNDOC = {0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38,   # NOP
 
 def hx(v, digits=2):
     """Шестнадцатеричное в синтаксисе ассемблера: с ведущим нулём, если первая
-    цифра -- буква. Иначе asm8080.py не отличит число от имени."""
+    цифра - буква. Иначе asm8080.py не отличит число от имени."""
     t = '%0*X' % (digits, v)
     return ('0' + t if t[0] not in '0123456789' else t) + 'h'
 
@@ -181,7 +181,7 @@ class Dis:
 
     def render(self, out):
         # Адреса внутри команды: на них метку не поставить, поэтому ссылки туда
-        # печатаем числом. Так бывает у самомодифицирующегося кода -- он пишет
+        # печатаем числом. Так бывает у самомодифицирующегося кода - он пишет
         # прямо в операнд соседней команды.
         inner = set()
         for c in self.code:
@@ -204,7 +204,7 @@ class Dis:
                 raw = self.d[a - self.org:a - self.org + ln]
                 if op in UNDOC:
                     # недокументированные двойники JMP/CALL/RET: разбираем их как
-                    # команды, чтобы не терять поток, а печатаем байтами -- иначе
+                    # команды, чтобы не терять поток, а печатаем байтами - иначе
                     # обратная сборка подставит документированный код
                     name = ('L_%04X:' % a) if a in self.labels or a in self.entries else ''
                     w('%-8s .db %-48s ; %04X %s\n' %

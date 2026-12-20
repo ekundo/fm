@@ -4,13 +4,13 @@
     stand/run.py t72|rds ПРОГ.COM [--file ИМЯ=путь ...] [--keys КАДР:клавиша,...]
                     [--shot КАДР ...] [--max КАДР] [--out каталог] [--hdd образ]
 
-Образ квазидиска -- копия base/co-t72.edd: на нём рабочая T-72. Программа
+Образ квазидиска - копия base/co-t72.edd: на нём рабочая T-72. Программа
 кладётся на C: и запускается автоматически:
-  t72 -- INITIALC.SUB с её именем;
-  rds -- INITIALC.SUB = RDS, RDS.COM = base/rds310.rom (RDS забирает
+  t72 - INITIALC.SUB с её именем;
+  rds - INITIALC.SUB = RDS, RDS.COM = base/rds310.rom (RDS забирает
          машину), AUTOEXEC.BAT RDS с именем программы.
-Клавиши -- имена SDL, как у keytyper (robotnik.chai). Снимки -- PNG телевизора
-в каталоге --out (по умолчанию -- рабочий каталог во временном).
+Клавиши - имена SDL, как у keytyper (robotnik.chai). Снимки - PNG телевизора
+в каталоге --out (по умолчанию - рабочий каталог во временном).
 """
 
 import argparse
@@ -52,32 +52,32 @@ def main():
     ap.add_argument('--file', action='append', default=[])
     ap.add_argument('--keys', default='')
     ap.add_argument('--hold', type=int, default=0,
-                    help='держать каждую клавишу N кадров (0 -- как робот: 2 кадра)')
+                    help='держать каждую клавишу N кадров (0 - как робот: 2 кадра)')
     ap.add_argument('--shot', type=int, action='append', default=[])
     ap.add_argument('--max', type=int, default=0)
     ap.add_argument('--out')
     ap.add_argument('--hdd')
-    ap.add_argument('--rom', help='образ T-72 (по умолчанию base/t72/os-t72f.rom; с НЖМД -- os-t72hx.rom)')
+    ap.add_argument('--rom', help='образ T-72 (по умолчанию base/t72/os-t72f.rom; с НЖМД - os-t72hx.rom)')
     ap.add_argument('--blit', action='store_true',
                     help='v06x с блиттером ComboLite (worktree blit): --combolite-vga --combolite-blit, '
-                         'картинка VGA -- в vga/ каждые 50 кадров')
+                         'картинка VGA - в vga/ каждые 50 кадров')
     ap.add_argument('--vga-every', type=int, default=50, help='с --blit: кадр VGA каждые N кадров')
     ap.add_argument('--mouse', action='append', default=[],
-                    help='КАДР:X:Y:КНОПКИ -- мышь KTSerg (X 0..511, Y 0..255 снизу, 1 левая, 2 правая); '
+                    help='КАДР:X:Y:КНОПКИ - мышь KTSerg (X 0..511, Y 0..255 снизу, 1 левая, 2 правая); '
                          'v06x из worktree blit')
     ap.add_argument('--v06x-arg', action='append', default=[])
     ap.add_argument('--afdd', help='свой образ дискеты A: вместо base/co-t72.fdd')
     ap.add_argument('--on-a', action='store_true',
-                    help='программу и --file -- на дискету A:, запуск «A:» и имя (установка FM на C:)')
+                    help='программу и --file - на дискету A:, запуск «A:» и имя (установка FM на C:)')
     ap.add_argument('--on-d', action='store_true',
-                    help='второй квазидиск D:: программу и --file -- на него, запуск «D:» и имя')
+                    help='второй квазидиск D:: программу и --file - на него, запуск «D:» и имя')
     ap.add_argument('--args', default='', help='хвост команды запуска (параметры программы)')
     ap.add_argument('--d-cmd', action='store_true',
                     help='с --on-d: запуск одной командой «D:ИМЯ» с C:')
     ap.add_argument('--dump', action='append', default=[],
-                    help='КАДР:АДРЕС:ДЛИНА -- выгрузить память в dump-КАДР-АДРЕС.bin')
+                    help='КАДР:АДРЕС:ДЛИНА - выгрузить память в dump-КАДР-АДРЕС.bin')
     ap.add_argument('--regs', type=int, action='append', default=[],
-                    help='КАДР -- записать pc, sp в regs-КАДР.bin')
+                    help='КАДР - записать pc, sp в regs-КАДР.bin')
     ap.add_argument('--phase', help='адрес байта фаз (0x103): печатать кадр каждой смены')
     a = ap.parse_args()
 
@@ -107,7 +107,7 @@ def main():
     for f in a.file:
         n, p = f.split('=', 1)
         if a.on_d and not n.upper().startswith('FM.'):
-            kd(edd, 'put', edd, p, n)   # файлы сценария -- на C:, как всегда
+            kd(edd, 'put', edd, p, n)   # файлы сценария - на C:, как всегда
         else:
             put(p, n)
     if a.args:
@@ -131,7 +131,7 @@ def main():
     for k in filter(None, a.keys.split(',')):
         f, n = k.split(':', 1)
         keys.setdefault(int(f), []).append(n)
-    # Фазы: при каждой смене байта -- пара (фаза, кадр) в phases.bin (по 3
+    # Фазы: при каждой смене байта - пара (фаза, кадр) в phases.bin (по 3
     # байта: фаза, кадр младший, старший). print не годится: v06x на выходе
     # падает, и буфер вывода теряется.
     chai = ['global ph = 0', 'global phv = VectorInt()', 'def framefunc(frameno) {']
@@ -149,6 +149,7 @@ def main():
         fn = os.path.join(d, 'regs-%d.bin' % f)
         chai.append('    if (frameno == %d) { var v = VectorInt(); var p = read_register("pc"); var q = read_register("sp"); '
                     'v.push_back(p %% 256); v.push_back(p / 256); v.push_back(q %% 256); v.push_back(q / 256); '
+                    'for (var i = 0; i < 160; ++i) { v.push_back(read_memory(q + i, 0)) } '
                     'write_file("%s", v) }' % (f, fn))
     for f, ns in sorted(keys.items()):
         if a.hold:

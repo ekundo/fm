@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Текст экрана FM по снимку кадра v06x (PNG, --save-frame).
 
-Снимок -- то, что видно на экране, поэтому окно квазидиска поверх видеопамяти
+Снимок - то, что видно на экране, поэтому окно квазидиска поверх видеопамяти
 не мешает. Геометрия процессорного драйвера (src/scr-cpu.asm): экран 80 x 25,
-знакоместо 6 x 10, колонка c -- пары точек 3c+8 .. 3c+10, то есть точки
-6c+16 .. 6c+21 из 512; строка r -- линии 10r .. 10r+9 сверху (сдвиг FFh).
+знакоместо 6 x 10, колонка c - пары точек 3c+8 .. 3c+10, то есть точки
+6c+16 .. 6c+21 из 512; строка r - линии 10r .. 10r+9 сверху (сдвиг FFh).
 В снимке 576 x 288 к этому добавлен бордюр: OX, OY ниже.
 
-Шрифт -- из FM.COM (FONT = 0200h, со смещения 100h файла): по страницам строк,
-байт знака code, строки y -- FONT + 256y + code; левые точки (0, 2, 4) -- в
-разрядах 7..5, правые (1, 3, 5) -- в 4..2. Знак узнаётся прямо или в негативе,
-точка -- «яркая» (хоть один канал выше половины); не узнан -- «\ufffd» (мусор). Коды шрифта --
-CP866, на выходе -- юникод.
+Шрифт - из FM.COM (FONT = 0200h, со смещения 100h файла): по страницам строк,
+байт знака code, строки y - FONT + 256y + code; левые точки (0, 2, 4) - в
+разрядах 7..5, правые (1, 3, 5) - в 4..2. Знак узнаётся прямо или в негативе,
+точка - «яркая» (хоть один канал выше половины); не узнан - «\ufffd» (мусор). Коды шрифта -
+CP866, на выходе - юникод.
 
     python3 scrtext.py кадр.png [FM.COM]
 """
@@ -68,14 +68,14 @@ def png(path):
 def glyphs(fmcom):
     font = open(fmcom, 'rb').read()[0x100:0x100 + 2560]
     m = {}
-    for code in range(255, -1, -1):          # меньший код -- в приоритете
+    for code in range(255, -1, -1):          # меньший код - в приоритете
         g = bytes(font[y * 256 + code] & 0xFC for y in range(10))
         m[g] = code
     return m
 
 
 def cell(pix, r, c, ox=OX, oy=OY):
-    if not isinstance(pix[0][0], bool):      # цвета (ppm): фон -- частый цвет клетки
+    if not isinstance(pix[0][0], bool):      # цвета (ppm): фон - частый цвет клетки
         from collections import Counter
         x0, y0 = ox + 6 * c + 16, oy + 10 * r
         bg = Counter(v for y in range(10) for v in pix[y0 + y][x0:x0 + 6]).most_common(1)[0][0]
@@ -93,8 +93,8 @@ def cell(pix, r, c, ox=OX, oy=OY):
 
 
 def ppm(path):
-    """Кадр VGA (P6 512 x 256): цвета точек (числа). Горит точка -- не цвета
-    фона: у клетки знака -- её самого частого цвета, вне сетки -- кадра."""
+    """Кадр VGA (P6 512 x 256): цвета точек (числа). Горит точка - не цвета
+    фона: у клетки знака - её самого частого цвета, вне сетки - кадра."""
     d = open(path, 'rb').read()
     parts, p = [], 0
     while len(parts) < 4:
@@ -123,8 +123,8 @@ def t72cells():
 
 
 def screen(pngpath, fmcom, pix=None, t72=None, ox=OX, oy=OY):
-    """25 строк текста и 25 строк маски: '#' -- знак в негативе. Знак T-72,
-    которого нет в шрифте FM, -- '~', ничей -- '?' (мусор)."""
+    """25 строк текста и 25 строк маски: '#' - знак в негативе. Знак T-72,
+    которого нет в шрифте FM, - '~', ничей - '?' (мусор)."""
     if pix is None:
         pix = png(pngpath)
     g = glyphs(fmcom)
@@ -136,7 +136,7 @@ def screen(pngpath, fmcom, pix=None, t72=None, ox=OX, oy=OY):
         for c in range(COLS):
             x = cell(pix, r, c, ox, oy)
             code, neg = g.get(x), False
-            if code is None or code == 0xDB:     # сплошной -- негатив пробела
+            if code is None or code == 0xDB:     # сплошной - негатив пробела
                 y = g.get(bytes(v ^ 0xFC for v in x))
                 if y is not None:
                     code, neg = y, True
@@ -154,8 +154,8 @@ def screen(pngpath, fmcom, pix=None, t72=None, ox=OX, oy=OY):
 
 def margins(pix, ox, oy, skip=None):
     """Горящие точки картинки вне сетки 80 x 25: слева 16, справа 16, снизу 6.
-    skip -- (x0, y0, x1, y1) картинки 512 x 256, где точки не считаются (мышь)."""
-    if not isinstance(pix[0][0], bool):      # цвета: поля -- одного цвета (фон экрана)
+    skip - (x0, y0, x1, y1) картинки 512 x 256, где точки не считаются (мышь)."""
+    if not isinstance(pix[0][0], bool):      # цвета: поля - одного цвета (фон экрана)
         from collections import Counter
         edge = [pix[oy + y][ox + x] for y in range(256)
                 for x in list(range(16)) + list(range(16 + 6 * COLS, 512))]
@@ -175,13 +175,13 @@ def margins(pix, ox, oy, skip=None):
 
 def pointer(x, y):
     """Прямоугольник стрелки мыши (картинка 512 x 256) по координатам мыши
-    Вектора (y -- снизу): стрелка 10 x 14 точек от острия вправо-вниз, с запасом."""
+    Вектора (y - снизу): стрелка 10 x 14 точек от острия вправо-вниз, с запасом."""
     py = 255 - y
     return (x - 2, py - 2, x + 13, py + 17)
 
 
 def garbage(text, pix, ox=OX, oy=OY, skip=None):
-    """Мусор на экране: клетки '?' (ни FM, ни T-72) и точки вне сетки. skip --
+    """Мусор на экране: клетки '?' (ни FM, ни T-72) и точки вне сетки. skip -
     прямоугольник стрелки мыши (pointer): клетки и точки под ним не считаются."""
     cells = [(r, c) for r, s in enumerate(text) for c, ch in enumerate(s) if ch == '\ufffd'
              and not (skip and 16 + 6 * c <= skip[2] and 16 + 6 * c + 5 >= skip[0]
@@ -193,7 +193,7 @@ def decode(pngpath, fmcom):
     return screen(pngpath, fmcom)[0]
 
 
-# Кириллица и латиница одного начертания: для сравнения -- к латинице.
+# Кириллица и латиница одного начертания: для сравнения - к латинице.
 _FOLD = str.maketrans('АВЕКМНОРСТХаеорсух', 'ABEKMHOPCTXaeopcyx')
 
 

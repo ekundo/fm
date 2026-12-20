@@ -1,12 +1,12 @@
-; Накладка M_SET: «9» -- настройки, как у CO (co.asm 23AC, 2479, 2456, 23CF,
-; 24E8, 249C). Меню -- в строке 23 (общее меню CO 0CF1, ovui.inc). Значения
-; -- байты SETS ядра и поля панели; в подкачку их пишет ядро (STSAVE) при
+; Накладка M_SET: «9» - настройки, как у CO (co.asm 23AC, 2479, 2456, 23CF,
+; 24E8, 249C). Меню - в строке 23 (общее меню CO 0CF1, ovui.inc). Значения
+; - байты SETS ядра и поля панели; в подкачку их пишет ядро (STSAVE) при
 ; выходе и перед запуском программы, как CO пишет CO.PRM.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
-        JMP  fset               ; 0 -- «9»
-        JMP  finst              ; 1 -- поставить FM на C: (старт не с C:)
+        JMP  fset               ; 0 - «9»
+        JMP  finst              ; 1 - поставить FM на C: (старт не с C:)
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -29,7 +29,7 @@ sret:   CALL oclr
         JMP  SC_SHOW
 mmain:  .db  0,'Р.копир.',0,'Диск"B"',0,'Сорт.',0,'Экран',0,'Р.DIR',0
 
-; ---- да/нет по байту HL: 'Y' -- пункт 1, 'N' -- 2 (CO 2479, 2456) -----------
+; ---- да/нет по байту HL: 'Y' - пункт 1, 'N' - 2 (CO 2479, 2456) -----------
 syn:    PUSH H
         MOV  A,M
         MVI  E,1
@@ -76,7 +76,7 @@ ssort:  LDA  ACTIVE
         INX  H                  ; P_SORT
         POP  PSW
         MOV  M,A
-        LDA  ACTIVE             ; курсор -- на том же месте
+        LDA  ACTIVE             ; курсор - на том же месте
         STA  DPAN
         MVI  E,P_CUR
         CALL PGET
@@ -97,7 +97,7 @@ sdir:   LDA  ACTIVE
         MVI  E,P_SHOW
         CALL PGET
         MOV  B,A
-        MVI  E,1                ; 1 -- показаны: пункт 1
+        MVI  E,1                ; 1 - показаны: пункт 1
         ORA  A
         JNZ  sd1
         INR  E
@@ -119,13 +119,13 @@ sd2:    PUSH B
         POP  B
         MOV  A,M
         CMP  B
-        JZ   sret               ; не изменилось -- просто выход
+        JZ   sret               ; не изменилось - просто выход
         MOV  M,B
-        CALL sreread            ; курсор -- на первый файл
+        CALL sreread            ; курсор - на первый файл
         JMP  sret
 mdir:   .db  'Системные файлы',0,'Показаны',0,'Спрятаны',0
 
-; Активную панель -- заново (каталог, рисунок, курсор на 1).
+; Активную панель - заново (каталог, рисунок, курсор на 1).
 sreread:
         LDA  ACTIVE
         PUSH PSW
@@ -139,9 +139,9 @@ sreread:
         JMP  HILITE
 
 ; ---- «Экран»: фон, знаки, пауза (CO 24E8) ------------------------------------
-; Поля « Фон NN », « Символы NN », « Пауза NN » с колонки 3, выбранное --
-; негативом; ←→ -- поле (по кругу), ↑ -- +1, ↓ -- -1, АР2 -- выход. Цвета --
-; сразу (CO 151F); отмены нет. С блиттером цвета -- свои четыре (COLORS,
+; Поля « Фон NN », « Символы NN », « Пауза NN » с колонки 3, выбранное -
+; негативом; ←→ - поле (по кругу), ↑ - +1, ↓ - -1, АР2 - выход. Цвета -
+; сразу (CO 151F); отмены нет. С блиттером цвета - свои четыре (COLORS,
 ; хранятся отдельно от цветов консоли ОС): фон, символы, сообщения, курсор.
 ; Поле таблицы: адрес байта, подпись до 0.
 sscreen:
@@ -154,12 +154,12 @@ ss0:    SHLD stab
         CALL scount
         MOV  A,C
         STA  snf
-        STA  sfld               ; выбрано последнее -- «Пауза», как у CO
+        STA  sfld               ; выбрано последнее - «Пауза», как у CO
 ss1:    MVI  A,3
         STA  ocx
         MVI  C,1
 ss2:    PUSH B
-        CALL sfind              ; HL -- поле C
+        CALL sfind              ; HL - поле C
         LDA  sfld
         CMP  C
         MVI  A,R_CMD
@@ -185,7 +185,7 @@ ss4:    MOV  A,M
         MVI  A,' '
         STAX D
         INX  D
-        POP  PSW                ; значение -- двумя цифрами
+        POP  PSW                ; значение - двумя цифрами
         PUSH PSW
         RRC
         RRC
@@ -211,7 +211,7 @@ ss4:    MOV  A,M
         LDA  snf
         CMP  C
         JNC  ss2
-        LDA  SCKIND             ; цвета -- сразу
+        LDA  SCKIND             ; цвета - сразу
         CPI  2
         JNZ  ssc
         XRA  A                  ; блиттер: палитра из COLORS
@@ -258,14 +258,14 @@ ss7:    CPI  1Ah
         JNZ  ss1
         DCR  M
         JMP  ss1
-; C -- номер поля (с 1): HL -- оно. B портит.
+; C - номер поля (с 1): HL - оно. B портит.
 sfind:  LHLD stab
         MOV  B,C
 sf1:    DCR  B
         RZ
         CALL sskip
         JMP  sf1
-; HL -- поле: HL -- следующее.
+; HL - поле: HL - следующее.
 sskip:  INX  H
         INX  H
 ssk1:   MOV  A,M
@@ -273,7 +273,7 @@ ssk1:   MOV  A,M
         ORA  A
         JNZ  ssk1
         RET
-; C -- число полей.
+; C - число полей.
 scount: LHLD stab
         MVI  C,0
 sc1:    MOV  A,M
@@ -309,12 +309,14 @@ srol:   .db  0
 sbuf:   .ds  16
 
 ; ---- установка FM ------------------------------------------------------------
-; FM.OVL этой сборки нашёлся на диске FCBO, а дом FM -- ARGH (3 -- C:, 4 --
+; FM.OVL этой сборки нашёлся на диске FCBO, а дом FM - ARGH (3 - C:, 4 -
 ; D:). Скопировать оттуда туда FM.COM, FM.OVL, FM.HLP (пользователь 0; чего
-; нет -- пропустить) и FM.MNU, FM.EXT, FM.SCR -- только если их там ещё нет
-; (свои меню и привязки владельца не затирать). Открыть FM.OVL дома заново.
-; Экрана ещё нет -- сообщения через БДОС. Z -- норма; места не хватило --
-; сообщение и выход в ОС.
+; нет - пропустить) и FM.MNU, FM.EXT, FM.SCR - только если их там ещё нет
+; (свои меню и привязки владельца не затирать). Потом - файлы из списка
+; FM.ZGR там же, где FM.OVL (как CO.ZGR у CO): редакторы, утилиты. Открыть
+; FM.OVL дома заново. Экрана ещё нет - сообщения через БДОС. Z - норма;
+; места на свои файлы не хватило - сообщение и выход в ОС, на файлы списка -
+; сообщение, недописанный файл долой, остальной список - мимо.
 finst:  LDA  ARGH
         STA  ifd
         ADI  'A'-1
@@ -327,7 +329,7 @@ finst:  LDA  ARGH
         MVI  B,6
 fi1:    PUSH B
         PUSH H
-        MOV  A,B                ; последние три -- только если нет
+        MOV  A,B                ; последние три - только если нет
         CPI  4
         SBB  A
         STA  ikeep
@@ -338,11 +340,114 @@ fi1:    PUSH B
         POP  B
         DCR  B
         JNZ  fi1
+        CALL izgr
         CALL USERBK
         LDA  ARGH
         STA  FCBO
         JMP  OVOPEN
-; HL -- имя (11 знаков): скопировать с диска FCBO на диск ifd (ikeep -- не
+; Список FM.ZGR: имя в строке («ИМЯ.ТИП», пробелы мимо), конец - строка
+; «.» или конец файла. Файла с диска нет - строка мимо.
+izgr:   LXI  H,izf
+        MVI  B,36
+iz0:    MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  iz0
+        LDA  FCBO
+        STA  izf
+        LXI  H,tzgr
+        LXI  D,izf+1
+        CALL icp11
+        LXI  D,izf
+        MVI  C,15
+        CALL BDOS
+        INR  A
+        RZ                      ; списка нет
+        MVI  A,128
+        STA  izp
+        LXI  H,0
+        DAD  SP
+        SHLD isp
+        MVI  A,1
+        STA  izon
+iz1:    LXI  H,iznm             ; имя - пробелами
+        MVI  B,11
+iz2:    MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  iz2
+        LXI  H,iznm
+        MVI  C,8                ; сколько ещё влезет в эту часть
+        MVI  B,0                ; знаков в строке
+iz3:    CALL izgetc
+        CPI  1Ah
+        JZ   iz9
+        CPI  0Ah
+        JZ   iz3a
+        CPI  0Dh
+        JZ   iz3a
+        CPI  21h                ; пробелы, ТАБ - мимо
+        JC   iz3
+        INR  B
+        CPI  '.'
+        JNZ  iz4
+        LXI  H,iznm+8           ; тип
+        MVI  C,3
+        JMP  iz3
+iz4:    CPI  'a'
+        JC   iz5
+        CPI  'z'+1
+        JNC  iz5
+        ANI  5Fh
+iz5:    MOV  D,A
+        MOV  A,C
+        ORA  A
+        JZ   iz3
+        MOV  M,D
+        INX  H
+        DCR  C
+        JMP  iz3
+iz3a:   MOV  A,B                ; строка кончилась
+        ORA  A
+        JZ   iz3                ; пустая
+        LDA  iznm
+        CPI  ' '
+        JZ   iz9                ; «.» - конец списка
+        LXI  H,iznm
+        XRA  A
+        STA  ikeep
+        CALL icopy
+        JMP  iz1
+iz9:    XRA  A
+        STA  izon
+        RET
+; Знак списка; конец - 1Ah.
+izgetc: PUSH H
+        PUSH B
+        LDA  izp
+        CPI  128
+        JC   izg1
+        LXI  D,izbuf
+        MVI  C,26
+        CALL BDOS
+        LXI  D,izf
+        MVI  C,20
+        CALL BDOS
+        ORA  A
+        MVI  A,1Ah
+        JNZ  izg2
+        XRA  A
+izg1:   MOV  E,A
+        INR  A
+        STA  izp
+        MVI  D,0
+        LXI  H,izbuf
+        DAD  D
+        MOV  A,M
+izg2:   POP  B
+        POP  H
+        RET
+; HL - имя (11 знаков): скопировать с диска FCBO на диск ifd (ikeep - не
 ; трогать, если там такой уже есть).
 icopy:  PUSH H
         LXI  H,ifs              ; ФУБ источника и приёмника, признак конца
@@ -365,7 +470,7 @@ ic1:    MVI  M,0
         LDA  ikeep
         ORA  A
         JZ   ic0
-        LXI  D,ifd              ; есть -- оставить как есть
+        LXI  D,ifd              ; есть - оставить как есть
         MVI  C,17
         CALL BDOS
         INR  A
@@ -374,7 +479,7 @@ ic0:    LXI  D,ifs
         MVI  C,15
         CALL BDOS
         INR  A
-        RZ                      ; нет такого -- пропустить
+        RZ                      ; нет такого - пропустить
         LXI  D,ifd
         MVI  C,19
         CALL BDOS
@@ -383,7 +488,7 @@ ic0:    LXI  D,ifs
         CALL BDOS
         INR  A
         JZ   ifull
-ic2:    LXI  H,WBUF             ; до 96 записей -- в WBUF
+ic2:    LXI  H,WBUF             ; до 96 записей - в WBUF
         MVI  B,0
 ic3:    CALL idma
         LXI  D,ifs
@@ -401,7 +506,7 @@ ic3:    CALL idma
         JMP  ic4a
 ic4:    MVI  A,1                ; файл кончился
         STA  ieof
-ic4a:   MOV  A,B                ; прочитано B -- записать
+ic4a:   MOV  A,B                ; прочитано B - записать
         ORA  A
         JZ   ic6
         LXI  H,WBUF
@@ -422,7 +527,7 @@ ic5:    CALL idma
 ic6:    LXI  D,ifd
         MVI  C,16
         JMP  BDOS
-; ДМА = HL; B, HL -- на стек (их снимает зовущий после ф. 20/21).
+; ДМА = HL; B, HL - на стек (их снимает зовущий после ф. 20/21).
 idma:   POP  D
         PUSH B
         PUSH H
@@ -441,15 +546,38 @@ icp1:   MOV  A,M
         DCR  B
         JNZ  icp1
         RET
-ifull:  LXI  D,mfull
+ifull:  LDA  izon
+        ORA  A
+        JNZ  izfull
+        LXI  D,mfull
         MVI  C,9
         CALL BDOS
         JMP  0
+izfull: LHLD isp                ; файл списка не влез: его долой, список -
+        SPHL                    ; мимо, FM - работать
+        LXI  D,ifd
+        MVI  C,16
+        CALL BDOS
+        LXI  D,ifd
+        MVI  C,19
+        CALL BDOS
+        LXI  D,mzful
+        MVI  C,9
+        CALL BDOS
+        JMP  iz9
 iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT','FM      SCR'
 mins:   .db  'FM: копирую FM на '
 minsd:  .db  'C:',13,10,'$'
 mfull:  .db  'FM: нет места',13,10,'$'
+mzful:  .db  'FM: нет места - FM.ZGR не до конца',13,10,'$'
+tzgr:   .db  'FM      ZGR'
+izf:    .ds  36
+izbuf:  .ds  128
+iznm:   .ds  11
+izp:    .db  0
+izon:   .db  0
+isp:    .dw  0
 ifs:    .ds  36
 ifd:    .ds  36
 ieof:   .db  0

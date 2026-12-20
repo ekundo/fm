@@ -8,8 +8,8 @@
 
     python3 stand/blitjunk.py [--every 4] [--max 700] [--keys ...] [--pre ПРОГ.COM]
 
---pre -- программа, которая отработает до FM (например, сдвинет экран).
-Код выхода 0 -- мусора нет.
+--pre - программа, которая отработает до FM (например, сдвинет экран).
+Код выхода 0 - мусора нет.
 """
 import argparse
 import glob
@@ -29,12 +29,12 @@ def main():
     ap.add_argument('--every', type=int, default=4)
     ap.add_argument('--max', type=int, default=700)
     ap.add_argument('--keys', default='')
-    ap.add_argument('--pre', help='программа до FM: она запускается сама, FM -- клавишами F M ВК')
+    ap.add_argument('--pre', help='программа до FM: она запускается сама, FM - клавишами F M ВК')
     ap.add_argument('--scroll', help='HEX: до FM сдвинуть экран T-72 (FFAB и порт 3), как после прокрутки')
     ap.add_argument('--fm', default=os.path.join(FM, 'out'))
     ap.add_argument('--out')
     ap.add_argument('--from', dest='first', type=int,
-                    help='проверять с этого кадра (по умолчанию: 100, с --pre -- 340, запуск FM)')
+                    help='проверять с этого кадра (по умолчанию: 100, с --pre - 340, запуск FM)')
     ap.add_argument('--pointer', default=','.join('%d:%d'%(r,c) for r in (12,13,14) for c in (40,41,42,43)),
                     help='клетки указателя мыши (стоит в центре, пока мышь не двигали)')
     a = ap.parse_args()
@@ -72,8 +72,8 @@ def main():
         if not drawn and scrtext.fold('1Помощь') in scrtext.fold(text[24]):
             drawn = True
         if not drawn:
-            # экран T-72 после --pre (прокручен -- мимо сетки знаков): до первой
-            # отрисовки FM кадр -- он же (курсор мигает) или пустой
+            # экран T-72 после --pre (прокручен - мимо сетки знаков): до первой
+            # отрисовки FM кадр - он же (курсор мигает) или пустой
             if base is None:
                 base = pix
             diff = sum(p != q for r1, r2 in zip(pix, base) for p, q in zip(r1, r2))

@@ -12,7 +12,7 @@ Both geometries come from the T-72 BIOS disk parameter blocks
                    -> 1024-byte blocks, 64 dir entries, no reserved area,
                       8-bit block pointers (DSM < 256)
 
-Floppy tracks are laid out linearly, cylinder by cylinder, side 0 then side 1 --
+Floppy tracks are laid out linearly, cylinder by cylinder, side 0 then side 1 -
 the same mapping v06x uses (src/fsimage.cpp read_sector).
 
 Commands:  list | put | get | create
@@ -50,7 +50,7 @@ class Geom:
 FDD = Geom('fdd', block=2048, dir_entries=128, data_start=8 * 5120,
            blocks=390, ptr16=True, size=164 * 5120)
 # Same CP/M parameters, but the 8 reserved "tracks" counted as whole cylinders
-# (10 sectors) instead of single sides -- v06x maps a cylinder to 10240 bytes,
+# (10 sectors) instead of single sides - v06x maps a cylinder to 10240 bytes,
 # and the two BIOSes disagree about which of the two a DPB track means.
 FDD_CYL = Geom('fdd-cyl', block=2048, dir_entries=128, data_start=8 * 10240,
                blocks=(164 * 5120 - 8 * 10240) // 2048, ptr16=True,
@@ -58,7 +58,7 @@ FDD_CYL = Geom('fdd-cyl', block=2048, dir_entries=128, data_start=8 * 10240,
 EDD = Geom('edd', block=1024, dir_entries=64, data_start=0,
            blocks=236, ptr16=False, size=256 * 1024)
 # «Дискета» НЖМД: тот же блок параметров, что у дискеты, но системных дорожек
-# у неё нет -- они общие на весь винчестер и лежат в его начале. Поэтому
+# у неё нет - они общие на весь винчестер и лежат в его начале. Поэтому
 # данные с нулевого смещения, а места ровно 1568 секторов по 512 байт
 # (392 блока по 2 КБ); последние два сектора «дискеты» под метку, см.
 # tools/hdir-code.inc.
@@ -137,7 +137,7 @@ def cmd_put(args, g):
     nrecords = len(data) // RECORD
 
     # Файл с таким именем сначала убираем: иначе в каталоге появится вторая
-    # запись, а система прочитает первую -- то есть прежний файл.
+    # запись, а система прочитает первую - то есть прежний файл.
     want = '%-8s%-3s' % (name, ext)
     replaced = 0
     for i, e in live_entries(img, g):

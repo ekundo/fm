@@ -1,23 +1,23 @@
 ; Накладка M_FILE: файловые операции, как у CO (разбор co.asm: 072E, 0AA2,
 ; 0A5B, 159A, 1638, 220A, 218A, 2840, 1527, 23FE, 213D, 2870/dsel.asm).
 ;
-; Все диалоги -- в строке 23 с колонки 3, как у CO; окон нет. Файлы -- только
+; Все диалоги - в строке 23 с колонки 3, как у CO; окон нет. Файлы - только
 ; через БДОС (CO копирует мимо БДОС, секторами и своей записью каталога: это не
-; переносится между ОС). Поэтому «файл уже есть» узнаём поиском (CO -- по
+; переносится между ОС). Поэтому «файл уже есть» узнаём поиском (CO - по
 ; отказу МикроДОС создать файл; CP/M 2.2 такого отказа не даёт).
 ;
-; Имена ядра -- из ../out/core.sym (сборка пишет его после ядра). Свои метки
-; здесь -- со строчной буквы, чтобы не встретиться с именами ядра.
+; Имена ядра - из ../out/core.sym (сборка пишет его после ядра). Свои метки
+; здесь - со строчной буквы, чтобы не встретиться с именами ядра.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
-        JMP  fcopy              ; 0 -- «5» копия
-        JMP  fkszi              ; 1 -- СС+5 копия с именем/маской
-        JMP  fren               ; 2 -- «6» имя
-        JMP  fdel               ; 3 -- «8» убрать
-        JMP  fattr              ; 4 -- СС+2 атрибуты
-        JMP  fnew               ; 5 -- СС+8 новый файл
-        JMP  fdisk              ; 6 -- «7» диск
+        JMP  fcopy              ; 0 - «5» копия
+        JMP  fkszi              ; 1 - СС+5 копия с именем/маской
+        JMP  fren               ; 2 - «6» имя
+        JMP  fdel               ; 3 - «8» убрать
+        JMP  fattr              ; 4 - СС+2 атрибуты
+        JMP  fnew               ; 5 - СС+8 новый файл
+        JMP  fdisk              ; 6 - «7» диск
 
 ROWD    EQU  23                 ; строка диалогов
 NBUF    EQU  96                 ; записей буфера копирования (WBUF..9FFF)
@@ -27,7 +27,7 @@ NBUF    EQU  96                 ; записей буфера копирован
         INCLUDE ovsel.inc
 
 
-; onew = omask, «?» -- знаками записи HL (имя 0-7, тип 9-11; CO 22AF).
+; onew = omask, «?» - знаками записи HL (имя 0-7, тип 9-11; CO 22AF).
 oexpand:
         LXI  D,omask
         LXI  B,onew
@@ -43,7 +43,7 @@ ox2:    STAX B
         INX  D
         INX  H
         LDA  ocnt
-        CPI  4                  ; после имени -- мимо метки записи
+        CPI  4                  ; после имени - мимо метки записи
         JNZ  ox3
         INX  H
 ox3:    DCR  A
@@ -55,8 +55,8 @@ ocnt:   .db  0
 onew:   .ds  11
 
 ; ==== ФУБ ==========================================================================
-; ФУБ DE: диск A (0 -- A), имя -- 11 байт с HL (без старших разрядов, если
-; B = 0, иначе как есть), остальное -- нули.
+; ФУБ DE: диск A (0 - A), имя - 11 байт с HL (без старших разрядов, если
+; B = 0, иначе как есть), остальное - нули.
 ofcb:   INR  A
         STAX D
         PUSH D
@@ -95,9 +95,9 @@ ocpy:   MOV  A,M
         RET
 orname: .ds  11
 
-; Чтение подряд (ф.20) ФУБ DE в HL. Экстент дочитан -- сперва ф.17, есть ли
+; Чтение подряд (ф.20) ФУБ DE в HL. Экстент дочитан - сперва ф.17, есть ли
 ; следующий: ф.20 открывает его сама, а T-72, не найдя, ищет на A: (файл
-; длиной ровно в 16 КБ на C: без дисковода -- ошибка диска A:).
+; длиной ровно в 16 КБ на C: без дисковода - ошибка диска A:).
 ord20:  PUSH H
         PUSH D
         LXI  H,32
@@ -105,7 +105,7 @@ ord20:  PUSH H
         MOV  A,M
         CPI  128
         JNZ  ord2
-        POP  H                  ; HL -- ФУБ
+        POP  H                  ; HL - ФУБ
         PUSH H
         LXI  D,onxf
         MVI  B,13
@@ -123,7 +123,7 @@ ord20:  PUSH H
         CALL BDOS
         INR  A
         JNZ  ord2
-        POP  D                  ; нет -- конец файла
+        POP  D                  ; нет - конец файла
         POP  H
         MVI  A,1
         RET
@@ -143,8 +143,8 @@ ouser:  MOV  E,A                ; пользователь A
 odma:   MVI  C,26               ; ДМА = DE
         JMP  BDOS
 
-; Есть ли файл ФУБ DE (диск и имя) у пользователя A? NZ -- есть, тогда
-; oattr -- его признаки: разряд 0 -- R/O, 1 -- SYS.
+; Есть ли файл ФУБ DE (диск и имя) у пользователя A? NZ - есть, тогда
+; oattr - его признаки: разряд 0 - R/O, 1 - SYS.
 oexist: PUSH D
         CALL ouser
         LXI  D,odbuf
@@ -181,9 +181,9 @@ oexist: PUSH D
 oattr:  .db  0
 odbuf:  .ds  128
 
-; Файл уже есть: спросить, заменять ли (CO 1638). DE -- ФУБ, A -- его
-; пользователь, oattr -- признаки. Z -- заменять (признаки сняты, файл
-; удалён), NZ -- пропустить.
+; Файл уже есть: спросить, заменять ли (CO 1638). DE - ФУБ, A - его
+; пользователь, oattr - признаки. Z - заменять (признаки сняты, файл
+; удалён), NZ - пропустить.
 oreplace:
         STA  orusr
         PUSH D
@@ -211,7 +211,7 @@ orp3:   LDA  orusr
         PUSH D
         CALL ouser
         POP  D
-        PUSH D                  ; признаки -- долой (ФУБ без старших разрядов)
+        PUSH D                  ; признаки - долой (ФУБ без старших разрядов)
         MVI  C,30
         CALL BDOS
         POP  D
@@ -220,7 +220,7 @@ orp3:   LDA  orusr
         XRA  A
         RET
 orusr:  .db  0
-; В колонке 30: «ИМЯ8 ТИП» + HL + « Заменять? (Y/N)», ответ. DE -- ФУБ. Z -- Y.
+; В колонке 30: «ИМЯ8 ТИП» + HL + « Заменять? (Y/N)», ответ. DE - ФУБ. Z - Y.
 oqname: PUSH H
         PUSH D
         MVI  A,30
@@ -258,7 +258,7 @@ trepl:  .db  ' Заменять? (Y/N) ',0
 
 
 ; ==== перечитать панели ===========================================================
-; Панель A -- каталог заново, нарисовать; у активной -- курсор (на 1).
+; Панель A - каталог заново, нарисовать; у активной - курсор (на 1).
 oreread:
         PUSH PSW
         CALL DIRLOAD
@@ -272,7 +272,7 @@ oreread:
         STA  DPAN
         MVI  A,1
         JMP  HILITE
-; Активную, а если у соседней тот же диск -- и её (CO 0E93).
+; Активную, а если у соседней тот же диск - и её (CO 0E93).
 orerd2: LDA  ACTIVE
         CALL oreread
         CALL osamed
@@ -280,7 +280,7 @@ orerd2: LDA  ACTIVE
         LDA  ACTIVE
         XRI  1
         JMP  oreread
-; Z -- у панелей один диск.
+; Z - у панелей один диск.
 osamed: LDA  PSTR+P_DRV
         MOV  B,A
         LDA  PSTR+PSZ+P_DRV
@@ -313,7 +313,7 @@ fcopy:  CALL ocango
         CALL CURHIDE
         XRA  A
 fc0:    STA  okszi
-        LDA  ACTIVE             ; откуда и куда (по умолчанию -- соседняя)
+        LDA  ACTIVE             ; откуда и куда (по умолчанию - соседняя)
         CALL opdu
         MOV  A,B
         STA  osdrv
@@ -327,10 +327,10 @@ fc0:    STA  okszi
         MOV  A,C
         STA  odusr
         CALL oclr
-        CALL odst               ; диск и пользователь -- спросить
+        CALL odst               ; диск и пользователь - спросить
         JNZ  oclr
         CALL oclr
-        LDA  okszi              ; тот же диск и пользователь -- ничего (у «5»)
+        LDA  okszi              ; тот же диск и пользователь - ничего (у «5»)
         ORA  A
         JNZ  fc1
         LDA  osdrv
@@ -343,7 +343,7 @@ fc0:    STA  okszi
         LDA  odusr
         CMP  B
         JZ   oclr
-fc1:    LDA  ACTIVE             ; курсор -- запомнить (CO A950)
+fc1:    LDA  ACTIVE             ; курсор - запомнить (CO A950)
         STA  DPAN
         MVI  E,P_CUR
         CALL PGET
@@ -363,7 +363,7 @@ fc1:    LDA  ACTIVE             ; курсор -- запомнить (CO A950)
         CMP  B
         MVI  A,1
         CZ   oreread
-        LDA  ACTIVE             ; курсор -- на место
+        LDA  ACTIVE             ; курсор - на место
         STA  DPAN
         CALL PANSET
         LDA  ocur
@@ -390,10 +390,10 @@ ohead:  MVI  A,3
         LXI  H,tcop3
         CALL oputs
         JMP  SC_SHOW
-; Номер файла (ocnum + 1) -- три знака в колонке 13.
+; Номер файла (ocnum + 1) - три знака в колонке 13.
 ocount: MVI  A,13
         STA  ocx
-        LDA  ocnum              ; до первого файла -- 1
+        LDA  ocnum              ; до первого файла - 1
         ORA  A
         JNZ  ocn1
         INR  A
@@ -410,7 +410,7 @@ tcop2:  .db  '-й файл ',0
 tcop3:  .db  'X:=>Y:',0
 tkszi:  .db  ' Имя копии или маска - ',0
 
-; Диск и пользователь приёмника (CO 0AA2, 0A5B). NZ -- отмена.
+; Диск и пользователь приёмника (CO 0AA2, 0A5B). NZ - отмена.
 odst:   MVI  A,3
         STA  ocx
         LDA  osdrv
@@ -430,7 +430,7 @@ odst:   MVI  A,3
         JZ   od2
         CPI  1Ah
         JZ   od2
-        MOV  B,A                ; буква диска -- если он есть в «7» (CO 0AE4,
+        MOV  B,A                ; буква диска - если он есть в «7» (CO 0AE4,
         SUI  'A'                ; xdrive.asm)
         CPI  4
         MOV  A,B
@@ -439,7 +439,7 @@ odst:   MVI  A,3
         CALL odok
         MOV  A,B
         JZ   od1
-od0:    CPI  ' '                ; прочие знаки -- эхом, и отмена
+od0:    CPI  ' '                ; прочие знаки - эхом, и отмена
         JC   od9
         CALL oputc
         CALL SC_SHOW
@@ -497,8 +497,8 @@ ocopy1: SHLD orec
         JZ   oc1n
         CALL ohead              ; СС+5: шапка целиком на каждом файле
         LHLD orec
-        CALL oexpand            ; имя -- по маске
-        CALL osame              ; в самого себя -- пропустить (у CO 1638 там
+        CALL oexpand            ; имя - по маске
+        CALL osame              ; в самого себя - пропустить (у CO 1638 там
         JZ   oc1x               ; файл стирается и создаётся пустым)
         LXI  H,onew
         JMP  oc1m
@@ -541,9 +541,9 @@ oc1a:   LHLD orec               ; ФУБ источника
         MVI  C,22
         CALL BDOS
         CPI  0FFh
-        JZ   oc1x               ; каталог полон -- молча, как CO
+        JZ   oc1x               ; каталог полон - молча, как CO
         CALL ofinit
-oc1r:   LDA  ofr                ; источник на КД -- читать напрямую
+oc1r:   LDA  ofr                ; источник на КД - читать напрямую
         ORA  A
         JZ   oc1rb
         CALL fread
@@ -567,10 +567,10 @@ oc1r1:  PUSH B
         CPI  NBUF
         JC   oc1r1
         XRA  A
-oc1r2:  STA  oreof              ; 0 -- ещё есть, 1 -- конец, прочее -- ошибка
+oc1r2:  STA  oreof              ; 0 - ещё есть, 1 - конец, прочее - ошибка
         MOV  A,B
         STA  onrec
-oc1wb:  LDA  ofw                ; приёмник на КД -- писать напрямую
+oc1wb:  LDA  ofw                ; приёмник на КД - писать напрямую
         ORA  A
         JZ   oc1wc
         CALL fwrite
@@ -610,7 +610,7 @@ oc1c:   LXI  D,ofcbd            ; закрыть
         MVI  C,16
         CALL BDOS
         CALL overify
-        LHLD orec               ; признаки -- как у источника
+        LHLD orec               ; признаки - как у источника
         LXI  D,9
         DAD  D
         MOV  A,M
@@ -642,7 +642,7 @@ oc1c:   LXI  D,ofcbd            ; закрыть
         CALL BDOS
 oc1x:   LXI  D,0080h
         JMP  odma
-; Z -- приёмник СС+5 (onew на oddrv, odusr) -- сам источник.
+; Z - приёмник СС+5 (onew на oddrv, odusr) - сам источник.
 osame:  LXI  H,osdrv
         LDA  oddrv
         CMP  M
@@ -665,8 +665,8 @@ osm1:   LDAX D
         DCR  B
         JNZ  osm1
         RET
-; «Р.копир. -- Делать» (CO 1606, 161C): копию -- прочитать целиком заново.
-; Не читается -- « - Файл не читается».
+; «Р.копир. - Делать» (CO 1606, 161C): копию - прочитать целиком заново.
+; Не читается - « - Файл не читается».
 overify:
         LDA  VERIFY
         CPI  'Y'
@@ -695,7 +695,7 @@ ov8:    LXI  H,tbad
         CALL GETKEY
         JMP  oclr
 
-ofull:  MVI  A,3                ; «Диск полный» (CO 17CF): приёмник -- долой
+ofull:  MVI  A,3                ; «Диск полный» (CO 17CF): приёмник - долой
         STA  ocx
         LXI  H,tfull
         CALL oputs
@@ -734,7 +734,7 @@ fren:   CALL ocango
         STA  osusr
         LXI  H,oren1
         CALL owalk
-        LDA  ACTIVE             ; только активная, курсор -- на 1
+        LDA  ACTIVE             ; только активная, курсор - на 1
         CALL oreread
         CALL oclr
         JMP  SC_SHOW
@@ -744,7 +744,7 @@ oren1:  SHLD orec
         CALL oexpand            ; новое имя -> onew
         LHLD orec
         CALL orecnm             ; старое -> orname
-        LXI  H,orname           ; то же имя -- нечего делать
+        LXI  H,orname           ; то же имя - нечего делать
         LXI  D,onew
         MVI  B,11
 orn0:   LDAX D
@@ -771,7 +771,7 @@ orn1:   LXI  H,onew             ; новое занято?
         LDA  osusr
         CALL oreplace
         RNZ
-orn2:   LXI  H,orname           ; у исходного признаки -- долой (CO 0C2F)
+orn2:   LXI  H,orname           ; у исходного признаки - долой (CO 0C2F)
         LXI  D,ofcbs
         LDA  osdrv
         MVI  B,0
@@ -781,7 +781,7 @@ orn2:   LXI  H,orname           ; у исходного признаки -- до
         LXI  D,ofcbs
         MVI  C,30
         CALL BDOS
-        LXI  H,ofcbd+1          ; ФУБ: старое, с 16-го -- новое
+        LXI  H,ofcbd+1          ; ФУБ: старое, с 16-го - новое
         LXI  D,ofcbs+17
         MVI  B,11
         CALL ocpy
@@ -872,7 +872,7 @@ fd9:    CALL orerd2
 tbak:   .db  'BAK'
 mdel:   .db  0,'Удалять',0,'Выйти',0,'Удалить "BAK"',0
 
-; Один файл (CO 1527): R/O и SYS -- спросить.
+; Один файл (CO 1527): R/O и SYS - спросить.
 odel1:  SHLD orec
         CALL orecnm
         LHLD orec
@@ -892,7 +892,7 @@ odl2:   LHLD orec
         MOV  A,M
         ORA  A
         JP   odl3
-        LXI  H,tdfs             ; имя -- в пробелах (CO 157B 0D13)
+        LXI  H,tdfs             ; имя - в пробелах (CO 157B 0D13)
         SHLD odpre
         LXI  H,tdsys
         CALL odlq
@@ -905,13 +905,13 @@ odl3:   LXI  H,orname
         LDA  osusr
         CALL ouser
         LXI  D,ofcbs
-        MVI  C,30               ; признаки -- долой
+        MVI  C,30               ; признаки - долой
         CALL BDOS
         LXI  D,ofcbs
         MVI  C,19
         JMP  BDOS
 ; odpre + ИМЯ11 (без признаков, CO 1542/1570) + HL + «  Удалять? (Y/N) »,
-; ответ. Z -- да.
+; ответ. Z - да.
 odlq:   PUSH H
         CALL oclr
         CALL CURHIDE
@@ -967,7 +967,7 @@ fattr:  CALL ocango
         STA  osusr
         LXI  H,oatr1
         CALL owalk
-        LDA  ACTIVE             ; строки -- заново, курсор
+        LDA  ACTIVE             ; строки - заново, курсор
         STA  DPAN
         CALL PANSET
         CALL DRAWROWS
@@ -984,18 +984,18 @@ oatr1:  SHLD orec
         LDA  oamode
         CPI  1
         JNZ  oa2
-        MOV  A,M                ; R/O -- добавить
+        MOV  A,M                ; R/O - добавить
         ORI  80h
         MOV  M,A
         JMP  oa4
 oa2:    CPI  2
         JNZ  oa3
-        INX  H                  ; SYS -- добавить
+        INX  H                  ; SYS - добавить
         MOV  A,M
         ORI  80h
         MOV  M,A
         JMP  oa4
-oa3:    MOV  A,M                ; оба -- снять
+oa3:    MOV  A,M                ; оба - снять
         ANI  7Fh
         MOV  M,A
         INX  H
@@ -1024,7 +1024,7 @@ fnew:   CALL CURHIDE
         ORA  A
         JZ   oclr
         CALL oparse
-        CALL CURREC             ; «?» -- по файлу под курсором (пусто -- пробелы)
+        CALL CURREC             ; «?» - по файлу под курсором (пусто - пробелы)
         JNZ  fn0
         LXI  H,oblank
         JMP  fn1
@@ -1081,7 +1081,7 @@ fdisk:  CALL CURHIDE
         STA  odcur
         MVI  A,1
         STA  odsel
-        LXI  H,omdsk            ; меню -- из доступных дисков
+        LXI  H,omdsk            ; меню - из доступных дисков
         MVI  M,0
         INX  H
         LXI  D,odlet
@@ -1129,31 +1129,31 @@ fk3:    INR  B
         LDA  ACTIVE
         CALL PANPTR
         MOV  M,B
-        INX  H                  ; P_SORT..: как были; P_CUR/P_TOP -- DIRLOAD
+        INX  H                  ; P_SORT..: как были; P_CUR/P_TOP - DIRLOAD
         LDA  ACTIVE
         CALL oreread
         CALL DRAWCMD
         CALL oclr
         JMP  SC_SHOW
-; Диск (0..3) есть в меню? Z -- да. Признаки DRVAB и DRVD ставит проба
+; Диск (0..3) есть в меню? Z - да. Признаки DRVAB и DRVD ставит проба
 ; оборудования на старте (ovhdd.asm, вход 2).
 odok:   CPI  2
-        RZ                      ; C: -- всегда
+        RZ                      ; C: - всегда
         JNC  odk3
-        PUSH PSW                ; A:, B: -- если есть дисковод или НЖМД
+        PUSH PSW                ; A:, B: - если есть дисковод или НЖМД
         LDA  DRVAB
         CPI  'Y'
         JNZ  odk1
         POP  PSW
         ORA  A
         RZ                      ; A:
-        LDA  BENA               ; B: -- ещё и если разрешён (dsel.asm)
+        LDA  BENA               ; B: - ещё и если разрешён (dsel.asm)
         CPI  'Y'
         RET
 odk1:   POP  PSW
         ORI  1
         RET
-odk3:   LDA  DRVD               ; D: -- если второй квазидиск есть
+odk3:   LDA  DRVD               ; D: - если второй квазидиск есть
         CPI  'Y'
         RET
 odcur:  .db  0

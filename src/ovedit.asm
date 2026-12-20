@@ -1,21 +1,21 @@
 ; Накладка M_EDIT: встроенный редактор текста («4», своё у FM).
 ;
-; Текст -- буфер с разрывом в рабочем буфере W0..W1 (10 КБ, за ним -- копия
-; экрана): до курсора -- [W0, egs), после -- [ege, W1). Что не влезло -- в FM.EDT на доме FM
+; Текст - буфер с разрывом в рабочем буфере W0..W1 (10 КБ, за ним - копия
+; экрана): до курсора - [W0, egs), после - [ege, W1). Что не влезло - в FM.EDT на доме FM
 ; (пользователь 0, произвольный доступ), кусками по 2 КБ в ячейках (ячейка k
-; -- записи 16k..16k+15): начало текста -- стопка elsl (eln кусков, по
-; порядку), продолжение за окном -- стопка eusl (eun, в обратном порядке).
+; - записи 16k..16k+15): начало текста - стопка elsl (eln кусков, по
+; порядку), продолжение за окном - стопка eusl (eun, в обратном порядке).
 ; Ячейка подкачанного куска свободна снова (esl): усечь файл CP/M не умеет, а
-; так FM.EDT не длиннее текста. Дальше -- непрочитанный хвост исходного файла
+; так FM.EDT не длиннее текста. Дальше - непрочитанный хвост исходного файла
 ; (с записи esrec).
-; Кусок, который совпадает с исходным файлом, в FM.EDT не пишется: в стопке --
-; 0FFh и место в исходном (3 байта). Совпадение -- по областям правок (ivl):
-; между ними текст -- исходный со своим сдвигом. Так ↖/СТР по нетронутому
-; тексту только читают исходный, а без правок до окна (после) -- и не читают.
+; Кусок, который совпадает с исходным файлом, в FM.EDT не пишется: в стопке -
+; 0FFh и место в исходном (3 байта). Совпадение - по областям правок (ivl):
+; между ними текст - исходный со своим сдвигом. Так ↖/СТР по нетронутому
+; тексту только читают исходный, а без правок до окна (после) - и не читают.
 ; ebal держит по обе стороны курсора до KEEP байт и разрыв не меньше 1 КБ.
 ; Исходный файл до записи не трогается: F2 пишет ИМЯ.$$$, стирает старый и
-; переименовывает новый. Конец текста -- первый 1Ah или конец файла.
-; Перевод строки -- 0Ah (0Dh перед ним не виден и стирается вместе с ним).
+; переименовывает новый. Конец текста - первый 1Ah или конец файла.
+; Перевод строки - 0Ah (0Dh перед ним не виден и стирается вместе с ним).
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
@@ -24,7 +24,7 @@
 ROWD    EQU  23
         INCLUDE ovui.inc
 
-esh     EQU  WBUFEND-ERW*80     ; копия экрана -- в конце рабочего буфера
+esh     EQU  WBUFEND-ERW*80     ; копия экрана - в конце рабочего буфера
 W0      EQU  WBUF
 W1      EQU  esh
 ERW     EQU  22                 ; строк текста на экране: 1..22
@@ -35,7 +35,7 @@ KEEP    EQU  2048               ; столько держать по сторо�
 NSLOT   EQU  64                 ; ячеек FM.EDT (128 КБ)
 NI      EQU  8                  ; областей правок
 
-eedit:  CALL CURREC             ; файл под курсором; строка пользователя -- нет
+eedit:  CALL CURREC             ; файл под курсором; строка пользователя - нет
         RZ
         PUSH H
         LXI  D,E_USR
@@ -44,7 +44,7 @@ eedit:  CALL CURREC             ; файл под курсором; строка
         POP  H
         ORA  A
         RM
-        PUSH H                  ; признаки -- как есть (вернуть после записи)
+        PUSH H                  ; признаки - как есть (вернуть после записи)
         LXI  D,eattr
         MVI  B,8
         CALL ecpy
@@ -70,7 +70,7 @@ eedit:  CALL CURREC             ; файл под курсором; строка
         MOV  E,M                ; пользователь
         MVI  C,32
         CALL BDOS
-        LDA  eattr+8            ; только для чтения -- не правим
+        LDA  eattr+8            ; только для чтения - не правим
         ORA  A
         LXI  H,mro
         JM   emsgx
@@ -80,7 +80,7 @@ eedit:  CALL CURREC             ; файл под курсором; строка
         CPI  0FFh
         RZ
         CALL essz0
-        LDA  HOME               ; FM.EDT -- дом FM, пользователь 0, заново
+        LDA  HOME               ; FM.EDT - дом FM, пользователь 0, заново
         STA  eef
         LXI  H,tedt
         LXI  D,eef+1
@@ -104,7 +104,7 @@ eedit:  CALL CURREC             ; файл под курсором; строка
         SHLD egs
         LXI  H,W1
         SHLD ege
-        LXI  H,esl              ; ячейки FM.EDT -- свободны
+        LXI  H,esl              ; ячейки FM.EDT - свободны
         MVI  B,NSLOT
         CALL ezero
         LXI  H,dhi              ; правок нет: dhi = edd = 0, dlo = FFFFFFh;
@@ -134,7 +134,7 @@ eedit:  CALL CURREC             ; файл под курсором; строка
         MVI  A,1
         STA  ewset
         CALL emkhd
-        LXI  H,esh              ; копия экрана -- «ничего не выведено»
+        LXI  H,esh              ; копия экрана - «ничего не выведено»
         LXI  B,ERW*80
 ei0:    MVI  M,0
         INX  H
@@ -151,7 +151,7 @@ ei0:    MVI  M,0
 ; ==== главный цикл ==================================================================
 eloop:  CALL ebal
         CALL eccol
-        LDA  ewset              ; сдвиг по строке -- колонка запоминается
+        LDA  ewset              ; сдвиг по строке - колонка запоминается
         ORA  A
         JZ   el1
         LHLD ecol
@@ -160,7 +160,7 @@ el1:    CALL edraw
         MVI  A,1
         STA  erd
         STA  ewset
-        MVI  A,2                ; мышь -- как над командной строкой: щелчок не
+        MVI  A,2                ; мышь - как над командной строкой: щелчок не
         CALL GETKM              ; ВК (вставил бы перевод строки)
         LXI  H,eloop
         PUSH H
@@ -205,7 +205,7 @@ kleft:  CALL gleft
         RC
         CPI  0Ah
         RNZ
-        CALL pprev              ; через перевод строки -- и 0Dh перед ним
+        CALL pprev              ; через перевод строки - и 0Dh перед ним
         CPI  0Dh
         CZ   gleft
         JMP  crup
@@ -226,19 +226,19 @@ kup:    XRA  A
         STA  ewset
         CALL kup1
         RC
-        LDA  ecrow              ; курсор наверху -- экран вниз на строку
+        LDA  ecrow              ; курсор наверху - экран вниз на строку
         ORA  A
         MVI  B,2
         MVI  C,0
         JZ   esmrk2
-        DCR  A                  ; иначе -- только две строки: новая и прежняя
+        DCR  A                  ; иначе - только две строки: новая и прежняя
         STA  ecrow
 epair3: STA  epair
         MVI  A,3
         STA  erd
         RET
 esmrk2: CALL esmark
-crup:   LDA  ecrow              ; строка курсора на экране -- выше
+crup:   LDA  ecrow              ; строка курсора на экране - выше
         ORA  A
         JZ   crx
         DCR  A
@@ -251,12 +251,12 @@ kdown:  XRA  A
         STA  ewset
         CALL kdn1
         RC
-        LDA  ecrow              ; курсор внизу -- экран вверх на строку
+        LDA  ecrow              ; курсор внизу - экран вверх на строку
         CPI  ERW-1
         MVI  B,1
         MVI  C,0
         JZ   esmrk1
-        INR  A                  ; иначе -- только две строки: прежняя и новая
+        INR  A                  ; иначе - только две строки: прежняя и новая
         STA  ecrow
         DCR  A
         JMP  epair3
@@ -290,10 +290,10 @@ kpd1:   PUSH B
         JNZ  kpd1
         JMP  crx
 
-; ↖ -- начало текста, СТР -- конец: текст окна переносится через разрыв
-; одной пересылкой (по знаку -- секунды на 27 КБ), номер строки -- по счёту
+; ↖ - начало текста, СТР - конец: текст окна переносится через разрыв
+; одной пересылкой (по знаку - секунды на 27 КБ), номер строки - по счёту
 ; 0Ah. Где правок нет, kbv/kev ставят ссылки на исходный, не читая его; номер
-; строки тогда -- 1 или 0Ah исходного (счёт rfs) и правок (eldel) плюс 1.
+; строки тогда - 1 или 0Ah исходного (счёт rfs) и правок (eldel) плюс 1.
 kbof:   CALL eblen
         MOV  A,H
         ORA  L
@@ -367,9 +367,9 @@ kef1:   CALL emore
 kef2:   MVI  A,ERW-1
         STA  ecrow
         JMP  crx
-; ↖ без пересылок: до конца окна правок нет. Окно -- с конца целыми кусками
-; в верхнюю стопку, остальное -- ссылками туда же, в окно -- начало исходного.
-; Вход: текст окна -- весь после разрыва. CY -- нельзя.
+; ↖ без пересылок: до конца окна правок нет. Окно - с конца целыми кусками
+; в верхнюю стопку, остальное - ссылками туда же, в окно - начало исходного.
+; Вход: текст окна - весь после разрыва. CY - нельзя.
 kbv:    CALL ealen              ; ta = P + r, r = длина окна mod CHK
         MOV  A,H
         ANI  7
@@ -379,7 +379,7 @@ kbv:    CALL ealen              ; ta = P + r, r = длина окна mod CHK
         LXI  D,ta
         CALL n3cmp
         RC
-        CALL ealen              ; кусков: eun + окна + ta/CHK -- не больше NSLOT
+        CALL ealen              ; кусков: eun + окна + ta/CHK - не больше NSLOT
         MOV  A,H
         RRC
         RRC
@@ -425,14 +425,14 @@ kvf:    CALL kv3
 kv2:    CALL kv3
         LXI  H,1
         SHLD elnum
-        CALL ealen              ; X = P + r; до него -- исходный, стопка не нужна
+        CALL ealen              ; X = P + r; до него - исходный, стопка не нужна
         CALL tpos
         LXI  H,elsl
         LDA  eln
         CALL efree
         XRA  A
         STA  eln
-kv4:    LDA  ta+2               ; X >= CHK: [X-CHK, X) -- ссылкой
+kv4:    LDA  ta+2               ; X >= CHK: [X-CHK, X) - ссылкой
         ORA  A
         JNZ  kv5
         LDA  ta+1
@@ -451,7 +451,7 @@ kv5:    LDA  ta+1
         LXI  H,eun
         INR  M
         JMP  kv4
-kv6:    LHLD ta                 ; окно -- [0, X) исходного
+kv6:    LHLD ta                 ; окно - [0, X) исходного
         MOV  B,H
         MOV  C,L
         XCHG
@@ -471,15 +471,15 @@ kv6:    LHLD ta                 ; окно -- [0, X) исходного
         CALL esgetn
         ORA  A
         RET
-; Сдвиг строк текста на одну, f = C: B = 1 -- вверх (f..20 <- f+1..21),
-; 2 -- вниз (f+1..21 <- f..20). Делает edf перед выводом.
+; Сдвиг строк текста на одну, f = C: B = 1 - вверх (f..20 <- f+1..21),
+; 2 - вниз (f+1..21 <- f..20). Делает edf перед выводом.
 esmark: MOV  A,B
         STA  escd
         MOV  A,C
         STA  escf
         RET
-; Видеопамять -- как в просмотре: планы C0 и A0, байты 1..30, строка текста t
-; -- линии FFh-10(t+1) и 9 ниже. Копия экрана сдвигается так же, поэтому
+; Видеопамять - как в просмотре: планы C0 и A0, байты 1..30, строка текста t
+; - линии FFh-10(t+1) и 9 ниже. Копия экрана сдвигается так же, поэтому
 ; заново выводятся только изменившиеся строки. Только у процессорного
 ; драйвера: у блиттера свой экран.
 escroll: LXI H,escd
@@ -501,7 +501,7 @@ escroll: LXI H,escd
         ADD  A
         ADD  A
         ADD  B
-        STA  escp               ; пар линий -- 5n
+        STA  escp               ; пар линий - 5n
         MOV  A,B
         CALL m80
         SHLD escn
@@ -523,7 +523,7 @@ escroll: LXI H,escd
         POP  H
         CALL emvdn
         LDA  escf               ; линии: с верха строки f (FFh-10(f+1)),
-        INR  A                  ; откуда -- на 10 ниже
+        INR  A                  ; откуда - на 10 ниже
         MOV  C,A
         ADD  A
         ADD  A
@@ -540,7 +540,7 @@ sq2:    LHLD escn               ; копия: строки f..20 -> f+1..21, с 
         LXI  H,esh+80*(ERW-1)
         LXI  D,esh+80*ERW
         CALL emvup
-        MVI  L,1Ah              ; линии: с низа строки 21, откуда -- на 10 выше
+        MVI  L,1Ah              ; линии: с низа строки 21, откуда - на 10 выше
         MVI  E,24h
 sq3:    MOV  A,L
         STA  esl0
@@ -563,7 +563,7 @@ sq4:    PUSH B
         DCR  B
         JNZ  sq4
         RET
-; Столбец байтов A (страница плана). Под окном КД -- экран: прерывания
+; Столбец байтов A (страница плана). Под окном КД - экран: прерывания
 ; закрыты на столбец.
 sqcol:  MOV  H,A
         MOV  D,A
@@ -613,7 +613,7 @@ m80:    MOV  L,A
         DAD  D
         RET
 
-; Остаток окна [ege, eptr+CHK) -- к W1.
+; Остаток окна [ege, eptr+CHK) - к W1.
 kv3:    LHLD eptr
         LXI  D,CHK
         DAD  D
@@ -636,9 +636,9 @@ kv3:    LHLD eptr
         DAD  D
         SHLD ege
         RET
-; СТР без пересылок: исходный прочитан до конца, за окном правок нет. Окно --
-; с начала целыми кусками в нижнюю стопку, дальше -- ссылки, в окно -- хвост
-; исходного. Вход: текст окна -- весь до разрыва. CY -- нельзя.
+; СТР без пересылок: исходный прочитан до конца, за окном правок нет. Окно -
+; с начала целыми кусками в нижнюю стопку, дальше - ссылки, в окно - хвост
+; исходного. Вход: текст окна - весь до разрыва. CY - нельзя.
 kev:    LDA  eseof
         ORA  A
         STC
@@ -712,7 +712,7 @@ kw1:    LHLD eptr
         DAD  D
         SHLD eptr
         JMP  kw1
-kwf:    LHLD eptr               ; остаток [eptr, egs) -- к W0
+kwf:    LHLD eptr               ; остаток [eptr, egs) - к W0
         XCHG
         LHLD egs
         CALL esub
@@ -729,18 +729,18 @@ kwf:    LHLD eptr               ; остаток [eptr, egs) -- к W0
         POP  H                  ; мимо keof
         CALL crx
         JMP  ebf
-kw2:    LHLD eslf               ; строка -- 0Ah исходного и правок плюс 1
+kw2:    LHLD eslf               ; строка - 0Ah исходного и правок плюс 1
         XCHG
         LHLD eldel
         DAD  D
         INX  H
         SHLD elnum
-        LXI  H,eusl             ; дальше -- исходный: верхняя стопка не нужна
+        LXI  H,eusl             ; дальше - исходный: верхняя стопка не нужна
         LDA  eun
         CALL efree
         XRA  A
         STA  eun
-kw4:    LXI  H,0                ; X = eln*CHK; X + CHK <= eend -- ссылкой
+kw4:    LXI  H,0                ; X = eln*CHK; X + CHK <= eend - ссылкой
         CALL tpos
         LXI  H,ta
         LXI  D,tb
@@ -765,7 +765,7 @@ kw4:    LXI  H,0                ; X = eln*CHK; X + CHK <= eend -- ссылкой
         LXI  H,eln
         INR  M
         JMP  kw4
-kw5:    LXI  H,eend             ; окно -- [X, eend) исходного с X - edd
+kw5:    LXI  H,eend             ; окно - [X, eend) исходного с X - edd
         LXI  D,tc
         MVI  B,3
         CALL ecpy
@@ -794,7 +794,7 @@ kw5:    LXI  H,eend             ; окно -- [X, eend) исходного с X 
         SHLD ege
         ORA  A
         RET
-; A = ta / CHK; CY -- больше 255.
+; A = ta / CHK; CY - больше 255.
 tch:    LDA  ta+2
         CPI  8
         CMC
@@ -810,7 +810,7 @@ tch:    LDA  ta+2
         ANI  1Fh
         ORA  C
         RET
-; Ячейки FM.EDT A кусков стопки HL -- свободны.
+; Ячейки FM.EDT A кусков стопки HL - свободны.
 efree:  ORA  A
         RZ
         MOV  B,A
@@ -842,7 +842,7 @@ ecf2:   INX  H
         DCX  B
         JMP  ecf1
 
-; ПС: в начале строки -- в конец, иначе -- в начало.
+; ПС: в начале строки - в конец, иначе - в начало.
 kpsl:   CALL ebof
         JZ   gend
         CALL pprev
@@ -859,7 +859,7 @@ kenter: MVI  A,0Dh
         LHLD elnum
         INX  H
         SHLD elnum
-        LDA  ecrow              ; строки ниже курсора -- вниз; курсор внизу --
+        LDA  ecrow              ; строки ниже курсора - вниз; курсор внизу -
         CPI  ERW-1              ; весь экран вверх
         MVI  B,1
         MVI  C,0
@@ -870,7 +870,7 @@ kenter: MVI  A,0Dh
 ken1:   CALL esmark
         JMP  crdn
 
-; ЗБ: знак перед курсором (перевод строки -- вместе с 0Dh).
+; ЗБ: знак перед курсором (перевод строки - вместе с 0Dh).
 kbs:    CALL ebof
         RZ
         LHLD egs
@@ -936,13 +936,13 @@ kdl1:   CALL eeof
         SHLD ege
         CPI  0Ah
         JNZ  kdl1
-        LDA  ecrow              ; строки ниже -- вверх
+        LDA  ecrow              ; строки ниже - вверх
         MOV  C,A
         MVI  B,1
         CALL esmark
         JMP  crx
 
-; АР2: выход; правки не записаны -- вопрос.
+; АР2: выход; правки не записаны - вопрос.
 kesc:   LDA  emod
         ORA  A
         JZ   kq
@@ -955,7 +955,7 @@ kesc:   LDA  emod
 kq:     POP  H                  ; мимо eloop
         JMP  eexit
 
-; Знак A -- перед курсором. CY -- места нет.
+; Знак A - перед курсором. CY - места нет.
 eins:   MOV  B,A
         PUSH B
         CALL egap
@@ -983,7 +983,7 @@ ei1:    MOV  A,B
         RET
 
 ; ==== движение курсора ==============================================================
-; На знак влево: A -- знак, CY -- начало текста.
+; На знак влево: A - знак, CY - начало текста.
 gleft:  CALL ebof
         STC
         RZ
@@ -1002,7 +1002,7 @@ gleft:  CALL ebof
         SHLD elnum
 gl2:    ORA  A
         RET
-; На знак вправо: A -- знак, CY -- конец текста.
+; На знак вправо: A - знак, CY - конец текста.
 gright: CALL eeof
         STC
         RZ
@@ -1021,7 +1021,7 @@ gright: CALL eeof
         SHLD elnum
         ORA  A
         RET
-; Z -- курсор в начале текста (до того -- подкачка, если ОЗУ кончилось).
+; Z - курсор в начале текста (до того - подкачка, если ОЗУ кончилось).
 ebof:   LHLD egs
         LXI  D,W0
         CALL ecmp
@@ -1030,7 +1030,7 @@ ebof:   LHLD egs
         LHLD egs
         LXI  D,W0
         JMP  ecmp
-; Z -- курсор в конце текста.
+; Z - курсор в конце текста.
 eeof:   LHLD ege
         LXI  D,W1
         CALL ecmp
@@ -1039,7 +1039,7 @@ eeof:   LHLD ege
         LHLD ege
         LXI  D,W1
         JMP  ecmp
-; Знак перед курсором (в начале -- 0) и за ним (в конце -- 0).
+; Знак перед курсором (в начале - 0) и за ним (в конце - 0).
 pprev:  LHLD egs
         LXI  D,W0
         CALL ecmp
@@ -1081,7 +1081,7 @@ gend:   CALL eeof
         RZ
 gn1:    CALL gright
         JMP  gend
-; От начала строки -- вправо до колонки ewant (не дальше конца строки).
+; От начала строки - вправо до колонки ewant (не дальше конца строки).
 gtocol: LXI  H,0
         SHLD ecc
 gt1:    CALL eeof
@@ -1116,7 +1116,7 @@ gt4:    INX  H                  ; колонка за знаком
         SHLD ecc
         CALL gright
         JMP  gt1
-; На строку вверх (к колонке ewant). CY -- выше строк нет.
+; На строку вверх (к колонке ewant). CY - выше строк нет.
 kup1:   CALL ghome
         CALL ebof
         STC
@@ -1129,7 +1129,7 @@ kup1:   CALL ghome
         CALL gtocol
         ORA  A
         RET
-; На строку вниз. CY -- ниже строк нет.
+; На строку вниз. CY - ниже строк нет.
 kdn1:   LHLD ege                ; есть ли перевод строки впереди
 kn1:    LXI  D,W1
         CALL ecmp
@@ -1157,7 +1157,7 @@ ebal:   CALL egap
         LXI  D,1024
         CALL ecmp
         JNC  eb2
-        CALL eblen              ; разрыв мал -- отдать кусок большей стороны
+        CALL eblen              ; разрыв мал - отдать кусок большей стороны
         PUSH H
         CALL ealen
         POP  D
@@ -1205,7 +1205,7 @@ eb6:    CALL rfs
         JMP  ebal
 ebf:    LXI  H,mfull
         JMP  emsg
-; NZ -- за окном есть текст (в FM.EDT или в исходном файле).
+; NZ - за окном есть текст (в FM.EDT или в исходном файле).
 emore:  LDA  eun
         ORA  A
         RNZ
@@ -1230,13 +1230,13 @@ esub:   MOV  A,L                ; HL = HL - DE
         MOV  H,A
         RET
 
-; Начало окна -- в нижнюю область, сколько можно кусков (до курсора
-; остаётся не меньше KEEP), пересылка -- одна. CY -- не вышло ни одного.
+; Начало окна - в нижнюю область, сколько можно кусков (до курсора
+; остаётся не меньше KEEP), пересылка - одна. CY - не вышло ни одного.
 spb:    LXI  H,W0
         SHLD eptr
         XRA  A
         STA  ek
-sb1:    LXI  H,0               ; кусок -- с позиции eln*CHK
+sb1:    LXI  H,0               ; кусок - с позиции eln*CHK
         CALL tpos
         LHLD eptr
         XCHG
@@ -1281,7 +1281,7 @@ sb3:    LDA  ek
         SHLD egs
         ORA  A
         RET
-; Конец окна -- в верхнюю область (так же, с конца). CY -- не вышло.
+; Конец окна - в верхнюю область (так же, с конца). CY - не вышло.
 spa:    LXI  H,W1-CHK
         SHLD eptr
         XRA  A
@@ -1342,7 +1342,7 @@ sa3:    LDA  ek
         SHLD ege
         ORA  A
         RET
-; Последний кусок нижней области -- в начало окна.
+; Последний кусок нижней области - в начало окна.
 rfb:    LXI  H,eln
         DCR  M
         CALL eblen              ; [W0, egs) -> выше на CHK
@@ -1360,7 +1360,7 @@ rfb:    LXI  H,eln
         LXI  H,elsl
         LXI  D,W0
         JMP  ein
-; Последний кусок верхней области -- в конец окна.
+; Последний кусок верхней области - в конец окна.
 rfa:    LXI  H,eun
         DCR  M
         CALL emkdn
@@ -1368,7 +1368,7 @@ rfa:    LXI  H,eun
         LXI  H,eusl
         LXI  D,W1-CHK
         JMP  ein
-; Кусок исходного файла (до 1Ah) -- в конец окна.
+; Кусок исходного файла (до 1Ah) - в конец окна.
 rfs:    CALL emkdn
         LHLD esrec
         SHLD esrc0
@@ -1404,7 +1404,7 @@ rs1:    PUSH B
 rs2:    MOV  A,M
         CPI  1Ah
         JZ   rs7
-        CPI  0Ah                ; 0Ah исходного -- в счёт строк
+        CPI  0Ah                ; 0Ah исходного - в счёт строк
         JNZ  rs2a
         PUSH H
         LHLD eslf
@@ -1428,7 +1428,7 @@ rs2a:   INX  H
         CALL ecmp
         JC   rs9
         JMP  rs8a
-rs7:    LDA  eptr               ; 1Ah -- конец текста
+rs7:    LDA  eptr               ; 1Ah - конец текста
         MOV  B,A
         MOV  A,L
         SUB  B
@@ -1440,7 +1440,7 @@ rs7:    LDA  eptr               ; 1Ah -- конец текста
 rs8:    POP  B
 rs8a:   MVI  A,1
         STA  eseof
-        LHLD esrc0              ; esend = esrc0*128 + ecnt -- конец исходного
+        LHLD esrc0              ; esend = esrc0*128 + ecnt - конец исходного
         MOV  A,H
         ORA  A
         RAR
@@ -1459,7 +1459,7 @@ rs8a:   MVI  A,1
         LDA  esend+2
         ACI  0
         STA  esend+2
-rs9:    LHLD ecnt               ; кусок неполный -- сдвинуть к W1
+rs9:    LHLD ecnt               ; кусок неполный - сдвинуть к W1
         LXI  D,CHK
         CALL ecmp
         RNC
@@ -1498,7 +1498,7 @@ emkdn:  CALL ealen
         XCHG
         POP  H
         JMP  emvdn
-; Кусок с DE -- в свободную ячейку. A -- ячейка; CY -- ячеек или места нет.
+; Кусок с DE - в свободную ячейку. A - ячейка; CY - ячеек или места нет.
 eout:   LXI  H,esl
         MVI  B,0
 eo1:    MOV  A,M
@@ -1511,9 +1511,9 @@ eo1:    MOV  A,M
         JC   eo1
         STC
         RET
-eo2:    LDA  efull              ; места нет -- новые ячейки не пробовать (у
-        ORA  A                  ; T-72 каждая попытка -- секунды), записанные
-        JZ   eo3                ; раньше (ниже emaxs) -- можно
+eo2:    LDA  efull              ; места нет - новые ячейки не пробовать (у
+        ORA  A                  ; T-72 каждая попытка - секунды), записанные
+        JZ   eo3                ; раньше (ниже emaxs) - можно
         LDA  emaxs
         MOV  C,A
         MOV  A,B
@@ -1530,7 +1530,7 @@ eo3:    MVI  M,1
         POP  B
         POP  H
         JNZ  eo4
-        LDA  emaxs              ; emaxs -- выше всех записанных
+        LDA  emaxs              ; emaxs - выше всех записанных
         MOV  C,A
         MOV  A,B
         CMP  C
@@ -1540,12 +1540,12 @@ eo3:    MVI  M,1
 eo5:    MOV  A,B
         ORA  A
         RET
-eo4:    MVI  M,0                ; не записалось -- ячейка свободна
+eo4:    MVI  M,0                ; не записалось - ячейка свободна
         MVI  A,1
         STA  efull
         STC
         RET
-; Кусок стопки HL[A] -- в DE: из ячейки (она -- свободна) или из исходного.
+; Кусок стопки HL[A] - в DE: из ячейки (она - свободна) или из исходного.
 ein:    MOV  C,A
         MVI  B,0
         PUSH H
@@ -1563,8 +1563,8 @@ ein1:   LXI  H,esl
         CALL er16
         MVI  A,33
         JMP  echk
-; Кусок с DE (текст с позиции ta) -- в стопку HL[C]: ссылкой на исходный,
-; если там такой же, иначе -- в ячейку FM.EDT. CY -- места нет.
+; Кусок с DE (текст с позиции ta) - в стопку HL[C]: ссылкой на исходный,
+; если там такой же, иначе - в ячейку FM.EDT. CY - места нет.
 epush:  MOV  A,C                ; стопка полна
         CPI  NSLOT
         CMC
@@ -1608,10 +1608,10 @@ esrca:  MVI  B,0
         LXI  B,NSLOT
         DAD  B
         RET
-; Кусок [ta, ta+CHK) -- как в исходном? NC -- да, tb -- его место там. Не
+; Кусок [ta, ta+CHK) - как в исходном? NC - да, tb - его место там. Не
 ; задевает ни одной области правок: все до него (hi <= ta) или после
-; (lo >= ta+CHK); сдвиг -- последней до него.
-eref:   LXI  H,tb               ; сдвиг -- 0
+; (lo >= ta+CHK); сдвиг - последней до него.
+eref:   LXI  H,tb               ; сдвиг - 0
         MVI  B,3
         CALL ezero
         XRA  A
@@ -1626,7 +1626,7 @@ rf1:    STA  ij
         INX  H
         XCHG
         LXI  H,ta
-        CALL n3cmp              ; ta < hi -- область не до куска
+        CALL n3cmp              ; ta < hi - область не до куска
         POP  H
         JC   rf2
         LXI  D,6
@@ -1637,7 +1637,7 @@ rf1:    STA  ij
         LDA  ij
         INR  A
         JMP  rf1
-rf2:    PUSH H                  ; lo < ta+CHK -- задевает
+rf2:    PUSH H                  ; lo < ta+CHK - задевает
         LXI  H,ta
         LXI  D,tc
         MVI  B,3
@@ -1684,7 +1684,7 @@ tpos:   XCHG
         ACI  0
         STA  ta+2
         RET
-; Правка в позиции курсора: dins -- знак A вставлен, ddel -- стёрт.
+; Правка в позиции курсора: dins - знак A вставлен, ddel - стёрт.
 dins:   CALL dpush
         CPI  0Ah
         LXI  D,1
@@ -1701,7 +1701,7 @@ ddel:   CALL dpush
         LXI  D,-1
         CZ   lfadd
         CALL iget
-        LXI  D,3                ; p < hi -- стёрт правленый: hi -= 1
+        LXI  D,3                ; p < hi - стёрт правленый: hi -= 1
         DAD  D
         PUSH H
         XCHG
@@ -1720,16 +1720,16 @@ lfadd:  LHLD eldel
         DAD  D
         SHLD eldel
         RET
-dpush:  XTHL                    ; HL, DE, BC, PSW -- в стек под возврат
+dpush:  XTHL                    ; HL, DE, BC, PSW - в стек под возврат
         PUSH D
         PUSH B
         PUSH PSW
         PCHL
 
-; Области правок: ivl -- до NI записей (lo, hi, d по 3 байта) по возрастанию.
-; [lo, hi) -- правленый текст (пустая -- там только стёрто), d -- позиция в
-; тексте минус позиция в исходном за областью (до первой -- 0). Между
-; областями текст -- исходный; там куски идут ссылками.
+; Области правок: ivl - до NI записей (lo, hi, d по 3 байта) по возрастанию.
+; [lo, hi) - правленый текст (пустая - там только стёрто), d - позиция в
+; тексте минус позиция в исходном за областью (до первой - 0). Между
+; областями текст - исходный; там куски идут ссылками.
 ; HL = запись A.
 irec:   MOV  L,A
         MVI  H,0
@@ -1742,13 +1742,13 @@ irec:   MOV  L,A
         LXI  D,ivl
         DAD  D
         RET
-; ta = позиция курсора; ii -- область, где она внутри или на краю (нет --
-; новая пустая [ta, ta) со сдвигом предыдущей); HL -- её запись.
+; ta = позиция курсора; ii - область, где она внутри или на краю (нет -
+; новая пустая [ta, ta) со сдвигом предыдущей); HL - её запись.
 iget:   LHLD egs
         LXI  D,-W0
         DAD  D
         CALL tpos
-ig0:    XRA  A                  ; ii -- первая с hi >= ta
+ig0:    XRA  A                  ; ii - первая с hi >= ta
 ig1:    STA  ii
         LXI  H,icnt
         CMP  M
@@ -1764,7 +1764,7 @@ ig1:    STA  ii
         LDA  ii
         INR  A
         JC   ig1
-        XCHG                    ; ta < lo -- не внутри
+        XCHG                    ; ta < lo - не внутри
         LXI  H,ta
         CALL n3cmp
         JC   ig2
@@ -1773,9 +1773,9 @@ ig1:    STA  ii
 ig2:    LDA  icnt
         CPI  NI
         JC   ig3
-        CALL imerge             ; мест нет -- слить две ближайшие
+        CALL imerge             ; мест нет - слить две ближайшие
         JMP  ig0
-ig3:    LDA  icnt               ; записи ii.. -- выше на одну
+ig3:    LDA  icnt               ; записи ii.. - выше на одну
         CALL irec
         PUSH H
         LDA  ii
@@ -1794,7 +1794,7 @@ ig3:    LDA  icnt               ; записи ii.. -- выше на одну
         CALL emvup
         LXI  H,icnt
         INR  M
-        LDA  ii                 ; lo = hi = ta, d -- предыдущей
+        LDA  ii                 ; lo = hi = ta, d - предыдущей
         CALL irec
         PUSH H
         XCHG
@@ -1822,8 +1822,8 @@ ig4:    XCHG
         CALL ezero
         POP  H
         RET
-; Сдвиг на правку (A = 1 -- вставка, 0 -- стёрт): d области ii и всё за ней;
-; вплотную сошедшиеся -- слить; dlo, dhi, edd -- края и сдвиг за последней.
+; Сдвиг на правку (A = 1 - вставка, 0 - стёрт): d области ii и всё за ней;
+; вплотную сошедшиеся - слить; dlo, dhi, edd - края и сдвиг за последней.
 iadj:   STA  isgn
         LDA  ii
         CALL irec
@@ -1876,7 +1876,7 @@ ipm2:   POP  H
         INX  H
         INX  H
         RET
-; Области A и A+1 вплотную (hi = lo) -- слить.
+; Области A и A+1 вплотную (hi = lo) - слить.
 itouch: STA  ik
         INR  A
         LXI  H,icnt
@@ -1938,7 +1938,7 @@ im2:    LDA  ik
         INR  A
         JMP  im1
 im3:    LDA  ibest
-; Слить области A и A+1: hi и d -- от A+1, запись A+1 -- долой.
+; Слить области A и A+1: hi и d - от A+1, запись A+1 - долой.
 ijoin:  STA  ik
         INR  A
         CALL irec
@@ -1979,8 +1979,8 @@ ijoin:  STA  ik
         LXI  H,icnt
         DCR  M
         RET
-; Трёхбайтовые числа (младший -- первым).
-n3cmp:  ORA  A                  ; CY -- (HL) < (DE)
+; Трёхбайтовые числа (младший - первым).
+n3cmp:  ORA  A                  ; CY - (HL) < (DE)
         MVI  B,3
 nc1:    LDAX D
         MOV  C,A
@@ -2033,8 +2033,8 @@ n3dec:  MOV  A,M
         INX  H
         DCR  M
         RET
-; CHK (esgetn -- BC) байт исходного с места (HL) (3 байта) -- в DE или,
-; если esnk, в новый файл. Целые записи -- прямо на место, края -- через ebuf.
+; CHK (esgetn - BC) байт исходного с места (HL) (3 байта) - в DE или,
+; если esnk, в новый файл. Целые записи - прямо на место, края - через ebuf.
 esget:  LXI  B,CHK
 esgetn: MOV  A,C
         STA  escnt
@@ -2074,7 +2074,7 @@ eg1:    LHLD escnt
         MOV  A,L
         CPI  128
         JC   eg3
-eg2:    LHLD esdst              ; целая запись -- прямо
+eg2:    LHLD esdst              ; целая запись - прямо
         XCHG
         CALL esrd
         LHLD esdst
@@ -2136,7 +2136,7 @@ eg6:    MOV  A,M
         DCR  C
         JNZ  eg6
         JMP  eg1
-; Запись esr исходного -- в DE, esr -- дальше.
+; Запись esr исходного - в DE, esr - дальше.
 esrd:   MVI  C,26
         CALL BDOS
         LHLD esr
@@ -2158,7 +2158,7 @@ ex16:   DAD  H
         DAD  H
         DAD  H
         RET
-; 16 записей FM.EDT с HL через DE: A -- 33 чтение, 34 запись. NZ -- ошибка.
+; 16 записей FM.EDT с HL через DE: A - 33 чтение, 34 запись. NZ - ошибка.
 echk:   STA  echfn
         MVI  B,16
 ec1:    PUSH B
@@ -2179,7 +2179,7 @@ ec1:    PUSH B
         DCR  B
         JNZ  ec1
         RET
-; Запись HL FM.EDT через DE: A -- функция. NZ -- ошибка.
+; Запись HL FM.EDT через DE: A - функция. NZ - ошибка.
 efio:   PUSH PSW
         PUSH H
         MVI  C,26
@@ -2196,9 +2196,9 @@ efio:   PUSH PSW
         CALL USERBK
         ORA  A
         RET
-; Пересылки: emvdn -- BC байт с HL в DE по возрастанию; emvup -- BC байт,
-; HL и DE -- концы, по убыванию.
-emvdn:  MOV  A,C                ; остаток BC mod 8 -- по байту
+; Пересылки: emvdn - BC байт с HL в DE по возрастанию; emvup - BC байт,
+; HL и DE - концы, по убыванию.
+emvdn:  MOV  A,C                ; остаток BC mod 8 - по байту
         ANI  7
         JZ   emd2
 emd1:   MOV  A,M
@@ -2320,8 +2320,8 @@ ez1:    LXI  D,esf
 
 ; ==== запись (F2) ===================================================================
 ; ИМЯ.$$$ на диске файла: нижняя область, окно, верхняя область (куски в
-; обратном порядке), хвост исходного; потом старый -- стереть, новый --
-; переименовать, признаки -- вернуть. Удалась -- выход из редактора.
+; обратном порядке), хвост исходного; потом старый - стереть, новый -
+; переименовать, признаки - вернуть. Удалась - выход из редактора.
 esave:  LXI  H,msav
         CALL emsg
         LXI  H,esf
@@ -2349,7 +2349,7 @@ esave:  LXI  H,msav
         XRA  A
         STA  eoidx
         STA  eoerr
-        MVI  C,0                ; нижняя стопка -- по порядку
+        MVI  C,0                ; нижняя стопка - по порядку
 esv1:   LDA  eln
         CMP  C
         JZ   esv2
@@ -2367,7 +2367,7 @@ esv2:   LXI  H,W0               ; окно
         LHLD ege
         LXI  D,W1
         CALL eputr
-        LDA  eun                ; верхняя -- с конца
+        LDA  eun                ; верхняя - с конца
 esv3:   ORA  A
         JZ   esv5
         DCR  A
@@ -2413,7 +2413,7 @@ esv6a:  MOV  A,M
         INX  H
         JMP  esv6
 esv7:   POP  H
-esv8:   MVI  A,1Ah              ; конец текста, запись -- до конца
+esv8:   MVI  A,1Ah              ; конец текста, запись - до конца
         CALL eputb
 esv9:   LDA  eoidx
         ORA  A
@@ -2431,12 +2431,12 @@ esv10:  LXI  D,eofc
 esv11:  LDA  eoerr
         ORA  A
         JZ   esv12
-        LXI  D,eofc             ; не вышло -- новый долой, правка дальше
+        LXI  D,eofc             ; не вышло - новый долой, правка дальше
         MVI  C,19
         CALL BDOS
         LXI  H,mfull2
         JMP  emsg
-esv12:  XRA  A                  ; старый -- стереть
+esv12:  XRA  A                  ; старый - стереть
         STA  esf+12
         LXI  D,esf
         MVI  C,19
@@ -2451,14 +2451,14 @@ esv12:  XRA  A                  ; старый -- стереть
         LXI  D,eofc
         MVI  C,23
         CALL BDOS
-        LXI  H,eattr            ; признаки -- как были
+        LXI  H,eattr            ; признаки - как были
         LXI  D,esf+1
         MVI  B,11
         CALL ecpy
         LXI  D,esf
         MVI  C,30
         CALL BDOS
-        LDA  ACTIVE             ; каталог панели -- заново; другой -- тоже, если
+        LDA  ACTIVE             ; каталог панели - заново; другой - тоже, если
         CALL DIRLOAD            ; там тот же диск и пользователь
         LDA  ACTIVE
         CALL PANPTR
@@ -2483,7 +2483,7 @@ esv12:  XRA  A                  ; старый -- стереть
 esv13:
         POP  H                  ; мимо eloop
         JMP  eexit
-; Кусок стопки HL[C] -- в новый файл.
+; Кусок стопки HL[C] - в новый файл.
 esent:  MVI  B,0
         PUSH H
         DAD  B
@@ -2498,7 +2498,7 @@ esent:  MVI  B,0
         XRA  A
         STA  esnk
         RET
-; Ячейка A FM.EDT -- в новый файл.
+; Ячейка A FM.EDT - в новый файл.
 eslot:  CALL er16
         MVI  B,16
 es1:    PUSH B
@@ -2513,17 +2513,17 @@ es1:    PUSH B
         DCR  B
         JNZ  es1
         RET
-; Запись ebuf -- в новый файл.
+; Запись ebuf - в новый файл.
 eprec:  LXI  H,ebuf
         LXI  D,ebuf+128
-; [HL, DE) -- в новый файл.
+; [HL, DE) - в новый файл.
 eputr:  CALL ecmp
         RNC
         MOV  A,M
         CALL eputb
         INX  H
         JMP  eputr
-; Байт A -- в новый файл (запись -- по заполнении).
+; Байт A - в новый файл (запись - по заполнении).
 eputb:  PUSH H
         PUSH D
         PUSH B
@@ -2555,7 +2555,7 @@ eflush: XRA  A
         STA  eoerr
         RET
 
-; Выход: FM.EDT -- долой, экран -- панелям.
+; Выход: FM.EDT - долой, экран - панелям.
 eexit:  CALL USER0
         LXI  D,eef
         MVI  C,16
@@ -2572,7 +2572,7 @@ eexit:  CALL USER0
         JMP  REDRAW
 
 ; ==== экран =========================================================================
-; Колонка курсора -> ecol; ehoff -- так, чтобы курсор был виден.
+; Колонка курсора -> ecol; ehoff - так, чтобы курсор был виден.
 eccol:  CALL ecls
         LXI  B,0
 ecc1:   XCHG
@@ -2613,7 +2613,7 @@ eh3:    SHLD ehoff
         MVI  A,2
         STA  erd
         JMP  eh1
-; HL -- начало строки курсора (в ОЗУ до курсора).
+; HL - начало строки курсора (в ОЗУ до курсора).
 ecls:   LHLD egs
 ecl1:   LXI  D,W0
         CALL ecmp
@@ -2625,9 +2625,9 @@ ecl1:   LXI  D,W0
         INX  H
         RET
 
-; Перерисовка: erd = 2 -- всё, 1 -- строка курсора; шапка -- всегда.
+; Перерисовка: erd = 2 - всё, 1 - строка курсора; шапка - всегда.
 edraw:  CALL ehead
-        LDA  emsgf              ; сообщение строки 23 -- до следующей клавиши
+        LDA  emsgf              ; сообщение строки 23 - до следующей клавиши
         ORA  A
         JZ   ed0
         DCR  A
@@ -2637,8 +2637,8 @@ ed0:    CALL ecls
         LDA  erd
         CPI  2
         JZ   edf
-        JNC  edp                ; 3 -- строки epair и epair+1
-        XRA  A                  ; экран не выводится -- и сдвига не было
+        JNC  edp                ; 3 - строки epair и epair+1
+        XRA  A                  ; экран не выводится - и сдвига не было
         STA  escd
         CALL erl
         LDA  ecrow
@@ -2651,7 +2651,7 @@ edp:    XRA  A
         LDA  ecrow
         CMP  B
         JZ   edp1
-        DCX  H                  ; пара -- с прежней строки выше курсора
+        DCX  H                  ; пара - с прежней строки выше курсора
         CALL ecl1
 edp1:   CALL erl
         PUSH H
@@ -2663,10 +2663,10 @@ edp1:   CALL erl
         INR  A
         CALL eprow
         JMP  ecur
-edf:    PUSH H                  ; HL -- начало строки курсора (от ecls)
+edf:    PUSH H                  ; HL - начало строки курсора (от ecls)
         CALL escroll
         POP  H
-        LDA  ecrow              ; верх экрана -- ecrow строк выше
+        LDA  ecrow              ; верх экрана - ecrow строк выше
         MOV  C,A
         MVI  B,0
 edf1:   MOV  A,B
@@ -2686,7 +2686,7 @@ edf1a:  LXI  D,W0
         INX  H
 edf1b:  INR  B
         JMP  edf1
-edf2:   MOV  A,B                ; выше текста нет -- курсор выше на экране
+edf2:   MOV  A,B                ; выше текста нет - курсор выше на экране
         STA  ecrow
 edf3:   MVI  C,0
 edf4:   PUSH B
@@ -2702,7 +2702,7 @@ edf4:   PUSH B
         MOV  A,C
         CPI  ERW
         JC   edf4
-ecur:   LHLD ege                ; курсор -- знак под ним негативом
+ecur:   LHLD ege                ; курсор - знак под ним негативом
         LXI  D,W1
         CALL ecmp
         MVI  A,' '
@@ -2727,7 +2727,7 @@ ecu1:   STA  ecch
         LXI  H,ecch
         MVI  A,R_CURS
         CALL SC_PUTS
-        POP  D                  ; клетка курсора в копии -- «не то», чтобы
+        POP  D                  ; клетка курсора в копии - «не то», чтобы
         PUSH D                  ; потом вывелась заново
         DCR  D
         MOV  A,D
@@ -2737,11 +2737,11 @@ ecu1:   STA  ecch
         DAD  D
         MVI  M,0
         JMP  SC_SHOW
-; elb -- в строку экрана A+1. Выводится только кусок, где elb отличается от
-; копии экрана esh (вывод знака процессором дорог: строка целиком -- 1/15 с).
+; elb - в строку экрана A+1. Выводится только кусок, где elb отличается от
+; копии экрана esh (вывод знака процессором дорог: строка целиком - 1/15 с).
 eprow:  STA  eprr
         CALL eshrow
-        XCHG                    ; DE -- копия строки
+        XCHG                    ; DE - копия строки
         LXI  H,elb
         MVI  C,0
 ep1:    LDAX D                  ; первый отличный знак
@@ -2764,7 +2764,7 @@ ep2:    MOV  A,C
         MOV  A,H
         SBI  0
         MOV  H,A
-        XCHG                    ; DE -- копия[79]
+        XCHG                    ; DE - копия[79]
         LXI  H,elb+79
         MVI  B,79
 ep3:    LDAX D
@@ -2774,7 +2774,7 @@ ep3:    LDAX D
         DCX  D
         DCR  B
         JMP  ep3
-ep4:    INX  H                  ; elb[последний+1] -- 0 на время вывода
+ep4:    INX  H                  ; elb[последний+1] - 0 на время вывода
         MOV  A,M
         STA  eprs
         MVI  M,0
@@ -2828,8 +2828,8 @@ eshrow: MOV  L,A
         LXI  D,esh
         DAD  D
         RET
-; Строка текста с HL -- в elb (80 знаков с колонки ehoff); HL -- начало
-; следующей. Текст кончился -- elb из пробелов.
+; Строка текста с HL - в elb (80 знаков с колонки ehoff); HL - начало
+; следующей. Текст кончился - elb из пробелов.
 erl:    PUSH H
         LXI  H,elb
         MVI  B,80
@@ -2873,7 +2873,7 @@ erl5:   CPI  ' '
 erl6:   MVI  A,'.'
 erl7:   CALL eput
         JMP  erl1
-; HL на разрыве -- за него. Z -- конец текста.
+; HL на разрыве - за него. Z - конец текста.
 eskip:  XCHG
         LHLD egs
         XCHG
@@ -2882,7 +2882,7 @@ eskip:  XCHG
         LHLD ege
 esk1:   LXI  D,W1
         JMP  ecmp
-; Знак A -- в elb на место колонки ecc (если видна); ecc -- дальше.
+; Знак A - в elb на место колонки ecc (если видна); ecc - дальше.
 eput:   PUSH H
         PUSH PSW
         LHLD ehoff
@@ -2909,7 +2909,7 @@ ep9:    POP  PSW
         POP  H
         RET
 
-; Шапка (строка 0): имя, строка и колонка курсора, «*» -- есть правки.
+; Шапка (строка 0): имя, строка и колонка курсора, «*» - есть правки.
 ehead:  LHLD elnum
         LXI  D,thln
         LXI  B,etp5
@@ -2967,7 +2967,7 @@ emk2:   INX  H
         DCR  B
         JNZ  emkn
         RET
-; Число HL -- цифрами в DE.. по таблице степеней BC; ведущие нули --
+; Число HL - цифрами в DE.. по таблице степеней BC; ведущие нули -
 ; пробелами (кроме последней цифры).
 edec:   SHLD enum
         XCHG
@@ -3018,7 +3018,7 @@ ed6:    CALL ecmp
 etp5:   .dw  10000,1000,100,10,1,0
 etp3:   .dw  100,10,1,0
 
-; Строка 23 -- чисто.
+; Строка 23 - чисто.
 erow23: LXI  D,1700h
         MVI  B,1
         MVI  C,80
@@ -3036,14 +3036,14 @@ emsg:   PUSH H
         MVI  A,2
         STA  emsgf
         RET
-; Сообщение до входа в редактор: клавиша -- и назад к панелям.
+; Сообщение до входа в редактор: клавиша - и назад к панелям.
 emsgx:  CALL emsg
         CALL GETKEY
         CALL DRAWCMD
         JMP  SC_SHOW
 
 ; ==== мелочи ========================================================================
-; HL : DE -- CY: HL < DE, Z: равны.
+; HL : DE - CY: HL < DE, Z: равны.
 ecmp:   MOV  A,H
         CMP  D
         RNZ
@@ -3075,7 +3075,7 @@ tedt:   .db  'FM      EDT'
 mro:    .db  'Файл только для чтения',0
 mdir:   .db  'Нет места в каталоге',0
 mfull:  .db  'FM.EDT: нет места на диске FM',0
-mfull2: .db  'Нет места -- файл не записан',0
+mfull2: .db  'Нет места - файл не записан',0
 msav:   .db  'Запись...',0
 mquit:  .db  'Правки не записаны. Выйти? (Y/N) ',0
 thd:    .db  ' Правка  '
@@ -3099,7 +3099,7 @@ tebar:  .db  1,'F1',2,'Назад '
         .db  0
 ecch:   .db  0,0
 epair:  .db  0                  ; erd = 3: первая из двух строк
-escd:   .db  0                  ; сдвиг экрана: 1 -- вверх, 2 -- вниз
+escd:   .db  0                  ; сдвиг экрана: 1 - вверх, 2 - вниз
 escf:   .db  0
 esdir:  .db  0
 escp:   .db  0
@@ -3107,7 +3107,7 @@ escn:   .dw  0
 esl0:   .db  0
 ese0:   .db  0
 efull:  .db  0                  ; FM.EDT: места на диске нет
-emaxs:  .db  0                  ; FM.EDT: ячейки ниже -- уже записаны
+emaxs:  .db  0                  ; FM.EDT: ячейки ниже - уже записаны
 
 egs:    .dw  0
 ege:    .dw  0
@@ -3137,12 +3137,12 @@ edst:   .dw  0
 etab:   .dw  0
 eattr:  .ds  11
 esl:    .ds  NSLOT              ; ячейка FM.EDT занята
-elsl:   .ds  NSLOT              ; ячейки нижней стопки (0FFh -- ссылка)
+elsl:   .ds  NSLOT              ; ячейки нижней стопки (0FFh - ссылка)
         .ds  3*NSLOT            ; места ссылок в исходном
 eusl:   .ds  NSLOT              ; ячейки верхней стопки
         .ds  3*NSLOT
 dlo:    .ds  3                  ; область правок
-dhi:    .ds  3                  ; dhi, edd, eslf, eldel -- подряд: обнуляются вместе
+dhi:    .ds  3                  ; dhi, edd, eslf, eldel - подряд: обнуляются вместе
 edd:    .ds  3
 eslf:   .dw  0                  ; 0Ah в прочитанном исходном
 eldel:  .dw  0                  ; 0Ah вставлено минус стёрто

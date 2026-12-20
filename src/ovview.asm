@@ -1,28 +1,28 @@
 ; Накладка M_VIEW: просмотр текста, как у CO (co.asm 2A17, 2F41-3540;
-; koi.asm, viewtop.asm). Ф2 -- меню кодировки (CO 27FE) -- тоже здесь: им
+; koi.asm, viewtop.asm). Ф2 - меню кодировки (CO 27FE) - тоже здесь: им
 ; пользуются и панели.
 ;
-; Просмотр -- на весь экран, как правка (своё у FM; CO -- в половине соседней
-; панели): строка 0 -- шапка «Просмотр  D:ИМЯ.ТИП ... Строка N  Колонка N»,
-; строки 1-22 -- текст, 23 -- вопросы и сообщения, 24 -- подсказка. Строки разделяет только 0Dh; 0Ah в начале строки съедается;
-; длинная строка обрезается; ТАБ -- по 8; прочие управляющие -- «^X»; 1Ah --
+; Просмотр - на весь экран, как правка (своё у FM; CO - в половине соседней
+; панели): строка 0 - шапка «Просмотр  D:ИМЯ.ТИП ... Строка N  Колонка N»,
+; строки 1-22 - текст, 23 - вопросы и сообщения, 24 - подсказка. Строки разделяет только 0Dh; 0Ah в начале строки съедается;
+; длинная строка обрезается; ТАБ - по 8; прочие управляющие - «^X»; 1Ah -
 ; конец текста.
 ;
 ; Файл читается произвольным чтением БДОС (ф. 33) кусками по 8 записей в
 ; WBUF. CO держит две записи и листает их по кругу; FM для шага назад помнит
-; начало каждой 16-й строки (таблица vcp) -- видно это только по скорости.
+; начало каждой 16-й строки (таблица vcp) - видно это только по скорости.
 ;
-; F5 -- hex (своё у FM): строка -- адрес, 8 байт (16 на всю ширину) и те же
-; байты знаками. Верх -- запись vhr, байт vhb (кратен байтам строки), с
-; верхней строки текста; обратно F5 -- к тексту, где он был.
+; F5 - hex (своё у FM): строка - адрес, 8 байт (16 на всю ширину) и те же
+; байты знаками. Верх - запись vhr, байт vhb (кратен байтам строки), с
+; верхней строки текста; обратно F5 - к тексту, где он был.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
-        JMP  vview              ; 0 -- «3» просмотр
-        JMP  vview7             ; 1 -- СС+3 просмотр КОИ-7 (старший разряд долой)
-        JMP  venc               ; 2 -- Ф2 кодировка
-        JMP  vhelp              ; 3 -- «1» помощь: FM.HLP тем же просмотром
-        JMP  vprnt              ; 4 -- СС+7 без НЖМД: печать файла (CO 31F1)
+        JMP  vview              ; 0 - «3» просмотр
+        JMP  vview7             ; 1 - СС+3 просмотр КОИ-7 (старший разряд долой)
+        JMP  venc               ; 2 - Ф2 кодировка
+        JMP  vhelp              ; 3 - «1» помощь: FM.HLP тем же просмотром
+        JMP  vprnt              ; 4 - СС+7 без НЖМД: печать файла (CO 31F1)
 
 VPATW   EQU  WVARS+0B00h        ; образец поиска между просмотрами
 ROWD    EQU  23
@@ -35,8 +35,8 @@ VROWS   EQU  22
 VROW0   EQU  1                  ; первая строка текста на экране
 
 ; ==== вход ==========================================================================
-; Помощь (CO 2E4E): FM.HLP -- где FM.EXT (C:, A:, B:); нет -- ничего.
-; В развёрнутой шапке вместо имени -- « Помощь».
+; Помощь (CO 2E4E): FM.HLP - где FM.EXT (C:, A:, B:); нет - ничего.
+; В развёрнутой шапке вместо имени - « Помощь».
 vhelp:  MVI  A,0FFh
         STA  vmask
         LXI  H,tfmhlp
@@ -51,7 +51,7 @@ vh1:    MOV  A,M
         LXI  H,vfcb
         CALL FFIND
         RC
-        CALL USER0              ; длина -- у пользователя 0, где FM.HLP
+        CALL USER0              ; длина - у пользователя 0, где FM.HLP
         CALL vsz
         CALL USERBK
         LXI  H,thlpn            ; шапка: « Помощь», без имени
@@ -66,7 +66,7 @@ vh2:    MVI  M,' '
 tfmhlp: .db  'FM      HLP'
 thlpn:  .db  ' Помощь    '
 tvwn:   .db  ' Просмотр  '
-; Заголовок шапки -- 11 знаков с HL.
+; Заголовок шапки - 11 знаков с HL.
 vttl:   LXI  D,vhdl
         MVI  B,11
 vtt1:   MOV  A,M
@@ -89,7 +89,7 @@ vv0:    PUSH PSW
         STA  vprm
         POP  PSW
 vv00:   STA  vmask
-        CALL CURREC             ; файл под курсором; строка пользователя -- нет
+        CALL CURREC             ; файл под курсором; строка пользователя - нет
         RZ
         PUSH H
         LXI  D,E_USR
@@ -98,10 +98,10 @@ vv00:   STA  vmask
         POP  H
         ORA  A
         RM
-        PUSH H                  ; архив PK2 (печать -- любой файл)
+        PUSH H                  ; архив PK2 (печать - любой файл)
         LDA  vprm
         ORA  A
-        JNZ  vv1                ; PK2 -- свой список (CO 2A30): не делаем
+        JNZ  vv1                ; PK2 - свой список (CO 2A30): не делаем
         LXI  D,9
         DAD  D
         MOV  A,M
@@ -169,6 +169,7 @@ vv4:    STAX D
         ORA  A
         JNZ  vpfile
 vstart: CALL CURHIDE
+        CALL SCKEEP             ; экран панелей - в подкачку, на выходе - оттуда
         LXI  H,VPATW            ; образец поиска прошлого просмотра (CO 3646
         MOV  A,M                ; живёт, пока CO в памяти): «V», длина, знаки
         CPI  'V'
@@ -188,7 +189,7 @@ vst0:   INX  H
         INX  D
         DCR  B
         JNZ  vst0
-vst1:   LXI  H,0                ; всё -- с начала
+vst1:   LXI  H,0                ; всё - с начала
         SHLD vtop
         SHLD vlast
         XRA  A
@@ -196,7 +197,7 @@ vst1:   LXI  H,0                ; всё -- с начала
         STA  vwide
         STA  vcval
         STA  vhex
-        LXI  H,VCP              ; строка 1 -- с начала файла
+        LXI  H,VCP              ; строка 1 - с начала файла
         MVI  M,0
         INX  H
         MVI  M,0
@@ -213,14 +214,14 @@ vst1:   LXI  H,0                ; всё -- с начала
         STA  vwid
         CALL oclr23
         CALL vbar
-        CALL SC_SHOW            ; отклик сразу: подсказки -- до чтения файла
+        CALL SC_SHOW            ; отклик сразу: подсказки - до чтения файла
         CALL vdraw
 ; ---- клавиши (CO 2F64) -----------------------------------------------------------
 vloop:  CALL SC_SHOW
         CALL GETKEY
         LXI  H,vloop
         PUSH H
-        CPI  04h                ; F5 -- текст / hex
+        CPI  04h                ; F5 - текст / hex
         JZ   khex
         MOV  B,A
         LDA  vhex
@@ -253,10 +254,10 @@ vloop:  CALL SC_SHOW
         JZ   vexit
         CPI  02h
         JZ   kf3
-        RET                     ; прочие -- ничего
+        RET                     ; прочие - ничего
 
-; Ф1, Ф4 -- на строку. CO двигает видеопамять окна; FM так же, если
-; рисует процессор и конца файла на экране нет, иначе -- окно заново.
+; Ф1, Ф4 - на строку. CO двигает видеопамять окна; FM так же, если
+; рисует процессор и конца файла на экране нет, иначе - окно заново.
 kf1:    LHLD vtop               ; Ф1: на строку вверх
         DCX  H
         MOV  A,H
@@ -286,10 +287,10 @@ kf4:    LDA  veof               ; Ф4: на строку вниз
         MVI  A,1
         CALL vscrl
         MVI  A,VROW0+VROWS-1
-; Строка файла с текущего места -- в строку экрана A; шапка -- заново.
+; Строка файла с текущего места - в строку экрана A; шапка - заново.
 vone:   STA  vrow
         CALL vhead
-        MVI  A,1                ; Р/Л: строка прокрутки -- с русского (CO 3259)
+        MVI  A,1                ; Р/Л: строка прокрутки - с русского (CO 3259)
         STA  vrus
         CALL vline
         JNC  von1
@@ -302,7 +303,7 @@ von1:   LDA  vbase
         LXI  H,vlb
         MVI  A,R_NORM
         JMP  SC_PUTS
-; Z -- можно двигать: драйвер процессорный, конца на экране нет.
+; Z - можно двигать: драйвер процессорный, конца на экране нет.
 vfast:  LDA  veof
         ORA  A
         RNZ
@@ -310,12 +311,12 @@ vfast:  LDA  veof
         CPI  1
         RET
 
-; Сдвиг окна на строку: A=1 -- вверх (Ф4), 0 -- вниз (Ф1). Строки экрана
-; 1..22 -- линии F5h..1Ah; колонки vbase.. -- целые байты плана (80 знаков --
+; Сдвиг окна на строку: A=1 - вверх (Ф4), 0 - вниз (Ф1). Строки экрана
+; 1..22 - линии F5h..1Ah; колонки vbase.. - целые байты плана (80 знаков -
 ; 30 байт). Строка, которая
 ; освободилась, остаётся старой: её затрёт vone.
 vscrl:  STA  vsdir
-        CALL SC_DONE            ; у процессорного драйвера -- убрать указатель
+        CALL SC_DONE            ; у процессорного драйвера - убрать указатель
         LDA  vbase              ; первый байт: (3*vbase + 8) / 8
         MOV  B,A
         ADD  A
@@ -350,7 +351,7 @@ vsc1:   PUSH B
         JNZ  vsc1
         RET
 ; Столбец байтов A (страница плана): 210 линий на 10 вверх или вниз. Под
-; окном КД -- экран, поэтому прерывания закрыты на столбец (~15 тыс. тактов).
+; окном КД - экран, поэтому прерывания закрыты на столбец (~15 тыс. тактов).
 vscol:  MOV  H,A
         MOV  D,A
         CALL OS_WOFF
@@ -385,7 +386,7 @@ vsc5:   LDAX D
         JNZ  vsc5
         JMP  OS_WON
 vsdir:  .db  0
-kdn:    LDA  veof               ; ↓: страница вперёд (нижняя -- верхней)
+kdn:    LDA  veof               ; ↓: страница вперёд (нижняя - верхней)
         ORA  A
         RNZ
         LHLD vtop
@@ -458,7 +459,7 @@ kl2:    SHLD vtop
         JMP  vdraw
 tline:  .db  'Номер строки - ',0
 
-; ПС: поиск подстроки (CO 2FEA), дальше -- как ВК.
+; ПС: поиск подстроки (CO 2FEA), дальше - как ВК.
 kfind:  CALL oclrv
         LXI  H,tfind
         CALL oputs
@@ -469,10 +470,10 @@ kfind:  CALL oclrv
         CALL oclrv
         POP  PSW
         ORA  A
-        RZ                      ; пусто -- образец прежний, искать не нужно
+        RZ                      ; пусто - образец прежний, искать не нужно
         STA  vplen
         MOV  B,A
-        LXI  H,VPATW            ; и в окно КД -- до следующего просмотра
+        LXI  H,VPATW            ; и в окно КД - до следующего просмотра
         MVI  M,'V'
         INX  H
         MOV  M,A
@@ -496,7 +497,7 @@ kfi1:   MOV  A,M
         DCR  B
         JNZ  kfi1
 ; ВК: следующее вхождение, со строки за верхней (CO 3007). Сравнение байтов
-; как есть, без отката: «ab» в «aab» не найдётся -- как у CO.
+; как есть, без отката: «ab» в «aab» не найдётся - как у CO.
 knext:  LDA  vhex
         ORA  A
         JNZ  hnext
@@ -511,9 +512,9 @@ knext:  LDA  vhex
         XCHG
         LHLD vsl
         CALL vcmp16
-        JNZ  vdraw              ; за концом -- нечего
-; Пока ничего не совпало -- быстрый круг в регистрах: HL -- vptr, DE -- vleft,
-; B -- vmask, C -- первый знак образца.
+        JNZ  vdraw              ; за концом - нечего
+; Пока ничего не совпало - быстрый круг в регистрах: HL - vptr, DE - vleft,
+; B - vmask, C - первый знак образца.
 knf:    LHLD vleft
         XCHG
         LHLD vptr
@@ -532,7 +533,7 @@ knf1:   MOV  A,D
         JZ   knfm
         CPI  0Dh
         JZ   knfc
-        CPI  1Ah                ; не нашлось -- наверх строка, где кончился
+        CPI  1Ah                ; не нашлось - наверх строка, где кончился
         JNZ  knf1               ; текст (CO 2FD0: 329C, 32C3)
         JMP  kn3
 knfc:   PUSH H
@@ -542,7 +543,7 @@ knfc:   PUSH H
         POP  H
         JMP  knf1
 knfr:   SHLD vptr               ; кусок кончился: vgetc читает следующий, знак
-        XCHG                    ; -- обратно
+        XCHG                    ; - обратно
         SHLD vleft
         CALL vgetc
         LHLD vptr
@@ -552,7 +553,7 @@ knfr:   SHLD vptr               ; кусок кончился: vgetc читае�
         INX  H
         SHLD vleft
         JMP  knf
-knfm:   SHLD vptr               ; первый совпал -- дальше по знаку
+knfm:   SHLD vptr               ; первый совпал - дальше по знаку
         XCHG
         SHLD vleft
         MVI  C,1
@@ -574,13 +575,13 @@ kn2:    MOV  B,A
         DAD  D
         MOV  A,M
         CMP  B
-        JNZ  knf                ; не совпал -- знак мимо (без отката, как CO)
+        JNZ  knf                ; не совпал - знак мимо (без отката, как CO)
         MOV  C,E
         INR  C
 kn4:    LDA  vplen
         CMP  C
         JNZ  kn1
-kn3:    LHLD vsl                ; нашлось -- эта строка наверх
+kn3:    LHLD vsl                ; нашлось - эта строка наверх
         SHLD vtop
         JMP  vdraw
 tfind:  .db  ' Поиск подстроки - ',0
@@ -589,7 +590,7 @@ vplen:  .db  1                  ; образец (CO 3646): сначала « »
 vpat:   .db  ' '
         .ds  35
 
-; АР2: выход (CO 3165) -- закрыть, вернуть экран.
+; АР2: выход (CO 3165) - закрыть, вернуть экран.
 vexit:  POP  H                  ; мимо vloop
         LXI  D,vfcb
         MVI  C,16
@@ -598,14 +599,14 @@ vexit:  POP  H                  ; мимо vloop
         MVI  C,26
         CALL BDOS
         CALL oclrv
-        JMP  REDRAW
+        JMP  SCBACK
 
 ; ==== печать (CO 2F91, 31DC, 3099, 30E9, 30D5, 31F1) ============================
-; Режим -- меню в строке 23 (CO 3690): 1 -- как есть, 2 -- в набор 8, 3 --
-; в альтернативный код ГОСТа (по умолчанию). Байт -- в порт принтера
-; напрямую, как монитор T-72 F87C: ВВ55 №2, порт 05 разряд 0 -- «занят»,
-; 07 -- данные, разряд 4 порта 05 -- строб. Пока принтер занят -- опрос
-; клавиатуры: АР2 прерывает (готов всё время -- прервать нечем, как у CO).
+; Режим - меню в строке 23 (CO 3690): 1 - как есть, 2 - в набор 8, 3 -
+; в альтернативный код ГОСТа (по умолчанию). Байт - в порт принтера
+; напрямую, как монитор T-72 F87C: ВВ55 №2, порт 05 разряд 0 - «занят»,
+; 07 - данные, разряд 4 порта 05 - строб. Пока принтер занят - опрос
+; клавиатуры: АР2 прерывает (готов всё время - прервать нечем, как у CO).
 vpmenu: CALL oclrv
         LXI  H,mprn
         LXI  D,0403h
@@ -618,7 +619,7 @@ vpmenu: CALL oclrv
         RET
 mprn:   .db  'Печать',0,'Прямой_вывод',0,'В_набор_8',0,'В_Альт_Код_ГОСТа',0
 
-; Байт A -- на принтер; A цел. CY -- прервали (АР2).
+; Байт A - на принтер; A цел. CY - прервали (АР2).
 vpbyte: STA  vpch
         PUSH H
         PUSH D
@@ -627,7 +628,7 @@ vpbyte: STA  vpch
         LDA  vpmode
         CPI  1
         JZ   vpb5
-        LDA  VENC               ; шаг 1 -- по виду просмотра (CO 30E9)
+        LDA  VENC               ; шаг 1 - по виду просмотра (CO 30E9)
         CPI  'L'
         JZ   vpb1
         CPI  'S'
@@ -656,7 +657,7 @@ vpb1:   MOV  A,C                ; Р/Л: 60-7F -> +80, C0-DF -> -60, E0-FF -> -2
         JMP  vpb3
 vpb2:   SUI  20h
         MOV  C,A
-vpb3:   LDA  vpmode             ; шаг 2 -- КОИ-8 -> альтернативный (CO 30D5)
+vpb3:   LDA  vpmode             ; шаг 2 - КОИ-8 -> альтернативный (CO 30D5)
         CPI  3
         JNZ  vpb5
         MOV  A,C
@@ -668,7 +669,7 @@ vpb3:   LDA  vpmode             ; шаг 2 -- КОИ-8 -> альтернатив
         LXI  H,tgost
         DAD  D
         MOV  C,M
-vpb5:   IN   05h                ; занят -- ждать, слушая АР2 (CO 3099)
+vpb5:   IN   05h                ; занят - ждать, слушая АР2 (CO 3099)
         RRC
         JNC  vpb6
         CALL OS_KEY
@@ -704,7 +705,7 @@ tgost:  .db  0C0h,0C1h,0C2h,0C3h,0C4h,0C5h,0C6h,0C7h,0C8h,0C9h,0CAh,0CBh,0CCh,0C
         .db  09Eh,080h,081h,096h,084h,085h,094h,083h,095h,088h,089h,08Ah,08Bh,08Ch,08Dh,08Eh
         .db  08Fh,09Fh,090h,091h,092h,093h,086h,082h,09Ch,09Bh,087h,098h,09Dh,099h,097h,0FFh
 
-; Ф3 в просмотре: N строк с верхней строки окна; потом окно -- с первой
+; Ф3 в просмотре: N строк с верхней строки окна; потом окно - с первой
 ; ненапечатанной (CO 2F91-2FB8).
 kf3:    CALL vpmenu
         JC   oclrv
@@ -716,7 +717,7 @@ kf3:    CALL vpmenu
         CALL oinput
         MVI  A,14
         STA  oimax
-        LXI  H,0                ; первые 4 знака -- десятичное (CO 207E)
+        LXI  H,0                ; первые 4 знака - десятичное (CO 207E)
         LXI  D,obuf
         LDA  olen
         CPI  5
@@ -765,7 +766,7 @@ kp5:    CALL vgetc
         INX  H
         SHLD vtop
         JMP  kp4
-kp8:    LHLD vtop               ; прервали: строка -- в счёт (CO 308F)
+kp8:    LHLD vtop               ; прервали: строка - в счёт (CO 308F)
         INX  H
         SHLD vtop
 kp9:    CALL vdraw
@@ -808,7 +809,7 @@ vpcnt:  .dw  0
 venc:   CALL CURHIDE
         LHLD CLLEN              ; набранная команда переживает меню (CO 27F5
         PUSH H                  ; печатает DF14 заново): CLLEN, CLPOS, CLACT,
-        LHLD CLLEN+2            ; HIDX -- как были
+        LHLD CLLEN+2            ; HIDX - как были
         PUSH H
         CALL venc0
         POP  H
@@ -817,7 +818,7 @@ venc:   CALL CURHIDE
         SHLD CLLEN
         CALL DRAWCMD
         JMP  SC_SHOW
-venc0:  LDA  VENC               ; выбран -- нынешний
+venc0:  LDA  VENC               ; выбран - нынешний
         LXI  H,vencl
         MVI  E,1
 ve1:    CMP  M
@@ -841,7 +842,7 @@ ve2:    LXI  H,menc
         DAD  D
         MOV  A,M
         STA  VENC
-        MOV  A,E                ; метка -- 3 знака пункта
+        MOV  A,E                ; метка - 3 знака пункта
         DCR  A
         MOV  L,A
         ADD  A
@@ -857,7 +858,7 @@ ve3:    MOV  A,M
         INX  D
         DCR  B
         JNZ  ve3
-ve9:    LXI  H,TCLAB            ; метка -- в строке 23, колонке 76
+ve9:    LXI  H,TCLAB            ; метка - в строке 23, колонке 76
         LXI  D,174Ch
         MVI  A,R_CMD
         JMP  SC_PUTS
@@ -865,14 +866,14 @@ menc:   .db  0,'R/L',0,'RUS',0,'LAT',0,'K-8',0
 vencl:  .db  'LST8'
 vencn:  .db  'R/LRUSLATK-8'
 
-; Строка 23 целиком -- чисто, справа -- метка кодировки.
+; Строка 23 целиком - чисто, справа - метка кодировки.
 oclr23: LXI  D,1700h
         MVI  B,1
         MVI  C,80
         MVI  A,R_CMD
         CALL SC_FILL
         JMP  ve9
-; Строка 23 с колонки 3 -- чисто; командная строка не трогается.
+; Строка 23 с колонки 3 - чисто; командная строка не трогается.
 oclrv:  MVI  A,3
         CALL oclrf
         MVI  A,3
@@ -883,22 +884,22 @@ oclrv:  MVI  A,3
 khex:   LDA  vhex
         XRI  1
         STA  vhex
-        JZ   khx1               ; к тексту -- где был
-        LHLD vtop               ; в hex -- с верхней строки текста
+        JZ   khx1               ; к тексту - где был
+        LHLD vtop               ; в hex - с верхней строки текста
         CALL vseek
         CALL vgetp
         CALL halign
 khx1:   CALL oclrv
         CALL vbar
         JMP  vdraw
-; Байтов в строке: 8, на всю ширину -- 16.
+; Байтов в строке: 8, на всю ширину - 16.
 hbpl:   LDA  vwid
         CPI  80
         MVI  A,16
         RZ
         MVI  A,8
         RET
-; Верх -- запись HL, байт A вниз до начала строки.
+; Верх - запись HL, байт A вниз до начала строки.
 halign: MOV  B,A
         CALL hbpl
         DCR  A
@@ -954,7 +955,7 @@ hpu1:   PUSH B
         DCR  C
         JNZ  hpu1
         JMP  vdraw
-; Верх -- на строку вниз, пока следующая строка в файле.
+; Верх - на строку вниз, пока следующая строка в файле.
 hdn:    CALL hbpl
         LXI  H,vhb
         ADD  M
@@ -967,7 +968,7 @@ hdn2:   PUSH PSW
         XCHG
         LHLD vsize
         XCHG
-        CALL vcmp16             ; HL < vsize -- можно
+        CALL vcmp16             ; HL < vsize - можно
         JNC  hdn3
         POP  PSW
         STA  vhb
@@ -1006,7 +1007,7 @@ hdraw:  LXI  H,hhad             ; шапка
         CALL hx5
         LXI  H,hhead
         CALL vhput
-        LDA  vmask              ; байты -- как есть, и для КОИ-7
+        LDA  vmask              ; байты - как есть, и для КОИ-7
         PUSH PSW
         MVI  A,0FFh
         STA  vmask
@@ -1015,7 +1016,7 @@ hdraw:  LXI  H,hhad             ; шапка
         CALL vsetp
         MVI  A,VROW0
         STA  vrow
-hd1:    LXI  H,vlb              ; строка -- пробелами
+hd1:    LXI  H,vlb              ; строка - пробелами
         LDA  vwid
         MOV  B,A
 hd2:    MVI  M,' '
@@ -1023,7 +1024,7 @@ hd2:    MVI  M,' '
         DCR  B
         JNZ  hd2
         MVI  M,0
-        CALL vgetp              ; за концом файла -- пустая
+        CALL vgetp              ; за концом файла - пустая
         PUSH H
         PUSH PSW
         XCHG
@@ -1036,7 +1037,7 @@ hd2:    MVI  M,' '
         LXI  D,vlb
         CALL hx5                ; адрес
         CALL hbpl
-        MOV  C,A                ; C -- байтов, B -- номер байта
+        MOV  C,A                ; C - байтов, B - номер байта
         MVI  B,0
 hd3:    PUSH B
         CALL vgetc
@@ -1103,7 +1104,7 @@ hd9:    LDA  vbase
 hhead:  .db  'Адрес '
 hhad:   .db  '00000  Длина '
 hhln:   .db  '00000      ',0
-; Адрес записи HL, байта A -- 5 цифр в DE..; DE -- за ними.
+; Адрес записи HL, байта A - 5 цифр в DE..; DE - за ними.
 hx5:    MOV  C,A
         MOV  A,H                ; разряды 16-19: H >> 1
         RAR
@@ -1140,7 +1141,7 @@ hx5:    MOV  C,A
         CALL hxn
         MOV  A,C
         JMP  hxn
-; Байт A -- две цифры в (HL), (HL+1).
+; Байт A - две цифры в (HL), (HL+1).
 hxb:    PUSH PSW
         RRC
         RRC
@@ -1153,7 +1154,7 @@ hxb:    PUSH PSW
         CALL hxd
         MOV  M,A
         RET
-; Цифра младшей тетрады A -- в (DE)++.
+; Цифра младшей тетрады A - в (DE)++.
 hxn:    CALL hxd
         STAX D
         INX  D
@@ -1179,7 +1180,7 @@ haddr:  CALL oclrv
         RZ
         MOV  B,A
         LXI  D,obuf
-        LXI  H,0                ; HL:C -- 20 разрядов: HL -- старшие 16, C -- младшие 4
+        LXI  H,0                ; HL:C - 20 разрядов: HL - старшие 16, C - младшие 4
         MVI  C,0
 ha1:    LDAX D
         SUI  '0'
@@ -1187,7 +1188,7 @@ ha1:    LDAX D
         JC   ha2
         SUI  'A'-'0'-10
         CPI  16
-        RNC                     ; не цифра -- ничего
+        RNC                     ; не цифра - ничего
 ha2:    PUSH PSW                ; (HL:C) << 4 | цифра
         MOV  A,C
         PUSH PSW
@@ -1222,7 +1223,7 @@ ha3:    MOV  A,H
         MOV  L,A
         DCR  B
         JNZ  ha3
-        XCHG                    ; за концом -- на последнюю запись
+        XCHG                    ; за концом - на последнюю запись
         LHLD vsize
         DCX  H
         XCHG
@@ -1239,7 +1240,7 @@ ha4:    POP  PSW
 taddr:  .db  'Адрес (hex) - ',0
 
 ; ВК в hex: образец со строки за верхней (как в тексте), байты как есть, с
-; откатом; нашёлся -- его строка наверх. Нет -- верх прежний.
+; откатом; нашёлся - его строка наверх. Нет - верх прежний.
 hnext:  CALL oclrv
         LDA  vmask
         PUSH PSW
@@ -1261,7 +1262,7 @@ hn2:    CALL vgetp              ; кандидат
         LHLD vsize
         XCHG
         CALL vcmp16
-        JNC  hn9                ; конец файла -- нет
+        JNC  hn9                ; конец файла - нет
         CALL vgetc
         LXI  H,vpat
         CMP  M
@@ -1300,7 +1301,7 @@ vhb:    .db  0
 
 ; ==== экран =========================================================================
 ; Подсказка просмотра (CO VWBAR 05AD): 80 знаков, без негатива.
-; Как строка функций панелей (NC): клавиша -- белым на чёрном, подпись --
+; Как строка функций панелей (NC): клавиша - белым на чёрном, подпись -
 ; чёрным на голубом (BARDRW).
 vbar:   LXI  H,tvbar
         LDA  vhex
@@ -1328,7 +1329,7 @@ thbar:  .db  1,'F1',2,'Вверх '
         .db  1,' ВК',2,'Следующий  '
         .db  0
 
-; Окно целиком: шапка и 20 строк с vtop (за концом -- vtop на последней).
+; Окно целиком: шапка и 20 строк с vtop (за концом - vtop на последней).
 vdraw:  LDA  vhex
         ORA  A
         JNZ  hdraw
@@ -1338,23 +1339,24 @@ vdraw:  LDA  vhex
         XRA  A
         STA  veof
         CALL vhead
-        MVI  A,1                ; Р/Л: окно целиком -- с русского (CO 33C9)
+        MVI  A,1                ; Р/Л: окно целиком - с русского (CO 33C9)
         STA  vrus
         MVI  A,VROW0
         STA  vrow
 vd1:    LDA  veof
         ORA  A
         JZ   vd2
-        LDA  vbase              ; за концом -- пусто
+        LDA  vbase              ; за концом - пусто, все строки разом
         MOV  E,A
         LDA  vrow
         MOV  D,A
+        CMA
+        ADI  VROW0+VROWS+1
+        MOV  B,A
         LDA  vwid
         MOV  C,A
-        MVI  B,1
         MVI  A,R_NORM
-        CALL SC_FILL
-        JMP  vd3
+        JMP  SC_FILL
 vd2:    CALL vline
         JNC  vd2a
         MVI  A,1
@@ -1418,7 +1420,7 @@ vhput:  PUSH H
         LXI  D,0032h
         MVI  A,R_HACT
         JMP  SC_PUTS
-; Нули впереди -- пробелами, B знаков (последняя цифра остаётся).
+; Нули впереди - пробелами, B знаков (последняя цифра остаётся).
 vblank: MOV  A,M
         CPI  '0'
         RNZ
@@ -1427,7 +1429,7 @@ vblank: MOV  A,M
         DCR  B
         JNZ  vblank
         RET
-; Цифра HL / -DE -> знак в (vdp)++, HL -- остаток.
+; Цифра HL / -DE -> знак в (vdp)++, HL - остаток.
 vdig:   MVI  B,'0'
 vdg1:   DAD  D
         JNC  vdg2
@@ -1454,7 +1456,7 @@ vhdl:   .db  ' Просмотр  '
 vname:  .db  '              '
         .db  '                         ',0
 
-; Имя в шапку: «D:ИМЯ.ТИП» без пробелов, до 14 знаков; HL -- запись каталога.
+; Имя в шапку: «D:ИМЯ.ТИП» без пробелов, до 14 знаков; HL - запись каталога.
 vmkname:
         PUSH H
         LXI  H,vname
@@ -1497,8 +1499,8 @@ vm2:    INX  H
         RET
 
 
-; ==== строка текста -> vlb (vwid знаков), позиция -- на следующую ===========
-; CY -- встретился конец текста (1Ah).
+; ==== строка текста -> vlb (vwid знаков), позиция - на следующую ===========
+; CY - встретился конец текста (1Ah).
 vline:  LXI  H,vlb              ; пробелами
         LDA  vwid
         MOV  B,A
@@ -1510,7 +1512,7 @@ vl0:    MVI  M,' '
         LXI  H,0
         SHLD vcol
         CALL vgetc
-        CPI  0Ah                ; 0Ah в начале строки -- съесть
+        CPI  0Ah                ; 0Ah в начале строки - съесть
         CZ   vgetc
 vl1:    CPI  0Dh
         RZ                      ; (CY = 0)
@@ -1525,7 +1527,7 @@ vl2:    MVI  A,' '              ; ТАБ: до колонки, кратной 8
         ANI  7
         JNZ  vl2
         JMP  vl8
-vl3:    CPI  0Eh                ; Р/Л: переключатель -- в регистр и на экран
+vl3:    CPI  0Eh                ; Р/Л: переключатель - в регистр и на экран
         JNZ  vl4                ; как есть: консоль T-72 рисует его (♫ и ✱,
         MVI  B,1                ; снято с CO); регистр живёт от строки к
         JMP  vl4a               ; строке до нового просмотра (co-src/koi.asm)
@@ -1538,7 +1540,7 @@ vl4a:   PUSH PSW
         POP  PSW
         CALL vemit
         JMP  vl8
-vl5:    CPI  20h                ; прочие управляющие -- «^X»
+vl5:    CPI  20h                ; прочие управляющие - «^X»
         JNC  vl6
         ADI  40h
         PUSH PSW
@@ -1549,7 +1551,42 @@ vl5:    CPI  20h                ; прочие управляющие -- «^X»
         JMP  vl8
 vl6:    CALL vmap
         CALL vemit
-vl8:    LDA  vwid               ; строка полна -- остаток до 0Dh мимо
+        LDA  vhs                ; без сдвига и перекодировки - дальше разом:
+        ORA  A                  ; знаки от 20h, пока строка и кусок не кончатся
+        JNZ  vl8
+        LDA  VENC
+        CPI  '8'
+        JNZ  vl8
+        LDA  vcol+1
+        ORA  A
+        JNZ  vl8
+        LDA  vwid
+        LXI  H,vcol
+        SUB  M
+        JZ   vl8
+        JC   vl8
+        MOV  B,A
+        CALL vfcnt
+        JZ   vl8
+        LHLD vcol
+        LXI  D,vlb
+        DAD  D
+        XCHG
+        LHLD vptr
+vf1:    MOV  A,M
+        ANA  C
+        CPI  20h
+        JC   vf2
+        STAX D
+        INX  D
+        INX  H
+        DCR  B
+        JNZ  vf1
+vf2:    CALL vfend
+        LHLD vcol
+        DAD  D
+        SHLD vcol
+vl8:    LDA  vwid               ; строка полна - остаток до 0Dh мимо
         MOV  E,A
         LDA  vhs
         ADD  E
@@ -1565,14 +1602,60 @@ vl8:    LDA  vwid               ; строка полна -- остаток до
         JNC  vl9
         CALL vgetc
         JMP  vl1
-vl9:    CALL vgetc
+vl9:    MVI  B,0FFh             ; хвост строки - до 0Dh/1Ah разом
+        CALL vfcnt
+        JZ   vl9a
+        LHLD vptr
+vf9:    MOV  A,M
+        ANA  C
+        CPI  0Dh
+        JZ   vf9a
+        CPI  1Ah
+        JZ   vf9a
+        INX  H
+        DCR  B
+        JNZ  vf9
+vf9a:   CALL vfend
+vl9a:   CALL vgetc
         CPI  0Dh
         RZ
         CPI  1Ah
         STC
         RZ
         JMP  vl9
-; Знак A -- в колонку vcol (если она в окне), vcol + 1.
+; B = min(B, vleft), C = vmask, B -> vfcn; Z - куска нет.
+vfcnt:  LHLD vleft
+        MOV  A,H
+        ORA  A
+        JNZ  vfc1
+        MOV  A,L
+        CMP  B
+        JNC  vfc1
+        MOV  B,A
+vfc1:   MOV  A,B
+        STA  vfcn
+        LDA  vmask
+        MOV  C,A
+        MOV  A,B
+        ORA  A
+        RET
+; Конец разом: vptr = HL, взято n = vfcn - B -> DE, vleft -= n.
+vfend:  SHLD vptr
+        LDA  vfcn
+        SUB  B
+        MOV  E,A
+        MVI  D,0
+        LHLD vleft
+        MOV  A,L
+        SUB  E
+        MOV  L,A
+        MOV  A,H
+        SBB  D
+        MOV  H,A
+        SHLD vleft
+        RET
+vfcn:   .db  0
+; Знак A - в колонку vcol (если она в окне), vcol + 1.
 vemit:  MOV  C,A
         LHLD vcol
         PUSH H
@@ -1600,8 +1683,8 @@ vemit:  MOV  C,A
         DAD  D
         MOV  M,C
         RET
-; Знак от 20h по режиму Ф2 (koi.asm): 'S' -- 40-7F +80h, 'T' -- C0-FF -80h,
-; 'L' -- как 'S', пока русский регистр (0Eh), '8' -- как есть.
+; Знак от 20h по режиму Ф2 (koi.asm): 'S' - 40-7F +80h, 'T' - C0-FF -80h,
+; 'L' - как 'S', пока русский регистр (0Eh), '8' - как есть.
 vmap:   MOV  B,A
         LDA  VENC
         CPI  'T'
@@ -1631,7 +1714,7 @@ vrus:   .db  1
 vlb:    .ds  81
 
 ; ==== строки ======================================================================
-; На начало строки HL (с 1); за концом -- на последнюю. HL -- номер строки.
+; На начало строки HL (с 1); за концом - на последнюю. HL - номер строки.
 ; Каждая 16-я строка запоминается в vcp.
 vseek:  SHLD vwant
         DCX  H                  ; k = (n - 1) / 16, не дальше известных
@@ -1648,12 +1731,12 @@ vs1:    MOV  A,H
         XCHG
         LHLD vcpn
         DCX  H
-        CALL vcmp16             ; DE > vcpn-1 -- взять vcpn-1
+        CALL vcmp16             ; DE > vcpn-1 - взять vcpn-1
         JNC  vs2
         XCHG
 vs2:    XCHG                    ; HL = k
         PUSH H
-        MOV  D,H                ; позиция -- из vcp + 3k
+        MOV  D,H                ; позиция - из vcp + 3k
         MOV  E,L
         DAD  H
         DAD  D
@@ -1673,12 +1756,12 @@ vs2:    XCHG                    ; HL = k
         DAD  H
         INX  H
         SHLD vcur
-vs3:    LHLD vwant              ; vcur < vwant -- дальше
+vs3:    LHLD vwant              ; vcur < vwant - дальше
         XCHG
         LHLD vcur
         CALL vcmp16
         JNC  vs9
-        CALL vgetp              ; начало этой строки -- на случай конца
+        CALL vgetp              ; начало этой строки - на случай конца
         SHLD vsrec
         STA  vsoff
         CALL vskip
@@ -1686,7 +1769,7 @@ vs3:    LHLD vwant              ; vcur < vwant -- дальше
         LHLD vcur
         INX  H
         SHLD vcur
-        DCX  H                  ; новая строка 16k+1 -- в таблицу
+        DCX  H                  ; новая строка 16k+1 - в таблицу
         MOV  A,L
         ANI  0Fh
         JNZ  vs3
@@ -1733,7 +1816,7 @@ vs4:    MOV  A,H
         INX  H
         MOV  M,A
         JMP  vs3
-vs8:    LHLD vsrec              ; конец текста в этой строке -- она последняя
+vs8:    LHLD vsrec              ; конец текста в этой строке - она последняя
         LDA  vsoff
         CALL vsetp
 vs9:    LHLD vcur
@@ -1743,7 +1826,7 @@ vcur:   .dw  0
 vsrec:  .dw  0
 vsoff:  .db  0
 
-; Строку -- мимо: до 0Dh включительно. CY -- 1Ah.
+; Строку - мимо: до 0Dh включительно. CY - 1Ah.
 vskip:  CALL vgetc
         CPI  0Dh
         RZ
@@ -1752,7 +1835,7 @@ vskip:  CALL vgetc
         STC
         RET
 
-; CY -- HL < DE (без знака); Z -- равны.
+; CY - HL < DE (без знака); Z - равны.
 vcmp16: MOV  A,H
         CMP  D
         RNZ
@@ -1761,13 +1844,13 @@ vcmp16: MOV  A,H
         RET
 
 ; ==== чтение ======================================================================
-; Позиция в файле -- указатель vptr в CBUF (запись vcbase с начала CBUF) и
-; сколько байт куска за ним (vleft). Ошибка чтения и конец файла -- 1Ah.
+; Позиция в файле - указатель vptr в CBUF (запись vcbase с начала CBUF) и
+; сколько байт куска за ним (vleft). Ошибка чтения и конец файла - 1Ah.
 vgetc:  LHLD vleft
         MOV  A,H
         ORA  L
         JNZ  vg1
-        LHLD vcbase             ; кусок кончился -- следующий
+        LHLD vcbase             ; кусок кончился - следующий
         LXI  D,8
         DAD  D
         XRA  A
@@ -1783,10 +1866,10 @@ vg1:    LHLD vleft
         ANA  M
         RET
 
-; Позиция: запись HL, байт A -> vptr/vleft (кусок -- прочитать, если не тот).
+; Позиция: запись HL, байт A -> vptr/vleft (кусок - прочитать, если не тот).
 vsetp:  STA  vsoffa
         PUSH H
-        XCHG                    ; rel = HL - vcbase, 0..7 -- кусок тот
+        XCHG                    ; rel = HL - vcbase, 0..7 - кусок тот
         LHLD vcbase
         MOV  A,E
         SUB  L
@@ -1838,7 +1921,7 @@ vsp2:   POP  D
         RET
 vsoffa: .db  0
 
-; Позиция сейчас: HL -- запись, A -- байт.
+; Позиция сейчас: HL - запись, A - байт.
 vgetp:  LHLD vptr
         LXI  D,-CBUF
         DAD  D
@@ -1854,7 +1937,7 @@ vgetp:  LHLD vptr
         POP  PSW
         RET
 
-; 8 записей с vrec & ~7 -> CBUF; не прочлась -- она и дальше 1Ah.
+; 8 записей с vrec & ~7 -> CBUF; не прочлась - она и дальше 1Ah.
 vload:  MOV  A,L
         ANI  0F8h
         MOV  L,A
@@ -1901,7 +1984,7 @@ vld6:   POP  H
         DCR  B
         JNZ  vld1
         JMP  vld9
-vld8:   MVI  M,1Ah              ; остаток куска -- 1Ah
+vld8:   MVI  M,1Ah              ; остаток куска - 1Ah
         INX  H
         MOV  A,H
         CPI  (CBUF >> 8) + 4
@@ -1910,8 +1993,8 @@ vld9:   LXI  D,0080h
         MVI  C,26
         JMP  BDOS
 
-; Длина файла в записях -- в vsize. Экстент 0 не полон (RC < 80h) -- файл в
-; нём и кончается, длина -- RC открытого ФУБ. Иначе ф.35: она обходит каталог,
+; Длина файла в записях - в vsize. Экстент 0 не полон (RC < 80h) - файл в
+; нём и кончается, длина - RC открытого ФУБ. Иначе ф.35: она обходит каталог,
 ; на дискете это 0,3 с до первой строки просмотра.
 vsz:    LDA  vfcb+15
         CPI  80h
