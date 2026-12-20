@@ -10,6 +10,7 @@
 
 ROWD    EQU  23
         INCLUDE ovui.inc
+        INCLUDE ovin.inc
 
 fset:   CALL CURHIDE
         LXI  H,mmain

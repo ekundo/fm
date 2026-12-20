@@ -160,8 +160,11 @@ el1:    CALL edraw
         MVI  A,1
         STA  erd
         STA  ewset
-        MVI  A,4                ; мышь: левая - курсор в клетку щелчка, правая -
+        MVI  A,4                ; мышь: левая - курсор в клетку щелчка (по
+                                ; подписи - её клавиша), правая -
         CALL GETKM              ; ничего, колесо - стрелки
+        CPI  0FEh               ; щелчок по подписи - её клавиша
+        CZ   ebar
         LXI  H,eloop
         PUSH H
         CPI  0FEh
@@ -3108,6 +3111,7 @@ emsgx:  CALL emsg
         JMP  SC_SHOW
 
         INCLUDE ovwp.inc
+        INCLUDE ovbar.inc
 
 ; ==== мелочи ========================================================================
 ; HL : DE - CY: HL < DE, Z: равны.
@@ -3155,6 +3159,10 @@ thcl:   .db  '000'
         .db  '  '
 thmd:   .db  ' '
         .db  '  ',0
+ebar:   LXI  H,tebar
+        LXI  D,tebk
+        JMP  obar
+tebk:   .db  00h,01h,02h,03h,04h,0Ah,1Fh,1Bh   ; клавиши подписей tebar
 tebar:  .db  1,'F1',2,'Лист',18h,' '
         .db  1,' F2',2,'Запись '
         .db  1,' F3',2,'УдСтр '

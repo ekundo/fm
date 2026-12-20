@@ -27,6 +27,7 @@
 VPATW   EQU  WVARS+0B00h        ; образец поиска между просмотрами
 ROWD    EQU  23
         INCLUDE ovui.inc
+        INCLUDE ovin.inc
 
 CBUF    EQU  WBUF               ; 8 записей файла
 VCP     EQU  WBUF+400h          ; начала строк 1, 17, 33... по 3 байта
@@ -218,8 +219,10 @@ vst1:   LXI  H,0                ; всё - с начала
         CALL vdraw
 ; ---- клавиши (CO 2F64) -----------------------------------------------------------
 vloop:  CALL SC_SHOW
-        MVI  A,2                ; мышь: левая - ничего (иначе ВК - поиск дальше)
-        CALL GETKM
+        MVI  A,3                ; мышь: левая - подпись нижней строки (в
+        CALL GETKM              ; тексте - ничего), правая - АР2
+        CPI  0FEh
+        CZ   vmbar
         LXI  H,vloop
         PUSH H
         CPI  04h                ; F5 - текст / hex
@@ -1311,6 +1314,15 @@ vbar:   LXI  H,tvbar
         LXI  H,thbar
 vbr1:   LXI  D,1800h
         JMP  BARDRW
+vmbar:  LXI  H,tvbar            ; подписи - те, что на экране (у hex
+        LDA  vhex               ; длины слов другие)
+        ORA  A
+        JZ   vmb1
+        LXI  H,thbar
+vmb1:   LXI  D,tvk
+        JMP  obar
+tvk:    .db  00h,01h,02h,03h,04h,1Fh,0Ah,0Dh,1Bh   ; клавиши подписей tvbar, thbar
+        INCLUDE ovbar.inc
 ; Ф1, Ф4 - «Строк↑↓» (на строку), в редакторе те же клавиши - «Лист↑↓» (на
 ; экран). Строка - 80 колонок, поэтому между подписями один пробел.
 tvbar:  .db  1,'F1',2,'Строк',18h

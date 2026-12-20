@@ -22,6 +22,7 @@
 
 ROWD    EQU  23
         INCLUDE ovui.inc
+        INCLUDE ovin.inc
         INCLUDE ovsel.inc
 
 kret:   RET

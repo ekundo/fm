@@ -23,6 +23,7 @@ ROWD    EQU  23                 ; строка диалогов
 NBUF    EQU  96                 ; записей буфера копирования (WBUF..9FFF)
 
         INCLUDE ovui.inc
+        INCLUDE ovin.inc
 
         INCLUDE ovsel.inc
 

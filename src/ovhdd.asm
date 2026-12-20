@@ -18,6 +18,7 @@
 
 ROWD    EQU  23
         INCLUDE ovui.inc
+        INCLUDE ovin.inc
 
 ROWBUF  EQU  WBUF               ; 20 строк по 40
 DIRBUF  EQU  WBUF+800h          ; каталог дискеты, 4 КБ
