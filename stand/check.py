@@ -15,6 +15,9 @@
     python3 stand/check.py --hdd X.hdd      свой образ винчестера (иначе - mkhdd())
     python3 stand/check.py -v               текст экрана у каждого
     python3 stand/check.py --keep DIR       каталоги прогонов - в DIR
+    python3 stand/check.py --fsck           и диски после прогона (stand/fsck.py):
+                                            целость каталогов, новые и изменённые
+                                            файлы - копии прежних байт в байт
 
 Время - в кадрах от готовности FM: T-72 - кадр 500, RDS - 900 (RDS
 сначала грузит себя). Клавиши под RDS держатся по 6 кадров (--hold 6).
@@ -31,7 +34,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 FM = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import scrtext  # noqa: E402
+import scrtext
+import fsck  # noqa: E402
 
 READY = {'t72': 500, 'rds': 900}
 SH = '\\001Left Shift'                      # СС нажать ...
@@ -51,6 +55,12 @@ LONG = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode(
 MID = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
                     for i in range(1, 601)) + b'\r\n\x1a'      # 27 КБ: в окно 12 КБ не влезает
 
+# Порча при копировании (--fsck): случайные байты, размеры на границах записи
+# и экстента (16 КБ = 128 записей). Имена A0..A3 - первые в панели C:.
+_R = random.Random(5)
+SZ = {'A0.DAT': b'', 'A1.DAT': _R.randbytes(128), 'A2.DAT': _R.randbytes(16384),
+      'A3.DAT': _R.randbytes(16512)}
+
 FILL = {'t72': bytes(24 * 1024), 'rds': bytes(8 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
 FILL2 = {'t72': bytes(42 * 1024)}                          # ... и двух кусков FM.EDT
 
@@ -66,7 +76,7 @@ class S:
     def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
-                 args='', vblit=False):
+                 args='', vblit=False, touch=(), strict=False, out=None, env=None):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -83,6 +93,12 @@ class S:
         self.on_d = on_d                    # дом FM - D: (FM.* на втором квазидиске)
         self.args = args                    # параметры FM в команде запуска
         self.vblit = vblit                  # v06x с блиттером, а снимок - телевизора
+        self.touch = set(touch)             # --fsck: файлы, которые сценарий меняет («C:0:A.TXT»)
+        if name.startswith('edit-'):
+            self.touch.add('C:0:A.TXT')
+        self.strict = strict                # --fsck: изменение файла (не новый) - ошибка
+        self.out = out or {}                # --fsck: {«C:0:A.TXT»: байты} - файл после прогона
+        self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
 
 
 SCEN = [
@@ -167,14 +183,16 @@ SCEN = [
       [(0, 'Правка  C:A.TXT'), (0, 'Строка     1  Колонка   1'), (1, '001 The quick'), (22, '022 The quick'),
        (24, 'F2Запись')], files={'A.TXT': LINES}, wait=150),
     S('edit-type', [(0, '4'), (150, 'X'), (20, 'Y'), (20, 'F2'), (200, '3')],
-      [(1, 'XY001 The quick'), (2, '002 The quick')], files={'A.TXT': LINES}, wait=150),
+      [(1, 'XY001 The quick'), (2, '002 The quick')], files={'A.TXT': LINES}, out={'C:0:A.TXT': b'XY' + LINES},
+      wait=150),
     S('edit-enter', [(0, '4'), (150, 'Down'), (20, 'Down'), (20, 'Return'), (20, 'F2'), (200, '3')],
-      [(1, '001 The'), (2, '002 The'), (4, '003 The')], absent=[(3, 'The')], files={'A.TXT': LINES}, wait=150),
+      [(1, '001 The'), (2, '002 The'), (4, '003 The')], absent=[(3, 'The')], files={'A.TXT': LINES},
+      out={'C:0:A.TXT': b'\r\n'.join(LINES.split(b'\r\n')[:2] + [b''] + LINES.split(b'\r\n')[2:])}, wait=150),
     S('edit-join', [(0, '4'), (150, 'Down'), (20, 'Backspace')],
       [(0, 'Строка     1  Колонка  44  *'), (1, 'lazy dog002 The quick'), (2, '003 The')],
       files={'A.TXT': LINES}, wait=60),
     S('edit-dline', [(0, '4'), (150, 'F3'), (40, 'F2'), (200, '3')],     # строки ниже выводятся ~25 кадров
-      [(1, '002 The quick')], files={'A.TXT': LINES}, wait=150),
+      [(1, '002 The quick')], files={'A.TXT': LINES}, out={'C:0:A.TXT': LINES.split(b'\r\n', 1)[1]}, wait=150),
     S('edit-del', [(0, '4'), (150, 'F5'), (20, 'F5'), (20, 'Right'), (20, 'Up'), (20, 'Down')],
       [(0, 'Строка     2  Колонка   2'), (1, '1 The quick')], files={'A.TXT': LINES}, wait=60),
     S('edit-esc', [(0, '4'), (150, 'X'), (20, 'Escape'), (40, 'N')],
@@ -188,6 +206,10 @@ SCEN = [
     # мышь в редакторе: левая - курсор в клетку (за концом строки - в конец), правая - ничего
     S('edit-click', [(0, '4'), (130, 'm:100:100:0'), (20, 'm:47:150:0'), (0, 'm:47:150:1'), (0, 'm:47:150:0'), (10, 'm:400:20:0'), (20, 'Q')],
       [(10, '010 TQhe quick')], files={'A.TXT': LINES}, wait=60),
+    # мышь осталась на клетке курсора: курсор виден (указатель там не рисуется,
+    # иначе два негатива гасят друг друга); глазом - клетка (10,5) негативом
+    S('edit-click-stay', [(0, '4'), (130, 'm:100:100:0'), (20, 'm:47:150:0'), (0, 'm:47:150:1'), (0, 'm:47:150:0')],
+      [(0, 'Строка    10  Колонка   6'), (10, '010 The quick')], files={'A.TXT': LINES}, wait=60),
     S('edit-click-up', [(0, '4'), (130, 'F8'), (20, 'm:17:230:0'), (0, 'm:17:230:1'), (0, 'm:17:230:0'), (10, 'm:400:20:0'), (20, 'Z')],
       [(2, 'Z060 The quick')], files={'A.TXT': LINES}, wait=60),
     S('edit-click-eol', [(0, '4'), (130, 'm:100:100:0'), (20, 'm:437:220:0'), (0, 'm:437:220:1'), (0, 'm:437:220:0'), (20, 'Z')],
@@ -250,14 +272,14 @@ SCEN = [
       files={'A.TXT': LINES}, junk=True, wait=300, os_=('t72',)),   # под RDS снимок пуст: не разобрано
     # пустой файл: правка с нуля
     S('edit-empty', [(0, '4'), (150, 'H'), (20, 'I'), (20, 'Return'), (20, 'F2'), (200, '3')],
-      [(1, 'HI')], files={'A.TXT': b''}, wait=150),
+      [(1, 'HI')], files={'A.TXT': b''}, out={'C:0:A.TXT': b'HI\r\n'}, wait=150),
     # строка длиннее экрана: окно уезжает вправо за курсором
     S('edit-wide', [(0, '4'), (150, 'Right Alt')], [(0, 'Колонка 121'), (1, 'xyz')],
       files={'A.TXT': b'a' * 117 + b'xyz\r\n\x1a'}, wait=60),
-    # мышь в редакторе: левый щелчок - ничего (не ВК), колесо - строки
+    # мышь в редакторе: левый щелчок - курсор в клетку, а не ВК (строки целы)
     S('edit-mouse', [(0, '4'), (150, 'm:46:220:0'), (0, 'm:46:220:1'), (0, 'm:46:220:0')],
-      [(0, 'Строка     1  Колонка   1'), (1, '001 The quick'), (2, '002 The quick')], absent=[(0, '*')],
-      files={'A.TXT': LINES}, junk=True, wait=60),
+      [(0, 'Строка     3  Колонка   6'), (1, '001 The quick'), (2, '002 The quick'), (3, '003 The quick')],
+      absent=[(0, '*')], files={'A.TXT': LINES}, junk=True, wait=60),
     S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')]),
     # C: -> D: -> C: (быстрая запись на D:, быстрое чтение с D:), три экстента:
     # копия на D:, правая панель на D:, C:A.TXT стереть, D:A.TXT -> C:, СТР 900
@@ -439,6 +461,67 @@ SCEN = [
     S('copy-c', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return')],
       [(None, 'X        TXT'), (None, 'A        TXT')],
       files={'A.TXT': LINES}, wait=250),
+    # FM.SWP стёрт из панели, его блоки забрала копия - вход в просмотр пишет
+    # экран в подкачку прямо в квазидиск: копия должна остаться целой (--fsck).
+    # FM после удаления строит карты заново: FM.SWP - новый, ~80 кадров
+    S('swp-del', [(0, 'Down')] + [(10, 'Down')] * 8 + [(30, '8'), (60, 'Left'), (40, 'Return'), (400, 'Home'),
+                  (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
+      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:30000]}, os_=('t72',), wait=150),
+    S('swp-del', [(0, 'Down')] + [(10, 'Down')] * 10 + [(30, '8'), (60, 'Left'), (40, 'Return'), (400, 'Home'),
+                  (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
+      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('rds',), wait=150),
+    # FM.OVL стёрт: FM выходит в систему с «нет FM.OVL» (не читает накладки
+    # из чужих блоков, --fsck); копии нет. Текст ОС ложится на панели - junk
+    S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 7 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
+                  (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
+      [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
+      os_=('t72',), wait=150),
+    S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 9 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
+                  (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
+      [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
+      os_=('rds',), wait=150),
+    # копия на границах размеров: C: -> D: (прямо, стеком), C: -> A: (БДОС),
+    # A: -> C:, D: -> C:; каждая копия - байт в байт (--fsck)
+    S('cpsz-cd', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'D'), (40, 'Return')],
+      [(0, 'Диск  C')], files=SZ, kd2=True, wait=700),
+    S('cpsz-ca', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
+      [(0, 'Диск  C')], files=SZ, wait=1500),
+    S('cpsz-ac', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
+      [(0, 'Диск  A')], c=False, afiles={k: (0, v) for k, v in SZ.items()}, wait=1500),
+    # C: -> D:, стереть на C: (отметки после копии остаются), D: -> C:
+    # (D: читается напрямую); на C: меняется только A0..A3 (strict)
+    S('cpsz-dc', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'D'), (40, 'Return'),
+                  (500, '8'), (60, 'Left'), (40, 'Return'),
+                  (300, 'Tab'), (40, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return'),
+                  (200, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
+      [(2, '║A0       DAT'), (5, '║A3       DAT')], files=SZ, kd2=True, strict=True, wait=700),
+    # на C: места меньше файла: «Диск полный», недописанной копии нет (--fsck:
+    # она была бы «не копией»), прочие файлы целы
+    S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
+      [(23, 'Диск полный')], c=False,
+      files={'B.DAT': {'t72': _R.randbytes(60 * 1024), 'rds': _R.randbytes(42 * 1024)}},
+      afiles={k: (0, v) for k, v in SZ.items()}, wait=600),
+    # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
+    S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
+      [(0, 'A Файлов  33 ')], files={'A.TXT': LINES}, afiles={'A.TXT': (0, LONG)}, wait=300),
+    # дискета защищена от записи (v06x с V06X_FDD_WP=1): FM спрашивает ВГ93 до
+    # записи и говорит сам; без этого T-72 печатает поверх экрана «Ошибка БСВВ
+    # ... Игнорировать (Y/N)?» на каждый сектор. Дискета не меняется (strict)
+    S('wp-copy', [(0, '5'), (100, 'Return'), (60, 'Return')],
+      [(23, 'Дискета защищена от записи'), (0, 'A Файлов  32 ')], absent=[(None, 'БСВВ')],
+      files={'A.TXT': LINES}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150),
+    S('wp-del', [(0, '8')], [(23, 'Дискета защищена от записи'), (2, '║A0       TXT')], absent=[(None, 'Удалять')],
+      c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100),
+    S('wp-ren', [(0, '6')], [(23, 'Дискета защищена от записи')], absent=[(None, 'Новое имя')],
+      c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100),
+    S('wp-edit', [(0, '4'), (150, 'X'), (20, 'F2')], [(23, 'Дискета защищена от записи'), (1, 'X001 The')],
+      absent=[(None, 'БСВВ')], c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150),
+    # дискета НЖМД на A: - не дисковод: пишется, хоть дисковод и защищён
+    S('wp-hdd', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов   2')],
+      files={'A0.TXT': LINES}, hdd=True, env={'V06X_FDD_WP': '1'}, wait=250),
+    # без защиты - как всегда
+    S('wp-none', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов  33 ')],
+      absent=[(None, 'защищена')], files={'A.TXT': LINES}, wait=250),
     S('tape', [(0, ss('6'))], [(23, 'По типу  С указанием'), (24, '6Запись'), (24, '3Просм7'), (24, '7Печать')]),
     S('sysprm', [(0, '9')], [(23, 'Р.копир.  Диск"B"  Сорт.  Экран  Р.DIR')]),
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
@@ -477,6 +560,10 @@ SCEN = [
     S('hdd-swap', [(0, '7'), (60, 'Left'), (30, 'Return'), (150, ss('7')), (40, '2'), (20, 'Return'), (200, ss('7')), (40, '1'),
                    (20, 'Return')], [(1, '═ 0001 ПРОВЕРКА ══╗╔'), (1, '═ 0002 ══╗'), (0, 'Диск  B'), (0, 'Диск  A')],
       hdd=True, wait=250),
+    # копия на дискету НЖМД (A: = 0001, «..» в счёт не входит):
+    # сверка дискет винчестера байт в байт (--fsck, «H1:»)
+    S('hdd-cp', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
+      [(0, 'A Файлов   5')], files=SZ, hdd=True, strict=True, wait=900),
     S('hdd-bar', [(0, 'Escape')], [(24, '6Поиск'), (24, '7Hdd'), (24, '3ПросК7')], absent=[(24, '6Запись')], hdd=True),
     S('hdd-find', [(0, ss('6')), (60, 'A'), (20, 'Return')],
       [(23, 'Найдено 2'), (2, '0001│A       .TXT│ПРОВЕРКА'), (3, '0003│A       .TXT')], hdd=True, wait=200),
@@ -600,7 +687,9 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         if isinstance(data, dict):          # {ОС: байты}: у RDS на C: места меньше
             data = data[osn]
         cmd += ['--file', '%s=%s' % (n, mkimg(files, n, data))]
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    env = dict(os.environ, V06X_EDD_SAVE=os.path.join(d, 'e.saved'), V06X_EDD_SAVE2=os.path.join(d, 'd.saved'))
+    env.update(sc.env)
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     if blit:
         v = os.path.join(d, 'vga', 'vga%06d.ppm' % shot)
         if not os.path.exists(v):
@@ -640,6 +729,60 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     return not bad, bad, text, d
 
 
+# Файлы, которые FM меняет сам (подкачка, временный файл редактора).
+# RDS при загрузке ставит себя сама: RDS.COM - загрузчик, RDS.SYS, COMMAND.SYS.
+FS_OWN = {'0:FM.SWP', '0:FM.EDT', '0:RDS.COM', '0:RDS.SYS', '0:COMMAND.SYS'}
+
+
+def fscheck(d, sc):
+    """Квазидиски после прогона: ошибки файловой системы и чужие файлы, которые
+    поменялись (кроме FS_OWN и sc.touch). -> (ошибки, изменения)."""
+    bad, info, new = [], [], []
+    prior = set()                       # содержимое всех файлов до прогона
+    pairs = []
+    for before, after, drv in (('e.edd', 'e.saved', 'C'), ('d.edd', 'd.saved', 'D'), ('a.before', 'a.fdd', 'A')):
+        a, b = os.path.join(d, after), os.path.join(d, before)
+        if os.path.exists(a) and os.path.exists(b):
+            pairs.append((drv, lambda a=a: fsck.scan_any(a), lambda b=b: fsck.scan_any(b)))
+    h, hb = os.path.join(d, 'h.hdd'), os.path.join(d, 'h.before')
+    if os.path.exists(h) and os.path.exists(hb):      # дискеты винчестера - «H1:», «H2:» ...
+        for (n, ia), (_, ib) in zip(fsck.hdd_disks(h), fsck.hdd_disks(hb)):
+            if ia != ib:
+                pairs.append(('H%d' % n, lambda ia=ia: fsck.scan_fdd(ia, fsck.cpmimg.HDD),
+                              lambda ib=ib: fsck.scan_fdd(ib, fsck.cpmimg.HDD)))
+            else:
+                prior.update(fsck.scan_fdd(ib, fsck.cpmimg.HDD)[0].values())
+    after = {}
+    for drv, sa, sb in pairs:
+        fa, ea = sa()
+        fb, eb = sb()
+        after.update({'%s:%d:%s' % (drv, u, n): v for (u, n), v in fa.items()})
+        prior |= set(fb.values())
+        bad += ['%s: %s' % (drv, e) for e in ea if e not in eb]     # мусор сценария был и до
+        for kind, n, t in fsck.diff(fb, fa):
+            if n in FS_OWN or '%s:%s' % (drv, n) in sc.touch:
+                continue
+            info.append('%s: %s' % (drv, t))
+            if sc.strict and kind == 'changed':
+                bad.append('%s: %s' % (drv, t))
+            if kind in ('new', 'changed'):
+                new.append((drv, n, fa[tuple([int(n.split(':')[0]), n.split(':', 1)[1]])]))
+    # файлы, которые сценарий пишет сам (редактор): байт в байт, без хвоста ^Z
+    for k, want in sc.out.items():
+        got = after.get(k)
+        if got is None:
+            bad.append('%s: нет файла' % k)
+        elif got.rstrip(b'\x1a') != want.rstrip(b'\x1a'):
+            i = next((j for j in range(min(len(got), len(want))) if got[j] != want[j]), min(len(got), len(want)))
+            bad.append('%s: не то содержимое (байт %d: %r вместо %r)' % (k, i, got[i:i + 12], want[i:i + 12]))
+    # новый или изменённый файл - копия какого-то прежнего, байт в байт
+    # (редактор свои файлы называет в touch)
+    for drv, n, data in new:
+        if data not in prior:
+            bad.append('%s: %s - не копия ни одного прежнего файла' % (drv, n))
+    return bad, info
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('names', nargs='*')
@@ -650,6 +793,8 @@ def main():
     ap.add_argument('-v', action='store_true')
     ap.add_argument('--blit', action='store_true', help='с блиттером ComboLite: текст и мусор - по кадру VGA')
     ap.add_argument('--on-d', action='store_true', help='дом FM - второй квазидиск D:')
+    ap.add_argument('--fsck', action='store_true',
+                    help='после прогона - квазидиски: файловая система цела, чужие файлы те же')
     a = ap.parse_args()
 
     # копия сборки: соседняя пересборка в out/ не должна менять прогон на ходу
@@ -673,6 +818,13 @@ def main():
             if sc.c_home and a.on_d:
                 continue
             ok, bad, text, d = run1(sc, osn, fmcom, fmovl, fmhlp, hdd, a.keep, a.v, a.blit, a.on_d)
+            if a.fsck:
+                fbad, finfo = fscheck(d, sc)
+                for t in finfo:
+                    print('     ФС %s' % t)
+                if fbad:
+                    ok = False
+                    bad += fbad
             print('%-4s %-12s %s' % (osn, sc.name, 'да' if ok else 'НЕТ: ' + '; '.join(bad)))
             if a.v or not ok:
                 for i, s in enumerate(text):

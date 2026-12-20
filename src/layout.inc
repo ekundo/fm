@@ -22,6 +22,7 @@ COREND  EQU  4000h
 OVLWIN  EQU  4000h              ; окно накладок, 8 КБ
 PANELS  EQU  6000h              ; списки панелей, 2 x 128 x 14
 VVARS   EQU  6E00h              ; переменные, нужные при погашенном окне
+PNOC    EQU  VVARS+232          ; клетка без указателя мыши (курсор редактора): L - колонка, H - строка, FFFFh - нет
 STKTOP  EQU  7000h              ; стек 6F00-6FFF
 WBUF    EQU  7000h              ; рабочий буфер, 12 КБ
 WBUFEND EQU  0A000h

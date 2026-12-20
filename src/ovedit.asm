@@ -2374,7 +2374,12 @@ ez1:    LXI  D,esf
 ; ИМЯ.$$$ на диске файла: нижняя область, окно, верхняя область (куски в
 ; обратном порядке), хвост исходного; потом старый - стереть, новый -
 ; переименовать, признаки - вернуть. Удалась - выход из редактора.
-esave:  LXI  H,msav
+esave:  LDA  esf                ; дискета защищена - не писать (ovwp.inc)
+        DCR  A
+        CALL owpchk
+        LXI  H,twprot
+        JNZ  emsg
+        LXI  H,msav
         CALL emsg
         LXI  H,esf
         LXI  D,eofc
@@ -2608,7 +2613,9 @@ eflush: XRA  A
         RET
 
 ; Выход: FM.EDT - долой, экран - панелям.
-eexit:  CALL USER0
+eexit:  LXI  H,0FFFFh
+        SHLD PNOC
+        CALL USER0
         LXI  D,eef
         MVI  C,16
         CALL BDOS
@@ -2767,6 +2774,9 @@ ecur:   LHLD ege                ; курсор - знак под ним нега
 ecu0:   MVI  A,' '
 ecu1:   STA  ecch
         CALL ecpos
+        XCHG                    ; указатель мыши на этой клетке не рисуется
+        SHLD PNOC
+        XCHG
         PUSH D
         LXI  H,ecch
         MVI  A,R_CURS
@@ -3096,6 +3106,8 @@ emsgx:  CALL emsg
         CALL GETKEY
         CALL DRAWCMD
         JMP  SC_SHOW
+
+        INCLUDE ovwp.inc
 
 ; ==== мелочи ========================================================================
 ; HL : DE - CY: HL < DE, Z: равны.

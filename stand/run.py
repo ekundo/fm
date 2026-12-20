@@ -180,6 +180,11 @@ def main():
     cmd += a.v06x_arg
     for s in a.shot:
         cmd += ['--save-frame', str(s)]
+    # состояние дисков до прогона - для check.py --fsck (v06x пишет дискету и
+    # винчестер на место, квазидиск - в V06X_EDD_SAVE)
+    shutil.copy(os.path.join(d, 'a.fdd'), os.path.join(d, 'a.before'))
+    if a.hdd:
+        shutil.copy(a.hdd, os.path.join(d, 'h.before'))
     r = subprocess.run(cmd, cwd=d, stdout=open(os.path.join(d, 'log'), 'w'),
                        stderr=subprocess.STDOUT)
     for s in a.shot:

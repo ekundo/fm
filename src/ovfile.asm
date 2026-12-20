@@ -343,7 +343,10 @@ fc0:    STA  okszi
         LDA  odusr
         CMP  B
         JZ   oclr
-fc1:    LDA  ACTIVE             ; курсор - запомнить (CO A950)
+fc1:    LDA  oddrv              ; дискета-приёмник защищена - не начинать
+        CALL owprot
+        RNZ
+        LDA  ACTIVE             ; курсор - запомнить (CO A950)
         STA  DPAN
         MVI  E,P_CUR
         CALL PGET
@@ -351,6 +354,7 @@ fc1:    LDA  ACTIVE             ; курсор - запомнить (CO A950)
         CALL ohead
         LXI  H,ocopy1
         CALL owalk
+        CALL oremap
         LDA  oddrv              ; перечитать панели диска-приёмника
         MOV  B,A
         LDA  PSTR+P_DRV
@@ -718,6 +722,8 @@ ofcbd:  .ds  36
 ; ==== «6» имя (CO 218A) ===========================================================
 fren:   CALL ocango
         RNZ
+        CALL owpact
+        RNZ
         CALL CURHIDE
         CALL oclr
         LXI  H,tren
@@ -734,6 +740,7 @@ fren:   CALL ocango
         STA  osusr
         LXI  H,oren1
         CALL owalk
+        CALL oremap
         LDA  ACTIVE             ; только активная, курсор - на 1
         CALL oreread
         CALL oclr
@@ -793,6 +800,8 @@ orn2:   LXI  H,orname           ; у исходного признаки - до�
 
 ; ==== «8» убрать (CO 2840, 1527) ===================================================
 fdel:   CALL ocango
+        RNZ
+        CALL owpact
         RNZ
         CALL CURHIDE
         LXI  H,mdel
@@ -866,9 +875,19 @@ fd5:    LDA  own
         STA  ow1n
         CMP  B
         JC   fd4
-fd9:    CALL orerd2
+fd9:    CALL oremap
+        CALL orerd2
         CALL oclr
         JMP  SC_SHOW
+; Каталог поменялся (удаление, переименование, копия, запись): карты блоков
+; FM.SWP и FM.OVL - заново. FM пишет подкачку и читает накладки прямо по
+; ним; стёртый или переименованный FM.SWP иначе писался бы в блоки, которые
+; уже отданы другому файлу. Нет FM.SWP - SWINIT сделает новый; нет FM.OVL -
+; карты нет (OVDIRF = 0), накладки - через БДОС.
+oremap:  XRA  A
+        STA  OVDIRF
+        CALL OVOPEN
+        JMP  SWINIT
 tbak:   .db  'BAK'
 mdel:   .db  0,'Удалять',0,'Выйти',0,'Удалить "BAK"',0
 
@@ -951,6 +970,8 @@ tdq:    .db  '  Удалять? (Y/N) ',0
 
 ; ==== СС+2 атрибуты (CO 23FE, 0C2F) ================================================
 fattr:  CALL ocango
+        RNZ
+        CALL owpact
         RNZ
         CALL CURHIDE
         LXI  H,matr
@@ -1161,6 +1182,12 @@ odsel:  .db  0
 odlet:  .ds  4
 omdsk:  .ds  20
 
+        INCLUDE ovwp.inc
+; Дискета активной панели защищена? (для «6», «8», атрибутов)
+owpact: LDA  ACTIVE
+        CALL opdu
+        MOV  A,B
+        JMP  owprot
         INCLUDE ovfast.inc
 
         END
