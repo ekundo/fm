@@ -66,7 +66,7 @@ cpm:    STA  TMODE
         MOV  A,B
         STA  PNR
         LDA  CPROL
-        CALL PHIDE
+        CALL PHIDR
         CALL ROLINV
         MOV  A,D
         STA  ROW
@@ -1034,6 +1034,19 @@ cpt0:   PUSH D
 cpt1:   XCHG
         SHLD PCELL
         JMP  PXOR
+; Спрятать, если указатель в строках D .. D+B-1 (C_PUTN): мигание курсора
+; командной строки иначе гасит его на кадр раз в 16 кадров.
+PHIDR:  PUSH PSW
+        LDA  PVIS
+        ORA  A
+        JZ   phr9
+        LDA  PCELL+1
+        SUB  D
+        JC   phr9
+        CMP  B
+        CC   PXOR
+phr9:   POP  PSW
+        RET
 PHIDE:  PUSH PSW                ; A - роль у C_PUTS, C_FILL: цел
         LDA  PVIS
         ORA  A

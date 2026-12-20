@@ -160,10 +160,12 @@ el1:    CALL edraw
         MVI  A,1
         STA  erd
         STA  ewset
-        MVI  A,2                ; мышь - как над командной строкой: щелчок не
-        CALL GETKM              ; ВК (вставил бы перевод строки)
+        MVI  A,4                ; мышь: левая - курсор в клетку щелчка, правая -
+        CALL GETKM              ; ничего, колесо - стрелки
         LXI  H,eloop
         PUSH H
+        CPI  0FEh
+        JZ   kclick
         CPI  1Bh
         JZ   kesc
         CPI  08h
@@ -201,6 +203,56 @@ el1:    CALL edraw
         JMP  eins
 
 ; ==== клавиши =======================================================================
+; Щелчок левой: курсор - в клетку под указателем (за концом строки - в конец,
+; ниже текста - на последнюю строку). Прежнюю клетку курсора - обычным знаком,
+; строку курсора edraw выведет сама (erd = 1).
+kclick: LXI  H,MSHIT
+        MOV  A,M
+        ORA  A
+        MVI  A,0FEh             ; «Ч» с клавиатуры
+        JZ   eins
+        MVI  M,0
+        LHLD MSCELL             ; L - колонка, H - строка экрана
+        MOV  A,H
+        DCR  A                  ; текст - строки экрана 1..ERW
+        CPI  ERW
+        RNC
+        MOV  B,A
+        MOV  C,L
+        PUSH B
+        CALL ecpos
+        LXI  H,ecch
+        MVI  A,R_NORM
+        CALL SC_PUTS
+        POP  B
+        LHLD ehoff
+        MOV  E,C
+        MVI  D,0
+        DAD  D
+        SHLD ewant
+kc1:    LDA  ecrow
+        CMP  B
+        JZ   kc3
+        PUSH B
+        JNC  kc2
+        CALL kdn1
+        POP  B
+        JC   kc3
+        LXI  H,ecrow
+        INR  M
+        JMP  kc1
+kc2:    CALL kup1
+        POP  B
+        JC   kc3
+        LXI  H,ecrow
+        DCR  M
+        JMP  kc1
+kc3:    CALL ghome
+        CALL gtocol
+        MVI  A,1
+        STA  erd
+        RET
+
 kleft:  CALL gleft
         RC
         CPI  0Ah
@@ -2714,15 +2766,7 @@ ecur:   LHLD ege                ; курсор - знак под ним нега
         JNZ  ecu1
 ecu0:   MVI  A,' '
 ecu1:   STA  ecch
-        LHLD ehoff
-        XCHG
-        LHLD ecol
-        MOV  A,L
-        SUB  E
-        MOV  E,A
-        LDA  ecrow
-        INR  A
-        MOV  D,A
+        CALL ecpos
         PUSH D
         LXI  H,ecch
         MVI  A,R_CURS
@@ -2737,6 +2781,17 @@ ecu1:   STA  ecch
         DAD  D
         MVI  M,0
         JMP  SC_SHOW
+; Клетка курсора на экране: D - строка, E - колонка.
+ecpos:  LHLD ehoff
+        XCHG
+        LHLD ecol
+        MOV  A,L
+        SUB  E
+        MOV  E,A
+        LDA  ecrow
+        INR  A
+        MOV  D,A
+        RET
 ; elb - в строку экрана A+1. Выводится только кусок, где elb отличается от
 ; копии экрана esh (вывод знака процессором дорог: строка целиком - 1/15 с).
 eprow:  STA  eprr
@@ -3088,10 +3143,10 @@ thcl:   .db  '000'
         .db  '  '
 thmd:   .db  ' '
         .db  '  ',0
-tebar:  .db  1,'F1',2,'Назад '
+tebar:  .db  1,'F1',2,'Лист',18h,' '
         .db  1,' F2',2,'Запись '
         .db  1,' F3',2,'УдСтр '
-        .db  1,' F4',2,'Дальше '
+        .db  1,' F4',2,'Лист',19h,' '
         .db  1,' F5',2,'УдЗн '
         .db  1,' ПС',2,'Нач/кон '
         .db  1,' CTP',2,'Конец '
