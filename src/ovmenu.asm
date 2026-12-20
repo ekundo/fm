@@ -10,6 +10,11 @@
 ; программа (слово за «X:», .COM). Своё у FM: команда с приставкой «T72:»
 ; выполняется только под T-72, с «RDS:» -- только под RDS.
 ;
+; Вложенные меню (своё у FM): пункт с единственной командой «>ИМЯ» открывает
+; раздел -- строки после «[ИМЯ]» до его «0)», а если такого раздела в файле
+; нет, -- файл ИМЯ.MNU (ищется как FM.MNU). Главное меню -- от начала файла до
+; первого «0)». «0» и АР2 в разделе -- на уровень выше, до 4 уровней.
+;
 ; Всё, что должно пережить вложенный вызов (Ф2 -- накладка M_VIEW), лежит в
 ; WBUF: накладку после него грузят заново.
 
@@ -20,24 +25,41 @@
 ROWD    EQU  23
         INCLUDE ovui.inc
 
-MFILE   EQU  WBUF               ; FM.MNU, не больше 48 записей (CO extbuf)
-MFMAX   EQU  48
+MFILE   EQU  WBUF               ; FM.MNU, не больше 54 записей (у CO 48, extbuf)
+MFMAX   EQU  54
 MTAB    EQU  WBUF+1C00h         ; пункты: клавиша, число команд; 26 штук
 MNTAB   EQU  26
 MTOK    EQU  WBUF+2000h         ; пакет, до 4 КБ
 MLINE   EQU  WBUF+2F00h         ; строка (до 128 знаков и 0)
 MBLANK  EQU  WBUF+2F90h         ; пустая запись каталога -- для «!» на пустой
+; Где мы в меню -- тоже в WBUF (переживает Ф2). Запись уровня -- MOFF, MCURF,
+; MTITL подряд (MLVL байт); MSTK -- записи уровней выше.
+MDEP    EQU  WBUF+1D00h         ; глубина, 0 -- главное меню
+MOFF    EQU  MDEP+1             ; начало раздела -- смещение от MFILE
+MCURF   EQU  MDEP+3             ; имя файла меню (8 знаков)
+MTITL   EQU  MDEP+11            ; имя раздела в шапку (до 10 знаков и 0)
+MLVL    EQU  21
+MSTK    EQU  MDEP+1+MLVL        ; 4 уровня
+MFEND   EQU  MSTK+4*MLVL        ; конец файла в MFILE
+MLOADF  EQU  MFEND+2            ; какой файл сейчас в MFILE (8 знаков)
 
-mmenu:  LXI  H,mfcb             ; FM.MNU
-        CALL FFIND
+mmenu:  XRA  A                  ; главное меню FM.MNU
+        STA  MDEP
+        STA  MTITL
+        LXI  H,0
+        SHLD MOFF
+        LXI  H,mfcb+1
+        LXI  D,MCURF
+        MVI  B,8
+        CALL CPYB
+        CALL mopen
         JC   mnf
-        CALL mload
         CALL mdraw
 mkey:   CALL GETKEY
         CPI  '0'
-        JZ   mout
+        JZ   mback
         CPI  1Bh
-        JZ   mout
+        JZ   mback
         CPI  1Ah
         JZ   mdn
         CPI  19h
@@ -109,6 +131,161 @@ menc:   MVI  A,M_VIEW
         CALL mdraw              ; меню могли затереть
         JMP  mkey
 
+; Найти и прочитать файл меню MCURF, таблица -- с раздела MOFF. C -- нет.
+mopen:  LXI  H,MCURF
+        LXI  D,mfcb+1
+        MVI  B,8
+        CALL CPYB
+        LXI  H,mfcb
+        CALL FFIND
+        RC
+        LXI  H,MCURF
+        LXI  D,MLOADF
+        MVI  B,8
+        CALL CPYB
+        CALL mload
+        ORA  A
+        RET
+; HL -- начало раздела в MFILE.
+msecp:  LHLD MOFF
+        LXI  D,MFILE
+        DAD  D
+        RET
+
+; «0», АР2: в разделе -- на уровень выше (файл другой -- прочитать заново).
+mback:  LDA  MDEP
+        ORA  A
+        JZ   mout
+        CALL mpop
+        LXI  H,MCURF
+        LXI  D,MLOADF
+        MVI  B,8
+mbk1:   LDAX D
+        CMP  M
+        JNZ  mbk2
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  mbk1
+        CALL mtabb              ; тот же файл
+        JMP  mbk3
+mbk2:   CALL mopen
+        JC   mout
+mbk3:   CALL mdraw
+        JMP  mkey
+; Уровень -- в MSTK / из MSTK.
+mpush:  CALL mlvl
+        XCHG
+        LXI  H,MOFF
+        MVI  B,MLVL
+        CALL CPYB
+        LXI  H,MDEP
+        INR  M
+        RET
+mpop:   LXI  H,MDEP
+        DCR  M
+        CALL mlvl
+        LXI  D,MOFF
+        MVI  B,MLVL
+        JMP  CPYB
+mlvl:   LDA  MDEP               ; HL -- запись уровня MDEP в MSTK
+        LXI  H,MSTK
+        LXI  D,MLVL
+ml9:    ORA  A
+        RZ
+        DAD  D
+        DCR  A
+        JMP  ml9
+
+; «>ИМЯ» (в MLINE): раздел [ИМЯ] этого файла, нет -- файл ИМЯ.MNU.
+msubm:  LDA  MDEP
+        CPI  4
+        JNC  mkey               ; глубже -- ничего
+        LXI  H,MLINE+1          ; имя -- до пробела, не длиннее 15
+        LXI  D,mname
+        MVI  B,15
+msn1:   MOV  A,M
+        ORA  A
+        JZ   msn2
+        CPI  ' '
+        JZ   msn2
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  msn1
+msn2:   XRA  A
+        STAX D
+        CALL mpush
+        LXI  H,mname            ; в шапку -- первые 10 знаков
+        LXI  D,MTITL
+        MVI  B,10
+        CALL CPYB
+        XRA  A
+        STAX D
+        LXI  H,MFILE
+        SHLD mptr
+msc1:   LHLD MFEND              ; дошли до конца файла -- раздела нет
+        XCHG
+        LHLD mptr
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        JNC  msf
+        CALL mgetl
+        LDA  MLINE
+        CPI  '['
+        JNZ  msc1
+        LXI  H,MLINE+1
+        LXI  D,mname
+msc2:   LDAX D
+        ORA  A
+        JZ   msc3
+        CMP  M
+        JNZ  msc1
+        INX  H
+        INX  D
+        JMP  msc2
+msc3:   MOV  A,M
+        CPI  ']'
+        JNZ  msc1
+        LHLD mptr               ; раздел -- со строки за «[ИМЯ]»
+        LXI  D,-MFILE
+        DAD  D
+        SHLD MOFF
+        CALL mtabb
+        CALL mdraw
+        JMP  mkey
+msf:    LXI  H,mname            ; файл ИМЯ.MNU
+        LXI  D,MCURF
+        MVI  B,8
+msf1:   MOV  A,M
+        ORA  A
+        JZ   msf2
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  msf1
+msf2:   MOV  A,B
+        ORA  A
+        JZ   msf3
+        MVI  A,' '
+        STAX D
+        INX  D
+        DCR  B
+        JMP  msf2
+msf3:   LXI  H,0
+        SHLD MOFF
+        CALL mopen
+        JNC  mbk3
+        LXI  H,mfcb+1           ; «Файл ИМЯ.MNU не найден», уровень -- прежний
+        MVI  A,'.'
+        CALL NOTFND
+        CALL mpop
+        JMP  mkey
+
 ; A -- панель, где меню (не та, где курсор); PCOL0 по ней.
 mother: LDA  ACTIVE
         XRI  1
@@ -148,6 +325,7 @@ mld4:   LDAX D
         INX  D
         JMP  mld3
 mld5:   XCHG
+        SHLD MFEND
         MVI  M,0Dh
         INX  H
         MVI  M,0Ah
@@ -163,14 +341,14 @@ mld5:   XCHG
         MVI  C,26
         CALL BDOS
         CALL USERBK
-; Таблица пунктов (CO 39DA, 3A1C).
-        LXI  H,MTAB
+; Таблица пунктов (CO 39DA, 3A1C) раздела MOFF.
+mtabb:  LXI  H,MTAB
         MVI  B,2*MNTAB
 mt0:    MVI  M,0
         INX  H
         DCR  B
         JNZ  mt0
-        LXI  H,MFILE
+        CALL msecp
         SHLD mptr
         LXI  H,MTAB-2           ; до первого пункта -- «перед таблицей»
         SHLD mtp
@@ -306,9 +484,21 @@ mdraw:  CALL mother
         MOV  E,A
         MVI  D,0
         LXI  H,thead
+        LDA  MDEP
+        ORA  A
+        JZ   mdh
+        LXI  H,tsub             ; раздел: «Меню / ИМЯ»
+        PUSH D
         MVI  A,R_NORM
         CALL SC_PUTS
-        LXI  H,MFILE
+        POP  D
+        MOV  A,E
+        ADI  11
+        MOV  E,A
+        LXI  H,MTITL
+mdh:    MVI  A,R_NORM
+        CALL SC_PUTS
+        CALL msecp
         SHLD mptr
         MVI  A,2
         STA  mrow
@@ -339,6 +529,7 @@ md2:    LDA  MLINE
         JNZ  md1
 md9:    JMP  SC_SHOW
 thead:  .db  '    Меню пользователя',0
+tsub:   .db  '    Меню / ',0
 
 ; ---- пункт HL (запись MTAB) -- выполнить ---------------------------------------
 mrun:   MOV  A,M
@@ -356,7 +547,7 @@ mr00:   MVI  M,' '
         JNZ  mr00
         LXI  H,MBLANK
 mr0:    SHLD EXREC
-        LXI  H,MFILE            ; заголовок пункта -- первый с этой клавишей
+        CALL msecp              ; заголовок пункта -- первый с этой клавишей
         SHLD mptr
 mr1:    CALL mgetl
         JC   mkey
@@ -371,6 +562,9 @@ mr1:    CALL mgetl
         CPI  1
         JNZ  mbatch
         CALL mcmdl              ; одна команда: запуск с возвратом (CO 2CF0)
+        LDA  MLINE              ; «>ИМЯ» -- вложенное меню
+        CPI  '>'
+        JZ   msubm
         LXI  D,CMDBUF
         MVI  C,CLMAX
         CALL msub
@@ -558,6 +752,7 @@ mptr:   .dw  0
 mtp:    .dw  0
 mend:   .dw  0
 mrow:   .db  0
+mname:  .ds  16
 mcnt:   .db  0
 mkeyc:  .db  0
 mncmd:  .db  0
