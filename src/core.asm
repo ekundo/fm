@@ -272,8 +272,11 @@ mn1:    CPI  40h                ; знаки от 40h, «<» -- начать к�
         CPI  '#'                ; СС+3 просмотр КОИ-7
         MVI  B,1
         JZ   kvw
+        CPI  '4'                ; правка -- свой редактор
+        MVI  B,0
+        JZ   kedt
         LXI  H,KOTAB            ; прочие клавиши CO -- накладка M_KEYS, вход --
-        MVI  B,8                ; номер в KOTAB с конца (8..1)
+        MVI  B,7                ; номер в KOTAB с конца (7..1)
 mn3:    CMP  M
         JZ   kkeys
         INX  H
@@ -515,7 +518,9 @@ kvw:    MVI  A,M_VIEW
         JMP  MAIN
 kkeys:  MVI  A,M_KEYS
         JMP  kvw+2
-KOTAB:  .db  '4$&)=/?+'         ; MEDIT, VDE, магнитофон, SID, «=», «/», «?», «+»
+kedt:   MVI  A,M_EDIT
+        JMP  kvw+2
+KOTAB:  .db  '$&)=/?+'          ; MEDIT, магнитофон, SID, «=», «/», «?», «+»
 CLRUN   EQU  clrun
 kfop:   MVI  A,M_FILE           ; файловые операции -- накладка
         CALL OVLCALL

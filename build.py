@@ -38,6 +38,7 @@ MODULES = [
     (13, 'ovmenu.asm', 0x4000, 0x2000),
     (14, 'ovhdd.asm', 0x4000, 0x2000),
     (15, 'ovkeys.asm', 0x4000, 0x2000),
+    (16, 'ovedit.asm', 0x4000, 0x2000),
 ]
 
 

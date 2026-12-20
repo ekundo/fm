@@ -48,6 +48,9 @@ LINES = b'\r\n'.join(('%03d The quick brown fox jumps over lazy dog' % i).encode
 LONG = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
                      for i in range(1, 921)) + b'\r\n\x1a'      # 44 КБ, три экстента
 
+MID = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
+                    for i in range(1, 601)) + b'\r\n\x1a'      # 27 КБ: в окно 12 КБ не влезает
+
 
 class S:
     """keys -- [(пауза, клавиша), ...]; wait -- кадров от последней клавиши до
@@ -151,6 +154,60 @@ SCEN = [
       files={'A.BIN': bytes(range(256)) * 4}, wait=150),
     S('view-hex-back', [(0, '3'), (120, 'Down'), (100, 'F5'), (100, 'F5')],
       [(0, 'С-0020'), (2, '020 The quick'), (24, 'F5Hex')], files={'A.TXT': LINES}, wait=150),
+    # «4» -- свой редактор: шапка, текст, курсор; F2 пишет, просмотр видит правку
+    S('edit-open', [(0, '4')],
+      [(0, 'Правка  C:A.TXT'), (0, 'Строка     1  Колонка   1'), (1, '001 The quick'), (22, '022 The quick'),
+       (24, 'F2Запись')], files={'A.TXT': LINES}, wait=150),
+    S('edit-type', [(0, '4'), (150, 'X'), (20, 'Y'), (20, 'F2'), (200, '3')],
+      [(2, 'XY001 The quick'), (3, '002 The quick')], files={'A.TXT': LINES}, wait=150),
+    S('edit-enter', [(0, '4'), (150, 'Down'), (20, 'Down'), (20, 'Return'), (20, 'F2'), (200, '3')],
+      [(2, '001 The'), (3, '002 The'), (5, '003 The')], absent=[(4, 'The')], files={'A.TXT': LINES}, wait=150),
+    S('edit-join', [(0, '4'), (150, 'Down'), (20, 'Backspace')],
+      [(0, 'Строка     1  Колонка  44  *'), (1, 'lazy dog002 The quick'), (2, '003 The')],
+      files={'A.TXT': LINES}, wait=60),
+    S('edit-dline', [(0, '4'), (150, 'F3'), (20, 'F2'), (200, '3')],
+      [(2, '002 The quick')], files={'A.TXT': LINES}, wait=150),
+    S('edit-del', [(0, '4'), (150, 'F5'), (20, 'F5'), (20, 'Right'), (20, 'Up'), (20, 'Down')],
+      [(0, 'Строка     2  Колонка   2'), (1, '1 The quick')], files={'A.TXT': LINES}, wait=60),
+    S('edit-esc', [(0, '4'), (150, 'X'), (20, 'Escape'), (40, 'N')],
+      [(0, 'Правка'), (1, 'X001 The')], files={'A.TXT': LINES}, wait=60),
+    S('edit-esc2', [(0, '4'), (150, 'X'), (20, 'Escape'), (40, 'Y'), (150, '3')],
+      [(2, '001 The quick')], absent=[(0, 'Правка')], files={'A.TXT': LINES}, wait=150),
+    S('edit-end', [(0, '4'), (150, 'F8')],
+      [(0, 'Строка    80  Колонка   1'), (21, '079 The quick')], files={'A.TXT': LINES}, wait=60),
+    S('edit-col', [(0, '4'), (150, 'F8'), (20, 'Up'), (20, 'Right Alt'), (20, 'Up'), (20, 'F7'), (20, 'Right Alt')],
+      [(0, 'Строка     1  Колонка  44')], files={'A.TXT': LINES}, wait=60),
+    # 44 КБ: окно 12 КБ, остальное -- в FM.EDT; правка в конце, в начале и в середине
+    S('edit-long', [(0, '4'), (300, 'F8'), (400, 'Z'), (20, 'F7'), (400, 'A'), (20, 'F2'), (600, '4'),
+                    (300, 'F8')],
+      [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')], files={'A.TXT': MID}, wait=500),
+    S('edit-long2', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2'), (600, '3')],
+      [(2, 'A0001 The quick')], files={'A.TXT': MID[:18000] + b'\r\n\x1a'}, wait=200),
+    # места на ИМЯ.$$$ нет: сообщение, правка продолжается, исходный цел
+    S('edit-savefull', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2')],
+      [(23, 'Нет места -- файл не записан'), (1, 'A0001 The')], files={'A.TXT': MID}, wait=600),
+    S('edit-savefull2', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2'), (600, 'Escape'),
+                         (60, 'Y'), (200, '3')],
+      [(2, '0001 The quick')], absent=[(2, 'A0001')], files={'A.TXT': MID}, wait=200),
+    S('edit-mid', [(0, '4'), (300, 'F4')] + [(60, 'F4')] * 14 + [(60, 'M'), (20, 'F2'), (600, '3'), (300, 'F8'),
+                   (60, '3'), (20, '1'), (20, '6'), (20, 'Return')],
+      [(2, 'M0316 The quick'), (3, '0317 The quick')], files={'A.TXT': MID[:20000] + b'\r\n\x1a'}, wait=600),
+    # места на FM.EDT нет: сообщение, текст не теряется
+    S('edit-full', [(0, '4'), (300, 'F8')],
+      [(23, 'FM.EDT: нет места')], files={'A.TXT': LONG}, wait=400),
+    # MEDIT -- на СС+4 (с дискеты A: стенда), «4» -- свой редактор
+    S('medit-ss4', [(0, ss('4'))], [(1, '~~~~~')], absent=[(0, 'Правка'), (0, 'Диск')],
+      files={'A.TXT': LINES}, junk=True, wait=300, os_=('t72',)),   # под RDS снимок пуст: не разобрано
+    # пустой файл: правка с нуля
+    S('edit-empty', [(0, '4'), (150, 'H'), (20, 'I'), (20, 'Return'), (20, 'F2'), (200, '3')],
+      [(2, 'HI')], files={'A.TXT': b''}, wait=150),
+    # строка длиннее экрана: окно уезжает вправо за курсором
+    S('edit-wide', [(0, '4'), (150, 'Right Alt')], [(0, 'Колонка 121'), (1, 'xyz')],
+      files={'A.TXT': b'a' * 117 + b'xyz\r\n\x1a'}, wait=60),
+    # мышь в редакторе: левый щелчок -- ничего (не ВК), колесо -- строки
+    S('edit-mouse', [(0, '4'), (150, 'm:46:220:0'), (0, 'm:46:220:1'), (0, 'm:46:220:0')],
+      [(0, 'Строка     1  Колонка   1'), (1, '001 The quick'), (2, '002 The quick')], absent=[(0, '*')],
+      files={'A.TXT': LINES}, junk=True, wait=60),
     S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')]),
     # C: -> D: -> C: (быстрая запись на D:, быстрое чтение с D:), три экстента:
     # копия на D:, правая панель на D:, C:A.TXT стереть, D:A.TXT -> C:, СТР 900
@@ -166,10 +223,10 @@ SCEN = [
       [(2, '0348 The quick brown fox ju'), (3, '')], absent=[(None, 'Ошибка'), (None, 'БСВВ')],
       files={'A.TXT': LONG[:16384]}, kd2=True, os_=('t72',), rom='os-t72k.rom', wait=800),
     # FM только на дискете A:, запуск с A: -- ставит себя на C: и работает оттуда
-    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=300),
+    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=500),
     # D: не размечен (случайные байты): FM с A: ставится на C:, D: не трогает
     S('install-dj', [], [(23, 'A>'), (24, '1Помощь')], absent=[(None, 'D:FM')], c=False, on_a=True,
-      kd2='junk', wait=300),
+      kd2='junk', wait=500),
     # «FM D:» с A: -- FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
     S('install-d', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],

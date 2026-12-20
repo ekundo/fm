@@ -1,5 +1,5 @@
 ; Накладка M_KEYS: прочие клавиши CO над непустой панелью (таблица CO 0637):
-; «4» MEDIT, СС+4 VDE, СС+9 SID (CO 397D-39C6), СС+6 магнитофон (CO 3ADA),
+; СС+4 MEDIT (у CO -- «4»; «4» у FM -- свой редактор), СС+9 SID (CO 397D-39C6), СС+6 магнитофон (CO 3ADA),
 ; «=» (CO 37AD), «/» (CO 3D69), «?» (CO 0682, 12DA), «+» (CO 22C7).
 ; Вход -- номер клавиши в KOTAB ядра с конца.
 ;
@@ -18,8 +18,7 @@
         JMP  keq                ; 4 -- «=» есть на другой панели
         JMP  ksid               ; 5 -- СС+9 SID
         JMP  ktape              ; 6 -- СС+6 запись на магнитофон
-        JMP  kvde               ; 7 -- СС+4 VDE
-        JMP  kmedit             ; 8 -- «4» MEDIT
+        JMP  kmedit             ; 7 -- СС+4 MEDIT
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -52,8 +51,6 @@ kcpy7:  MOV  A,M
 ; программы -- 8 знаков с пробелами). С УС -- в командную строку идёт «P:» и
 ; шесть знаков имени программы, дальше набирает пользователь (CO 399C).
 kmedit: LXI  H,tmedit
-        JMP  krun
-kvde:   LXI  H,tvde
         JMP  krun
 ksid:   LXI  H,tsid
 krun:   SHLD kpn
@@ -116,7 +113,6 @@ kru1:   MOV  A,M
         JMP  CURSHOW
 
 tmedit: .db  'MEDIT   '
-tvde:   .db  'VDE     '
 tsid:   .db  'SID     '
 kpn:    .dw  0
 kpfcb:  .db  0,'        COM'
