@@ -11,6 +11,10 @@
 ; Файл читается произвольным чтением БДОС (ф. 33) кусками по 8 записей в
 ; WBUF. CO держит две записи и листает их по кругу; FM для шага назад помнит
 ; начало каждой 16-й строки (таблица vcp) -- видно это только по скорости.
+;
+; F5 -- hex (своё у FM): строка -- адрес, 8 байт (16 на всю ширину) и те же
+; байты знаками. Верх -- запись vhr, байт vhb (кратен байтам строки), с
+; верхней строки текста; обратно F5 -- к тексту, где он был.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
@@ -178,6 +182,7 @@ vst1:   LXI  H,0                ; всё -- с начала
         STA  vhs
         STA  vwide
         STA  vcval
+        STA  vhex
         LXI  H,VCP              ; строка 1 -- с начала файла
         MVI  M,0
         INX  H
@@ -203,6 +208,13 @@ vloop:  CALL SC_SHOW
         CALL GETKEY
         LXI  H,vloop
         PUSH H
+        CPI  04h                ; F5 -- текст / hex
+        JZ   khex
+        MOV  B,A
+        LDA  vhex
+        ORA  A
+        MOV  A,B
+        JNZ  hkeys
         CPI  00h
         JZ   kf1
         CPI  03h
@@ -489,7 +501,10 @@ kfi1:   MOV  A,M
         JNZ  kfi1
 ; ВК: следующее вхождение, со строки за верхней (CO 3007). Сравнение байтов
 ; как есть, без отката: «ab» в «aab» не найдётся -- как у CO.
-knext:  CALL oclrv
+knext:  LDA  vhex
+        ORA  A
+        JNZ  hnext
+        CALL oclrv
         LDA  veof
         ORA  A
         RNZ
@@ -869,24 +884,464 @@ oclrv:  MVI  A,3
         STA  ocx
         RET
 
+;==== hex ==========================================================================
+khex:   LDA  vhex
+        XRI  1
+        STA  vhex
+        JZ   khx1               ; к тексту -- где был
+        LHLD vtop               ; в hex -- с верхней строки текста
+        CALL vseek
+        CALL vgetp
+        CALL halign
+khx1:   CALL oclrv
+        CALL vbar
+        JMP  vdraw
+; Байтов в строке: 8, на всю ширину -- 16.
+hbpl:   LDA  vwid
+        CPI  80
+        MVI  A,16
+        RZ
+        MVI  A,8
+        RET
+; Верх -- запись HL, байт A вниз до начала строки.
+halign: MOV  B,A
+        CALL hbpl
+        DCR  A
+        CMA
+        ANA  B
+        STA  vhb
+        SHLD vhr
+        RET
+; Клавиши hex.
+hkeys:  CPI  00h
+        JZ   hup1
+        CPI  03h
+        JZ   hdn1
+        CPI  1Ah
+        JZ   hpgd
+        CPI  19h
+        JZ   hpgu
+        CPI  0Ch
+        JZ   hwide
+        CPI  01h
+        JZ   kenc
+        CPI  1Fh
+        JZ   haddr
+        CPI  0Ah
+        JZ   kfind
+        CPI  0Dh
+        JZ   knext
+        CPI  1Bh
+        JZ   vexit
+        CPI  02h
+        JZ   kf3
+        RET
+hwide:  CALL kwide              ; ширина -- другая, верх -- по новой строке
+        LHLD vhr
+        LDA  vhb
+        CALL halign
+        JMP  vdraw
+hup1:   CALL hup
+        JMP  vdraw
+hdn1:   CALL hdn
+        JMP  vdraw
+hpgd:   MVI  C,VROWS-1
+hpd1:   PUSH B
+        CALL hdn
+        POP  B
+        DCR  C
+        JNZ  hpd1
+        JMP  vdraw
+hpgu:   MVI  C,VROWS-1
+hpu1:   PUSH B
+        CALL hup
+        POP  B
+        DCR  C
+        JNZ  hpu1
+        JMP  vdraw
+; Верх -- на строку вниз, пока следующая строка в файле.
+hdn:    CALL hbpl
+        LXI  H,vhb
+        ADD  M
+        LHLD vhr
+        CPI  128
+        JC   hdn2
+        SUI  128
+        INX  H
+hdn2:   PUSH PSW
+        XCHG
+        LHLD vsize
+        XCHG
+        CALL vcmp16             ; HL < vsize -- можно
+        JNC  hdn3
+        POP  PSW
+        STA  vhb
+        SHLD vhr
+        RET
+hdn3:   POP  PSW
+        RET
+; На строку вверх, не выше начала.
+hup:    LHLD vhr
+        LDA  vhb
+        MOV  B,A
+        ORA  H
+        ORA  L
+        RZ
+        CALL hbpl
+        MOV  C,A
+        MOV  A,B
+        SUB  C
+        JNC  hup2
+        ADI  128
+        DCX  H
+hup2:   STA  vhb
+        SHLD vhr
+        RET
+
+; Окно hex: шапка «Адрес XXXXX  Длина XXXXX», 20 строк с vhr/vhb.
+hdraw:  LXI  H,hhad             ; шапка
+        XCHG
+        LHLD vhr
+        LDA  vhb
+        CALL hx5
+        LXI  H,hhln
+        XCHG
+        LHLD vsize
+        XRA  A
+        CALL hx5
+        LXI  H,hhead
+        LDA  vbase
+        MOV  E,A
+        MVI  D,0
+        MVI  A,R_NORM
+        CALL SC_PUTS
+        LDA  vmask              ; байты -- как есть, и для КОИ-7
+        PUSH PSW
+        MVI  A,0FFh
+        STA  vmask
+        LHLD vhr
+        LDA  vhb
+        CALL vsetp
+        MVI  A,2
+        STA  vrow
+hd1:    LXI  H,vlb              ; строка -- пробелами
+        LDA  vwid
+        MOV  B,A
+hd2:    MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  hd2
+        MVI  M,0
+        CALL vgetp              ; за концом файла -- пустая
+        PUSH H
+        PUSH PSW
+        XCHG
+        LHLD vsize
+        XCHG
+        CALL vcmp16
+        JNC  hd8
+        POP  PSW
+        POP  H
+        LXI  D,vlb
+        CALL hx5                ; адрес
+        CALL hbpl
+        MOV  C,A                ; C -- байтов, B -- номер байта
+        MVI  B,0
+hd3:    PUSH B
+        CALL vgetc
+        POP  B
+        PUSH PSW
+        MOV  A,B                ; hex: колонка 6 + 3i (16: 7 + 3i, +1 после 8-го)
+        ADD  A
+        ADD  B
+        ADI  6
+        MOV  E,A
+        MOV  A,C
+        CPI  16
+        JNZ  hd4
+        INR  E
+        MOV  A,B
+        CPI  8
+        JC   hd4
+        INR  E
+hd4:    MVI  D,0
+        LXI  H,vlb
+        DAD  D
+        POP  PSW
+        PUSH PSW
+        CALL hxb
+        MOV  A,C                ; знак: колонка 30 (16: 57) + i
+        CPI  16
+        MVI  A,30
+        JNZ  hd5
+        MVI  A,57
+hd5:    ADD  B
+        MOV  E,A
+        MVI  D,0
+        LXI  H,vlb
+        DAD  D
+        POP  PSW
+        CPI  20h
+        JC   hd6
+        CPI  7Fh
+        JNZ  hd7
+hd6:    MVI  A,'.'
+hd7:    MOV  M,A
+        INR  B
+        MOV  A,B
+        CMP  C
+        JNZ  hd3
+        JMP  hd9
+hd8:    POP  PSW
+        POP  H
+hd9:    LDA  vbase
+        MOV  E,A
+        LDA  vrow
+        MOV  D,A
+        LXI  H,vlb
+        MVI  A,R_NORM
+        CALL SC_PUTS
+        LDA  vrow
+        INR  A
+        STA  vrow
+        CPI  2+VROWS
+        JC   hd1
+        POP  PSW
+        STA  vmask
+        RET
+hhead:  .db  '      Адрес '
+hhad:   .db  '00000  Длина '
+hhln:   .db  '00000          ',0
+; Адрес записи HL, байта A -- 5 цифр в DE..; DE -- за ними.
+hx5:    MOV  C,A
+        MOV  A,H                ; разряды 16-19: H >> 1
+        RAR
+        CALL hxn
+        MOV  A,H                ; 12-15: (HL >> 5)
+        RLC
+        RLC
+        RLC
+        ANI  08h
+        MOV  B,A
+        MOV  A,L
+        RLC
+        RLC
+        RLC
+        ANI  07h
+        ORA  B
+        CALL hxn
+        MOV  A,L                ; 8-11: L >> 1
+        RAR
+        CALL hxn
+        MOV  A,L                ; 4-7: (L & 1) << 3 | b >> 4
+        ANI  1
+        RLC
+        RLC
+        RLC
+        MOV  B,A
+        MOV  A,C
+        RRC
+        RRC
+        RRC
+        RRC
+        ANI  07h
+        ORA  B
+        CALL hxn
+        MOV  A,C
+        JMP  hxn
+; Байт A -- две цифры в (HL), (HL+1).
+hxb:    PUSH PSW
+        RRC
+        RRC
+        RRC
+        RRC
+        CALL hxd
+        MOV  M,A
+        INX  H
+        POP  PSW
+        CALL hxd
+        MOV  M,A
+        RET
+; Цифра младшей тетрады A -- в (DE)++.
+hxn:    CALL hxd
+        STAX D
+        INX  D
+        RET
+hxd:    ANI  0Fh
+        ADI  90h                ; 0-9 -> '0'-'9', A-F -> 'A'-'F'
+        DAA
+        ACI  40h
+        DAA
+        RET
+
+; СТР: к адресу (hex, до 5 цифр).
+haddr:  CALL oclrv
+        LXI  H,taddr
+        CALL oputs
+        MVI  A,5
+        STA  oimax
+        CALL oinput
+        PUSH PSW
+        CALL oclrv
+        POP  PSW
+        ORA  A
+        RZ
+        MOV  B,A
+        LXI  D,obuf
+        LXI  H,0                ; HL:C -- 20 разрядов: HL -- старшие 16, C -- младшие 4
+        MVI  C,0
+ha1:    LDAX D
+        SUI  '0'
+        CPI  10
+        JC   ha2
+        SUI  'A'-'0'-10
+        CPI  16
+        RNC                     ; не цифра -- ничего
+ha2:    PUSH PSW                ; (HL:C) << 4 | цифра
+        MOV  A,C
+        PUSH PSW
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        POP  PSW
+        ORA  L
+        MOV  L,A
+        POP  PSW
+        MOV  C,A
+        INX  D
+        DCR  B
+        JNZ  ha1
+        ; адрес = HL*16 + C: запись = адрес >> 7 = HL >> 3, байт = (L & 7) << 4 | C
+        MOV  A,L
+        ANI  07h
+        RLC
+        RLC
+        RLC
+        RLC
+        ORA  C
+        PUSH PSW
+        MVI  B,3
+ha3:    MOV  A,H
+        ORA  A
+        RAR
+        MOV  H,A
+        MOV  A,L
+        RAR
+        MOV  L,A
+        DCR  B
+        JNZ  ha3
+        XCHG                    ; за концом -- на последнюю запись
+        LHLD vsize
+        DCX  H
+        XCHG
+        CALL vcmp16
+        JC   ha4
+        JZ   ha4
+        XCHG
+        POP  PSW
+        XRA  A
+        PUSH PSW
+ha4:    POP  PSW
+        CALL halign
+        JMP  vdraw
+taddr:  .db  'Адрес (hex) - ',0
+
+; ВК в hex: образец со строки за верхней (как в тексте), байты как есть, с
+; откатом; нашёлся -- его строка наверх. Нет -- верх прежний.
+hnext:  CALL oclrv
+        LDA  vmask
+        PUSH PSW
+        MVI  A,0FFh
+        STA  vmask
+        CALL hbpl
+        LXI  H,vhb
+        ADD  M
+        LHLD vhr
+        CPI  128
+        JC   hn1
+        SUI  128
+        INX  H
+hn1:    CALL vsetp
+hn2:    CALL vgetp              ; кандидат
+        SHLD hcr
+        STA  hcb
+        XCHG
+        LHLD vsize
+        XCHG
+        CALL vcmp16
+        JNC  hn9                ; конец файла -- нет
+        CALL vgetc
+        LXI  H,vpat
+        CMP  M
+        JNZ  hn2
+        MVI  C,1
+hn3:    LDA  vplen
+        CMP  C
+        JZ   hn8                ; весь совпал
+        PUSH B
+        CALL vgetc
+        POP  B
+        LXI  H,vpat
+        MOV  E,C
+        MVI  D,0
+        DAD  D
+        CMP  M
+        JNZ  hn4
+        INR  C
+        JMP  hn3
+hn4:    LHLD hcr                ; откат: кандидат + 1
+        LDA  hcb
+        CALL vsetp
+        CALL vgetc
+        JMP  hn2
+hn8:    LHLD hcr
+        LDA  hcb
+        CALL halign
+hn9:    POP  PSW
+        STA  vmask
+        JMP  vdraw
+hcr:    .dw  0
+hcb:    .db  0
+vhex:   .db  0
+vhr:    .dw  0
+vhb:    .db  0
+
 ; ==== экран =========================================================================
 ; Подсказка просмотра (CO VWBAR 05AD): 80 знаков, без негатива.
 ; Как строка функций панелей (NC): клавиша -- белым на чёрном, подпись --
 ; чёрным на голубом (BARDRW).
 vbar:   LXI  H,tvbar
-        LXI  D,1800h
+        LDA  vhex
+        ORA  A
+        JZ   vbr1
+        LXI  H,thbar
+vbr1:   LXI  D,1800h
         JMP  BARDRW
 tvbar:  .db  1,'F1',2,'Вверх '
         .db  1,' F2',2,'Шрифт '
         .db  1,' F3',2,'Печать '
         .db  1,' F4',2,'Вниз '
+        .db  1,' F5',2,'Hex '
         .db  1,' CTP',2,'К строке # '
         .db  1,' ПС',2,'Поиск '
-        .db  1,' ВК',2,'Поиск следующего  '
+        .db  1,' ВК',2,'Следующий  '
+        .db  0
+thbar:  .db  1,'F1',2,'Вверх '
+        .db  1,' F2',2,'Шрифт '
+        .db  1,' F3',2,'Печать '
+        .db  1,' F4',2,'Вниз '
+        .db  1,' F5',2,'Текст '
+        .db  1,' CTP',2,'К адресу '
+        .db  1,' ПС',2,'Поиск '
+        .db  1,' ВК',2,'Следующий  '
         .db  0
 
 ; Окно целиком: шапка и 20 строк с vtop (за концом -- vtop на последней).
-vdraw:  LHLD vtop
+vdraw:  LDA  vhex
+        ORA  A
+        JNZ  hdraw
+        LHLD vtop
         CALL vseek
         SHLD vtop
         XRA  A

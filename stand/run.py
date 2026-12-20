@@ -90,6 +90,10 @@ def main():
               'DEMO.PK2', 'ARC2.COM', 'CO.HLP'):
         subprocess.run([sys.executable, KDIMG, 'del', edd, n],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if a.os == 'rds':                   # RDS.COM занимает 14 КБ: место под большие файлы сценариев
+        for n in ('KOD.COM', 'HDIR.COM'):
+            subprocess.run([sys.executable, KDIMG, 'del', edd, n],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     name = os.path.splitext(os.path.basename(a.prog))[0].upper()
     afdd = os.path.join(d, 'a.fdd')
     dedd = os.path.join(d, 'd.edd')
