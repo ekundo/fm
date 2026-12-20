@@ -71,6 +71,7 @@ def main():
                     help='программу и --file -- на дискету A:, запуск «A:» и имя (установка FM на C:)')
     ap.add_argument('--on-d', action='store_true',
                     help='второй квазидиск D:: программу и --file -- на него, запуск «D:» и имя')
+    ap.add_argument('--args', default='', help='хвост команды запуска (параметры программы)')
     ap.add_argument('--d-cmd', action='store_true',
                     help='с --on-d: запуск одной командой «D:ИМЯ» с C:')
     ap.add_argument('--dump', action='append', default=[],
@@ -105,6 +106,8 @@ def main():
             kd(edd, 'put', edd, p, n)   # файлы сценария -- на C:, как всегда
         else:
             put(p, n)
+    if a.args:
+        name += ' ' + a.args
     if a.on_a:
         name = 'A:\n' + name
     if a.on_d:

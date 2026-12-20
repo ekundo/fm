@@ -58,12 +58,21 @@
 
 ; ==== старт ===================================================================
 START:  LXI  SP,STKTOP
+        CALL ARGS               ; параметры строки ПКК -- пока 0080h цел
         CALL OSDET
         STA  OSKIND
         ORA  A
         LXI  D,MNOOS
         JZ   FAIL
         CALL MINIT              ; мышь
+        CALL RSTCHK             ; перезапуск после программы -- прежние параметры
+        LDA  ARGE
+        ORA  A
+        LXI  D,MARGS
+        JNZ  FAIL
+        LDA  ARGH               ; дом задан параметром -- туда
+        ORA  A
+        JNZ  stah
         CALL HOMED              ; дом на D:? (FM.OVL этой сборки там)
         JZ   st0
         MVI  A,3
@@ -79,11 +88,44 @@ START:  LXI  SP,STKTOP
         CALL OVOPEN
         LXI  D,MNOOVL
         JNZ  FAIL
-        MVI  A,M_SET
+        MVI  A,3
+        STA  ARGH
+stin:   MVI  A,M_SET
         MVI  B,1
-        CALL OVLCALL            ; копирует, открывает C:FM.OVL заново
+        CALL OVLCALL            ; копирует на ARGH, открывает там FM.OVL заново
         LXI  D,MNOOVL
         JNZ  FAIL
+        JMP  st0
+; Дом -- параметр (3 -- C:, 4 -- D:). FM.OVL этой сборки там уже есть -- он;
+; нет -- поставить FM туда с текущего диска, а если и там нет -- с C:.
+stah:   CPI  4
+        JNZ  sth1
+        CALL DSELD              ; D: нет -- БДОС на него ответил бы тёплым стартом
+        LXI  D,MNOD
+        JZ   FAIL
+sth1:   LDA  ARGH
+        STA  FCBO
+        CALL OVOPEN
+        JZ   st0
+        MVI  C,25
+        CALL BDOS
+        INR  A
+        LXI  H,ARGH
+        CMP  M
+        JZ   sth2
+        STA  FCBO
+        CALL OVOPEN
+        JZ   stin
+sth2:   LXI  H,ARGH
+        MVI  A,3
+        CMP  M
+        LXI  D,MNOOVL
+        JZ   FAIL
+        STA  FCBO
+        CALL OVOPEN
+        LXI  D,MNOOVL
+        JNZ  FAIL
+        JMP  stin
 st0:    LDA  FCBO               ; дом -- где нашлась FM.OVL: там и FM.SWP, FM.SCR
         STA  HOME
         STA  WHOME+2            ; метка дома -- следующему запуску (окно КД уже WIN:
@@ -97,6 +139,9 @@ st0:    LDA  FCBO               ; дом -- где нашлась FM.OVL: там
         LXI  D,MNOOVL
         JNZ  FAIL
         MVI  B,M_CPU            ; драйвер экрана: блиттер, если он есть
+        LDA  ARGN               ; и не запрещён параметром /N
+        ORA  A
+        JNZ  st1
         IN   3Fh
         MOV  C,A
         ANI  0F0h
@@ -667,7 +712,11 @@ rcout:  MVI  C,2
 ; ---- состояние между запусками: запись STREC подкачки -----------------------
 ; STBUF: 'F','3', признак «вернёмся» (1), ACTIVE, панели (PSTR, 2 * PSZ),
 ; PTK, настройки (SETS), цвета блиттера (COLORS, 4).
-STSAVE: LXI  H,STBUF
+STSAVE: LDA  STBUF+2            ; «вернёмся» и параметры -- и в окно КД: по ним
+        STA  WHOME+3            ; следующий старт узнает перезапуск (RSTCHK)
+        LDA  ARGN
+        STA  WHOME+4
+        LXI  H,STBUF
         MVI  M,'F'
         INX  H
         MVI  M,'4'              ; 4 -- чёрный нулевым (3 -- синий, 2 -- с жёлтым)
@@ -1248,7 +1297,12 @@ DPROBE: LDA  OSKIND
         JZ   dpyes
 dpno:   ORI  1
         RET
-dpyes:  LHLD 0001h              ; BIOS + 18h -- SELDSK
+dpyes:  CALL DSELD
+        JZ   hmd0
+        JMP  hmd1
+; Есть ли диск D: -- BIOS SELDSK(3) не ноль. NZ -- есть. Выбор BIOS -- обратно
+; на текущий диск БДОС.
+DSELD:  LHLD 0001h              ; BIOS + 18h -- SELDSK
         LXI  D,18h
         DAD  D
         SHLD dpsel+1
@@ -1264,9 +1318,78 @@ dpyes:  LHLD 0001h              ; BIOS + 18h -- SELDSK
         MVI  E,1
         CALL dpsel
         POP  PSW
-        JZ   hmd0
-        JMP  hmd1
+        RET
 dpsel:  JMP  0
+
+; Параметры (хвост строки ПКК в 0080h, ПКК дала их заглавными):
+;   FM [C:|D:] [/N]
+; C: или D: (двоеточие можно опустить) -- дом FM (ARGH = 3 или 4): там FM.OVL,
+; FM.SWP, FM.SCR; FM нет там -- ставится туда. /N -- без блиттера ComboLite
+; (ARGN = 1). Непонятное -- подсказка и выход.
+ARGS:   LXI  H,0080h
+        MOV  B,M
+ag1:    CALL agch
+        RC
+        CPI  ' '
+        JZ   ag1
+        CPI  '/'
+        JZ   agopt
+        CPI  '-'
+        JZ   agopt
+        SUI  'C'-3
+        CPI  3
+        JC   agbad
+        CPI  5
+        JNC  agbad
+        STA  ARGH
+        CALL agch
+        RC
+        CPI  ' '
+        JZ   ag1
+        CPI  ':'
+        JZ   ag1
+agbad:  MVI  A,1               ; ругаться -- после RSTCHK: при перезапуске
+        STA  ARGE
+        RET                     ; хвост чужой (RDS оставляет там команду)
+agopt:  CALL agch
+        RC
+        CPI  ' '
+        JZ   ag1
+        CPI  'N'
+        JNZ  agbad
+        STA  ARGN
+        JMP  agopt
+agch:   DCR  B                  ; следующий знак хвоста; CY -- кончился
+        STC
+        RM
+        INX  H
+        MOV  A,M
+        ORA  A
+        RET
+ARGH:   .db  0
+ARGN:   .db  0
+ARGE:   .db  0
+
+; Перезапуск после программы (FM сам ушёл в неё с возвратом): хвост в 0080h --
+; чужой, дом и /N -- прошлого запуска (окно КД, STSAVE). Метка -- долой.
+RSTCHK: MVI  C,25               ; БДОС: окно КД -- на место
+        CALL BDOS
+        LHLD WHOME
+        LXI  D,-('M'*256+'F')
+        DAD  D
+        MOV  A,H
+        ORA  L
+        RNZ
+        LXI  H,WHOME+3
+        MOV  A,M
+        DCR  A
+        RNZ
+        MOV  M,A
+        STA  ARGH
+        STA  ARGE
+        LDA  WHOME+4
+        STA  ARGN
+        RET
 
 ; Открыть FM.OVL (диск -- байт 0 FCBO, обычно C:; пользователь 0) и прочитать
 ; заголовок в WBUF. Z -- норма.
@@ -2053,6 +2176,8 @@ LBUF:   .ds  82
 
 MNOOS:  .db  'FM: нужна MicroDOS T-72 или RDS',13,10,'$'
 MNOOVL: .db  'FM: нет FM.OVL этой версии FM.COM',13,10,'$'
+MNOD:   .db  'FM: нет диска D:',13,10,'$'
+MARGS:  .db  'FM [C:|D:] [/N]',13,10,'$'
 MEXIT:  .db  'Выйти в DOS ? (Y/N)',0
 ; Подсказки как у NC: цифра -- белая по чёрному, подпись -- чёрная по голубому
 ; постоянной ширины, между ними -- чёрный пробел. 1 -- дальше чёрное (R_MSG),

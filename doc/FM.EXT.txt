@@ -1,0 +1,24 @@
+COM:!
+CoM:!
+BAT:<!.!
+SUB:<!.!
+C00:GO !.!
+C0M:GO !.!
+BAS:RUND !.!
+BaS:RUND !.!
+HEX:SID !.!
+TXT:MEDIT !.!
+DOC:MEDIT !.!
+HLP:MEDIT !.!
+RET/KOD !.TXT;8 = !.!;A
+ALT/KOD !.TXT;8 = !.!;A
+TXT/KOD !.TXT;8 = !.!;A
+DOC/KOD !.TXT;8 = !.!;A
+HLP/KOD !.TXT;8 = !.!;A
+LET/KOD !.TXT;8 = !.!;A
+RET/KOD !.TXT;A = !.!;8
+ALT/KOD !.TXT;A = !.!;8
+TXT/KOD !.TXT;A = !.!;8
+DOC/KOD !.TXT;A = !.!;8
+HLP/KOD !.TXT;A = !.!;8
+LET/KOD !.TXT;A = !.!;8

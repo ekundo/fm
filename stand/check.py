@@ -59,7 +59,8 @@ class S:
 
     def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
-                 junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False):
+                 junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
+                 args='', vblit=False):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -74,6 +75,8 @@ class S:
         self.c_home = c_home                # только с домом на C: (пути C: в файлах сценария)
         self.d_cmd = d_cmd                  # с on_d: запуск «D:FM» с C:, а не «D:» и «FM»
         self.on_d = on_d                    # дом FM -- D: (FM.* на втором квазидиске)
+        self.args = args                    # параметры FM в команде запуска
+        self.vblit = vblit                  # v06x с блиттером, а снимок -- телевизора
 
 
 SCEN = [
@@ -137,6 +140,22 @@ SCEN = [
     # D: не размечен (случайные байты): FM с A: ставится на C:, D: не трогает
     S('install-dj', [], [(23, 'A>'), (24, '1Помощь')], absent=[(None, 'D:FM')], c=False, on_a=True,
       kd2='junk', wait=300),
+    # «FM D:» с A: -- FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
+    S('install-d', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
+      [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
+      c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150),
+    # «FM D:» с C:, где FM уже стоит, -- копия на D:
+    S('install-cd', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
+      [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       SWP')], c=False, kd2=True, args='D:', wait=150),
+    # «FM /N» с платой: блиттер есть, но FM рисует процессором (снимок телевизора)
+    S('noblit', [], [(0, 'Диск  C'), (0, 'Диск  A'), (24, '1Помощь')], c=False, args='/N', vblit=True),
+    # /N переживает перезапуск после команды (хвост 0080h тогда чужой)
+    S('noblit-run', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR'), (24, '1Помощь')],
+      c=False, args='/N', vblit=True, wait=60),
+    # дом D: из параметра переживает перезапуск: FM.SWP пишется на D:, C: пуст от FM
+    S('install-d-run', [(300, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
+                        (30, 'Right'), (40, 'Return')],
+      [(0, 'Диск  D'), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150),
     # выход «0» и снова FM: C:FM.COM системный -- T-72 должна его найти
     S('rerun', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), wait=400),
@@ -357,8 +376,13 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--mouse', m]
     if osn == 'rds':
         cmd += ['--hold', '6']
+    if sc.vblit:
+        blit = False
+        cmd += ['--blit']
     if blit:                            # кадр VGA ровно в кадр снимка
         cmd += ['--blit', '--vga-every', str(shot)]
+    if sc.args:
+        cmd += ['--args', sc.args]
     if sc.hdd:
         h = os.path.join(d, 'h.hdd')
         shutil.copy(hdd, h)

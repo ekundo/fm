@@ -308,26 +308,42 @@ sfld:   .db  3
 srol:   .db  0
 sbuf:   .ds  16
 
-; ---- установка на C: ------------------------------------------------------------
-; FM запущен не с C:, а FM.OVL этой сборки нашёлся на диске FCBO. Скопировать
-; оттуда FM.COM, FM.OVL, FM.HLP на C: (пользователь 0; чего нет -- пропустить),
-; открыть C:FM.OVL заново. Экрана ещё нет -- сообщения через БДОС. Z -- норма;
-; места на C: не хватило -- сообщение и выход в ОС.
-finst:  LXI  D,mins
+; ---- установка FM ------------------------------------------------------------
+; FM.OVL этой сборки нашёлся на диске FCBO, а дом FM -- ARGH (3 -- C:, 4 --
+; D:). Скопировать оттуда туда FM.COM, FM.OVL, FM.HLP (пользователь 0; чего
+; нет -- пропустить) и FM.MNU, FM.EXT, FM.SCR -- только если их там ещё нет
+; (свои меню и привязки владельца не затирать). Открыть FM.OVL дома заново.
+; Экрана ещё нет -- сообщения через БДОС. Z -- норма; места не хватило --
+; сообщение и выход в ОС.
+finst:  LDA  ARGH
+        STA  ifd
+        ADI  'A'-1
+        STA  minsd
+        LXI  D,mins
         MVI  C,9
         CALL BDOS
         CALL USER0
         LXI  H,iname
+        MVI  B,6
+fi1:    PUSH B
+        PUSH H
+        MOV  A,B                ; последние три -- только если нет
+        CPI  4
+        SBB  A
+        STA  ikeep
         CALL icopy
-        LXI  H,iname+11
-        CALL icopy
-        LXI  H,iname+22
-        CALL icopy
+        POP  H
+        LXI  D,11
+        DAD  D
+        POP  B
+        DCR  B
+        JNZ  fi1
         CALL USERBK
-        MVI  A,3
+        LDA  ARGH
         STA  FCBO
         JMP  OVOPEN
-; HL -- имя (11 знаков): скопировать с диска FCBO на C:.
+; HL -- имя (11 знаков): скопировать с диска FCBO на диск ifd (ikeep -- не
+; трогать, если там такой уже есть).
 icopy:  PUSH H
         LXI  H,ifs              ; ФУБ источника и приёмника, признак конца
         MVI  B,73
@@ -344,9 +360,17 @@ ic1:    MVI  M,0
         CALL icp11
         LDA  FCBO
         STA  ifs
-        MVI  A,3
+        LDA  ARGH
         STA  ifd
-        LXI  D,ifs
+        LDA  ikeep
+        ORA  A
+        JZ   ic0
+        LXI  D,ifd              ; есть -- оставить как есть
+        MVI  C,17
+        CALL BDOS
+        INR  A
+        RNZ
+ic0:    LXI  D,ifs
         MVI  C,15
         CALL BDOS
         INR  A
@@ -422,10 +446,13 @@ ifull:  LXI  D,mfull
         CALL BDOS
         JMP  0
 iname:  .db  'FM      COM','FM      OVL','FM      HLP'
-mins:   .db  'FM: копирую FM на C:',13,10,'$'
-mfull:  .db  'FM: на C: нет места',13,10,'$'
+        .db  'FM      MNU','FM      EXT','FM      SCR'
+mins:   .db  'FM: копирую FM на '
+minsd:  .db  'C:',13,10,'$'
+mfull:  .db  'FM: нет места',13,10,'$'
 ifs:    .ds  36
 ifd:    .ds  36
 ieof:   .db  0
+ikeep:  .db  0
 
         END

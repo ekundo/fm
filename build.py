@@ -10,6 +10,7 @@
 
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 
@@ -21,6 +22,9 @@ ASM = os.path.join(FM, 'tools', 'asm8080.py')
 # номер, исходник, место (адрес загрузки) и сколько там байт. Накладки (номер
 # от 8) собираются после ядра и видят его имена: out/core.sym (имена ядра с
 # заглавной буквы строками EQU). Свои метки у накладок -- со строчной буквы.
+# поставка: что FM ставит себе в дом (ovset.asm, finst) и что идёт на дискету
+DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT', 'FM.SCR']
+
 MODULES = [
     (1, 'os-t72.asm', 0x3400, 0x400),
     (2, 'os-rds.asm', 0x3400, 0x400),
@@ -81,9 +85,22 @@ def main():
         rec += n
     head += bytes(128 - len(head))
     open(os.path.join(OUT, 'FM.OVL'), 'wb').write(bytes(head) + bytes(body))
-    hlp = open(os.path.join(FM, 'doc', 'FM.HLP.txt'), encoding='utf-8').read()
-    hlp = hlp.replace('\n', '\r\n').encode('koi8-r') + b'\x1a'
-    open(os.path.join(OUT, 'FM.HLP'), 'wb').write(hlp + b'\x1a' * (-len(hlp) % 128))
+    # текстовые файлы поставки: UTF-8 в doc/ -> КОИ-8, ВК ПС, 1Ah до записи
+    for n in ('FM.HLP', 'FM.MNU', 'FM.EXT'):
+        t = open(os.path.join(FM, 'doc', n + '.txt'), encoding='utf-8').read()
+        t = t.replace('\n', '\r\n').encode('koi8-r') + b'\x1a'
+        open(os.path.join(OUT, n), 'wb').write(t + b'\x1a' * (-len(t) % 128))
+    # заставка: звёздное небо (scr/stars.asm), FM запускает её как C:FM.SCR
+    asm(os.path.join('..', 'scr', 'stars.asm'), os.path.join(OUT, 'stars.bin'))
+    shutil.copy(os.path.join(OUT, 'stars.bin'), os.path.join(OUT, 'FM.SCR'))
+    # дискета поставки: все файлы FM на пустой дискете 800 КБ
+    fdd = os.path.join(OUT, 'fm.fdd')
+    cpm = [sys.executable, os.path.join(FM, 'tools', 'cpmimg.py'), '--geom', 'fdd']
+    if os.path.exists(fdd):
+        os.remove(fdd)
+    subprocess.run(cpm + ['create', fdd], check=True, stdout=subprocess.DEVNULL)
+    for n in DIST:
+        subprocess.run(cpm + ['put', fdd, os.path.join(OUT, n), n], check=True, stdout=subprocess.DEVNULL)
     print('FM.COM: %d байт (ядро до %04Xh), FM.OVL: %d модулей, %d записей, метка %04Xh'
           % (len(core), 0x100 + len(core), len(mods), rec, bid))
 
