@@ -1070,11 +1070,11 @@ hd4:    MVI  D,0
         POP  PSW
         PUSH PSW
         CALL hxb
-        MOV  A,C                ; знак: колонка 30 (16: 57) + i
+        MOV  A,C                ; знак: к правому краю, колонка 32 (16: 64) + i
         CPI  16
-        MVI  A,30
+        MVI  A,32
         JNZ  hd5
-        MVI  A,57
+        MVI  A,64
 hd5:    ADD  B
         MOV  E,A
         MVI  D,0
