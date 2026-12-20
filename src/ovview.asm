@@ -2,9 +2,9 @@
 ; koi.asm, viewtop.asm). Ф2 -- меню кодировки (CO 27FE) -- тоже здесь: им
 ; пользуются и панели.
 ;
-; Просмотр -- в половине соседней панели (или на весь экран после ↖): строка 0
-; -- «С-NNNN П-NNN», строки 2-21 -- 20 строк текста, 24 -- подсказка
-; просмотра. Строки разделяет только 0Dh; 0Ah в начале строки съедается;
+; Просмотр -- на весь экран, как правка (своё у FM; CO -- в половине соседней
+; панели): строка 0 -- шапка «Просмотр  D:ИМЯ.ТИП ... Строка N  Колонка N»,
+; строки 1-22 -- текст, 23 -- вопросы и сообщения, 24 -- подсказка. Строки разделяет только 0Dh; 0Ah в начале строки съедается;
 ; длинная строка обрезается; ТАБ -- по 8; прочие управляющие -- «^X»; 1Ah --
 ; конец текста.
 ;
@@ -31,7 +31,8 @@ ROWD    EQU  23
 CBUF    EQU  WBUF               ; 8 записей файла
 VCP     EQU  WBUF+400h          ; начала строк 1, 17, 33... по 3 байта
 VCPMAX  EQU  (WBUFEND-VCP)/3
-VROWS   EQU  20
+VROWS   EQU  22
+VROW0   EQU  1                  ; первая строка текста на экране
 
 ; ==== вход ==========================================================================
 ; Помощь (CO 2E4E): FM.HLP -- где FM.EXT (C:, A:, B:); нет -- ничего.
@@ -53,18 +54,28 @@ vh1:    MOV  A,M
         CALL USER0              ; длина -- у пользователя 0, где FM.HLP
         CALL vsz
         CALL USERBK
-        LXI  H,thlpn
-        LXI  D,vname
-        MVI  B,8
-vh2:    MOV  A,M
-        STAX D
+        LXI  H,thlpn            ; шапка: « Помощь», без имени
+        CALL vttl
+        LXI  H,vname
+        MVI  B,14
+vh2:    MVI  M,' '
         INX  H
-        INX  D
         DCR  B
         JNZ  vh2
         JMP  vstart
 tfmhlp: .db  'FM      HLP'
-thlpn:  .db  ' Помощь',0
+thlpn:  .db  ' Помощь    '
+tvwn:   .db  ' Просмотр  '
+; Заголовок шапки -- 11 знаков с HL.
+vttl:   LXI  D,vhdl
+        MVI  B,11
+vtt1:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  vtt1
+        RET
 
 vprnt:  MVI  A,1
         STA  vprm
@@ -109,7 +120,9 @@ vv00:   STA  vmask
         JNZ  vv1
         POP  H
         RET
-vv1:    POP  H
+vv1:    LXI  H,tvwn
+        CALL vttl
+        POP  H
         PUSH H
         CALL vmkname
         POP  H
@@ -192,14 +205,13 @@ vst1:   LXI  H,0                ; всё -- с начала
         LXI  H,1
         SHLD vcpn
         SHLD vtop
-        LDA  ACTIVE             ; место: половина соседней панели
-        ORA  A
-        MVI  A,40
-        JZ   vv5
+        MVI  A,1                ; место: весь экран
+        STA  vwide
         XRA  A
-vv5:    STA  vbase
-        MVI  A,40
+        STA  vbase
+        MVI  A,80
         STA  vwid
+        CALL oclr23
         CALL vbar
         CALL SC_SHOW            ; отклик сразу: подсказки -- до чтения файла
         CALL vdraw
@@ -257,7 +269,7 @@ kf1:    LHLD vtop               ; Ф1: на строку вверх
         CALL vseek
         XRA  A
         CALL vscrl
-        MVI  A,2
+        MVI  A,VROW0
         JMP  vone
 kf4:    LDA  veof               ; Ф4: на строку вниз
         ORA  A
@@ -273,7 +285,7 @@ kf4:    LDA  veof               ; Ф4: на строку вниз
         CALL vseek
         MVI  A,1
         CALL vscrl
-        MVI  A,2+VROWS-1
+        MVI  A,VROW0+VROWS-1
 ; Строка файла с текущего места -- в строку экрана A; шапка -- заново.
 vone:   STA  vrow
         CALL vhead
@@ -299,8 +311,8 @@ vfast:  LDA  veof
         RET
 
 ; Сдвиг окна на строку: A=1 -- вверх (Ф4), 0 -- вниз (Ф1). Строки экрана
-; 2..21 -- линии EBh..24h; колонки vbase.. -- целые байты плана (40 знаков --
-; 15 байт), поэтому рамки и соседняя панель не задеваются. Строка, которая
+; 1..22 -- линии F5h..1Ah; колонки vbase.. -- целые байты плана (80 знаков --
+; 30 байт). Строка, которая
 ; освободилась, остаётся старой: её затрёт vone.
 vscrl:  STA  vsdir
         CALL SC_DONE            ; у процессорного драйвера -- убрать указатель
@@ -337,17 +349,17 @@ vsc1:   PUSH B
         DCR  B
         JNZ  vsc1
         RET
-; Столбец байтов A (страница плана): 190 линий на 10 вверх или вниз. Под
+; Столбец байтов A (страница плана): 210 линий на 10 вверх или вниз. Под
 ; окном КД -- экран, поэтому прерывания закрыты на столбец (~15 тыс. тактов).
 vscol:  MOV  H,A
         MOV  D,A
         CALL OS_WOFF
         LDA  vsdir
         ORA  A
-        MVI  B,95
+        MVI  B,105
         JZ   vsc4
-        MVI  L,0EBh
-        MVI  E,0E1h
+        MVI  L,0F5h
+        MVI  E,0EBh
 vsc3:   LDAX D
         MOV  M,A
         DCR  L
@@ -359,8 +371,8 @@ vsc3:   LDAX D
         DCR  B
         JNZ  vsc3
         JMP  OS_WON
-vsc4:   MVI  L,24h
-        MVI  E,2Eh
+vsc4:   MVI  L,1Ah
+        MVI  E,24h
 vsc5:   LDAX D
         MOV  M,A
         INR  L
@@ -400,25 +412,9 @@ klf:    LDA  vhs
         SUI  16
         STA  vhs
         JMP  vdraw
-; ↖: на всю ширину (CO 3136); обратно -- только выходом.
-kwide:  LDA  vwide
-        ORA  A
-        RNZ
-        INR  A
-        STA  vwide
-        XRA  A
-        STA  vbase
-        MVI  A,80
-        STA  vwid
-        LXI  D,0028h            ; строка 0 с колонки 40 -- пробелы, в 65 -- имя
-        MVI  B,1
-        MVI  C,40
-        MVI  A,R_NORM
-        CALL SC_FILL
-        LXI  H,vname
-        LXI  D,0041h
-        MVI  A,R_NORM
-        CALL SC_PUTS
+; ↖: в начало текста (на весь экран просмотр и так).
+kwide:  LXI  H,1
+        SHLD vtop
         JMP  vdraw
 kenc:   CALL venc0              ; Ф2: кодировка, затем перерисовать
         JMP  vdraw
@@ -602,15 +598,7 @@ vexit:  POP  H                  ; мимо vloop
         MVI  C,26
         CALL BDOS
         CALL oclrv
-        LDA  vwide
-        ORA  A
-        JNZ  REDRAW
-        LDA  ACTIVE
-        XRI  1
-        CALL DRAWPAN
-        CALL DRAWBAR
-        CALL DRAWCMD
-        JMP  SC_SHOW
+        JMP  REDRAW
 
 ; ==== печать (CO 2F91, 31DC, 3099, 30E9, 30D5, 31F1) ============================
 ; Режим -- меню в строке 23 (CO 3690): 1 -- как есть, 2 -- в набор 8, 3 --
@@ -877,6 +865,13 @@ menc:   .db  0,'R/L',0,'RUS',0,'LAT',0,'K-8',0
 vencl:  .db  'LST8'
 vencn:  .db  'R/LRUSLATK-8'
 
+; Строка 23 целиком -- чисто, справа -- метка кодировки.
+oclr23: LXI  D,1700h
+        MVI  B,1
+        MVI  C,80
+        MVI  A,R_CMD
+        CALL SC_FILL
+        JMP  ve9
 ; Строка 23 с колонки 3 -- чисто; командная строка не трогается.
 oclrv:  MVI  A,3
         CALL oclrf
@@ -936,10 +931,10 @@ hkeys:  CPI  00h
         CPI  02h
         JZ   kf3
         RET
-hwide:  CALL kwide              ; ширина -- другая, верх -- по новой строке
-        LHLD vhr
-        LDA  vhb
-        CALL halign
+hwide:  LXI  H,0                ; ↖: в начало
+        SHLD vhr
+        XRA  A
+        STA  vhb
         JMP  vdraw
 hup1:   CALL hup
         JMP  vdraw
@@ -1010,11 +1005,7 @@ hdraw:  LXI  H,hhad             ; шапка
         XRA  A
         CALL hx5
         LXI  H,hhead
-        LDA  vbase
-        MOV  E,A
-        MVI  D,0
-        MVI  A,R_NORM
-        CALL SC_PUTS
+        CALL vhput
         LDA  vmask              ; байты -- как есть, и для КОИ-7
         PUSH PSW
         MVI  A,0FFh
@@ -1022,7 +1013,7 @@ hdraw:  LXI  H,hhad             ; шапка
         LHLD vhr
         LDA  vhb
         CALL vsetp
-        MVI  A,2
+        MVI  A,VROW0
         STA  vrow
 hd1:    LXI  H,vlb              ; строка -- пробелами
         LDA  vwid
@@ -1104,14 +1095,14 @@ hd9:    LDA  vbase
         LDA  vrow
         INR  A
         STA  vrow
-        CPI  2+VROWS
+        CPI  VROW0+VROWS
         JC   hd1
         POP  PSW
         STA  vmask
         RET
-hhead:  .db  '      Адрес '
+hhead:  .db  'Адрес '
 hhad:   .db  '00000  Длина '
-hhln:   .db  '00000          ',0
+hhln:   .db  '00000      ',0
 ; Адрес записи HL, байта A -- 5 цифр в DE..; DE -- за ними.
 hx5:    MOV  C,A
         MOV  A,H                ; разряды 16-19: H >> 1
@@ -1349,7 +1340,7 @@ vdraw:  LDA  vhex
         CALL vhead
         MVI  A,1                ; Р/Л: окно целиком -- с русского (CO 33C9)
         STA  vrus
-        MVI  A,2
+        MVI  A,VROW0
         STA  vrow
 vd1:    LDA  veof
         ORA  A
@@ -1378,16 +1369,18 @@ vd2a:   LDA  vbase
 vd3:    LDA  vrow
         INR  A
         STA  vrow
-        CPI  2+VROWS
+        CPI  VROW0+VROWS
         JC   vd1
         RET
 vrow:   .db  0
 
-; Шапка (CO 33B2): 13 пробелов, «С-NNNN П-NNN  », 13 пробелов. Цифры с
-; нулями впереди; старшая может уйти за «9», как у CO.
+; Шапка, как у правки: заголовок, имя, «Строка N  Колонка N» (верхняя строка
+; окна и первая видимая колонка).
 vhead:  LXI  H,vhnum
         SHLD vdp
         LHLD vtop
+        LXI  D,-10000
+        CALL vdig
         LXI  D,-1000
         CALL vdig
         LXI  D,-100
@@ -1401,18 +1394,39 @@ vhead:  LXI  H,vhnum
         LDA  vhs
         MOV  L,A
         MVI  H,0
+        INX  H
         LXI  D,-100
         CALL vdig
         LXI  D,-10
         CALL vdig
         LXI  D,-1
         CALL vdig
+        LXI  H,vhnum
+        MVI  B,4
+        CALL vblank
+        LXI  H,vhsh
+        MVI  B,2
+        CALL vblank
         LXI  H,thead
-        LDA  vbase
-        MOV  E,A
-        MVI  D,0
-        MVI  A,R_NORM
+; Шапка: левая часть (заголовок, имя) и правая HL с колонки 50.
+vhput:  PUSH H
+        LXI  H,vhdl
+        LXI  D,0000h
+        MVI  A,R_HACT
+        CALL SC_PUTS
+        POP  H
+        LXI  D,0032h
+        MVI  A,R_HACT
         JMP  SC_PUTS
+; Нули впереди -- пробелами, B знаков (последняя цифра остаётся).
+vblank: MOV  A,M
+        CPI  '0'
+        RNZ
+        MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  vblank
+        RET
 ; Цифра HL / -DE -> знак в (vdp)++, HL -- остаток.
 vdig:   MVI  B,'0'
 vdg1:   DAD  D
@@ -1433,43 +1447,55 @@ vdg2:   MOV  A,L
         POP  H
         RET
 vdp:    .dw  0
-thead:  .db  '             ',0F3h,'-'
-vhnum:  .db  '0000 П-'
-vhsh:   .db  '000  '
-        .db  '             ',0
+thead:  .db  'Строка '
+vhnum:  .db  '00000  Колонка '
+vhsh:   .db  '000     ',0
+vhdl:   .db  ' Просмотр  '
+vname:  .db  '              '
+        .db  '                         ',0
 
-; Имя для развёрнутой шапки: «ИМЯ.РАС» без хвостовых пробелов (CO 393A).
+; Имя в шапку: «D:ИМЯ.ТИП» без пробелов, до 14 знаков; HL -- запись каталога.
 vmkname:
-        LXI  D,vname
-        MVI  B,8
-vm1:    MOV  A,M
-        ANI  7Fh
-        STAX D
+        PUSH H
+        LXI  H,vname
+        MVI  B,14
+vm0:    MVI  M,' '
         INX  H
-        INX  D
         DCR  B
-        JNZ  vm1
-vm2:    DCX  D                  ; пробелы в конце имени -- долой
-        LDAX D
-        CPI  ' '
-        JZ   vm2
+        JNZ  vm0
+        LDA  ACTIVE
+        CALL PANPTR
+        MOV  A,M
+        ADI  'A'
+        LXI  D,vname
+        STAX D
         INX  D
+        MVI  A,':'
+        STAX D
+        INX  D
+        POP  H
+        MVI  B,8
+        CALL vm1
+        INX  H                  ; мимо метки
+        MOV  A,M
+        ANI  7Fh
+        CPI  ' '
+        RZ
         MVI  A,'.'
         STAX D
         INX  D
-        INX  H                  ; мимо метки
         MVI  B,3
-vm3:    MOV  A,M
+vm1:    MOV  A,M
         ANI  7Fh
+        CPI  ' '
+        JZ   vm2
         STAX D
-        INX  H
         INX  D
+vm2:    INX  H
         DCR  B
-        JNZ  vm3
-        XRA  A
-        STAX D
+        JNZ  vm1
         RET
-vname:  .ds  14
+
 
 ; ==== строка текста -> vlb (vwid знаков), позиция -- на следующую ===========
 ; CY -- встретился конец текста (1Ah).

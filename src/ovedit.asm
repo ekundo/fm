@@ -230,7 +230,14 @@ kup:    XRA  A
         ORA  A
         MVI  B,2
         MVI  C,0
-        CZ   esmark
+        JZ   esmrk2
+        DCR  A                  ; иначе -- только две строки: новая и прежняя
+        STA  ecrow
+epair3: STA  epair
+        MVI  A,3
+        STA  erd
+        RET
+esmrk2: CALL esmark
 crup:   LDA  ecrow              ; строка курсора на экране -- выше
         ORA  A
         JZ   crx
@@ -248,7 +255,12 @@ kdown:  XRA  A
         CPI  ERW-1
         MVI  B,1
         MVI  C,0
-        CZ   esmark
+        JZ   esmrk1
+        INR  A                  ; иначе -- только две строки: прежняя и новая
+        STA  ecrow
+        DCR  A
+        JMP  epair3
+esmrk1: CALL esmark
 crdn:   LDA  ecrow
         CPI  ERW-1
         JNC  crx
@@ -2625,10 +2637,30 @@ ed0:    CALL ecls
         LDA  erd
         CPI  2
         JZ   edf
+        JNC  edp                ; 3 -- строки epair и epair+1
         XRA  A                  ; экран не выводится -- и сдвига не было
         STA  escd
         CALL erl
         LDA  ecrow
+        CALL eprow
+        JMP  ecur
+edp:    XRA  A
+        STA  escd
+        LDA  epair
+        MOV  B,A
+        LDA  ecrow
+        CMP  B
+        JZ   edp1
+        DCX  H                  ; пара -- с прежней строки выше курсора
+        CALL ecl1
+edp1:   CALL erl
+        PUSH H
+        LDA  epair
+        CALL eprow
+        POP  H
+        CALL erl
+        LDA  epair
+        INR  A
         CALL eprow
         JMP  ecur
 edf:    PUSH H                  ; HL -- начало строки курсора (от ecls)
@@ -3066,6 +3098,7 @@ tebar:  .db  1,'F1',2,'Назад '
         .db  1,' АР2',2,'Выход     '
         .db  0
 ecch:   .db  0,0
+epair:  .db  0                  ; erd = 3: первая из двух строк
 escd:   .db  0                  ; сдвиг экрана: 1 -- вверх, 2 -- вниз
 escf:   .db  0
 esdir:  .db  0
