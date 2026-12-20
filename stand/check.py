@@ -51,6 +51,9 @@ LONG = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode(
 MID = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
                     for i in range(1, 601)) + b'\r\n\x1a'      # 27 КБ: в окно 12 КБ не влезает
 
+FILL = {'t72': bytes(24 * 1024), 'rds': bytes(8 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
+FILL2 = {'t72': bytes(42 * 1024)}                          # ... и двух кусков FM.EDT
+
 
 class S:
     """keys -- [(пауза, клавиша), ...]; wait -- кадров от последней клавиши до
@@ -165,7 +168,7 @@ SCEN = [
     S('edit-join', [(0, '4'), (150, 'Down'), (20, 'Backspace')],
       [(0, 'Строка     1  Колонка  44  *'), (1, 'lazy dog002 The quick'), (2, '003 The')],
       files={'A.TXT': LINES}, wait=60),
-    S('edit-dline', [(0, '4'), (150, 'F3'), (20, 'F2'), (200, '3')],
+    S('edit-dline', [(0, '4'), (150, 'F3'), (40, 'F2'), (200, '3')],     # строки ниже выводятся ~25 кадров
       [(2, '002 The quick')], files={'A.TXT': LINES}, wait=150),
     S('edit-del', [(0, '4'), (150, 'F5'), (20, 'F5'), (20, 'Right'), (20, 'Up'), (20, 'Down')],
       [(0, 'Строка     2  Колонка   2'), (1, '1 The quick')], files={'A.TXT': LINES}, wait=60),
@@ -181,20 +184,53 @@ SCEN = [
     S('edit-long', [(0, '4'), (300, 'F8'), (400, 'Z'), (20, 'F7'), (400, 'A'), (20, 'F2'), (600, '4'),
                     (300, 'F8')],
       [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')], files={'A.TXT': MID}, wait=500),
+    # прокрутка сдвигом видеопамяти: вниз за край, вверх за край, ВК и F3 внизу
+    S('edit-scroll', [(0, '4')] + [(150 if i == 0 else 25, 'Down') for i in range(26)],
+      [(0, 'Строка    27'), (1, '006 The quick'), (21, '026 The quick'), (22, '027 The quick')],
+      files={'A.TXT': LINES}, wait=60),
+    S('edit-scroll2', [(0, '4')] + [(150 if i == 0 else 25, 'Down') for i in range(26)]
+      + [(25, 'Up') for i in range(26)],
+      [(0, 'Строка     1'), (1, '001 The quick'), (2, '002 The quick'), (22, '022 The quick')],
+      files={'A.TXT': LINES}, wait=60),
+    S('edit-scroll3', [(0, '4')] + [(150 if i == 0 else 25, 'Down') for i in range(21)]
+      + [(12, 'Return'), (30, 'Q'), (30, 'Up'), (20, 'F3')],
+      [(0, 'Строка    22'), (1, '002 The quick'), (21, 'Q022 The quick'), (22, '023 The quick')],
+      files={'A.TXT': LINES}, wait=60),
     S('edit-long2', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2'), (600, '3')],
       [(2, 'A0001 The quick')], files={'A.TXT': MID[:18000] + b'\r\n\x1a'}, wait=200),
-    # места на ИМЯ.$$$ нет: сообщение, правка продолжается, исходный цел
+    # места на ИМЯ.$$$ нет (C: занят B.DAT): сообщение, правка продолжается, исходный цел
     S('edit-savefull', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2')],
-      [(23, 'Нет места -- файл не записан'), (1, 'A0001 The')], files={'A.TXT': MID}, wait=600),
+      [(23, 'Нет места -- файл не записан'), (1, 'A0001 The')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=600),
     S('edit-savefull2', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2'), (600, 'Escape'),
                          (60, 'Y'), (200, '3')],
-      [(2, '0001 The quick')], absent=[(2, 'A0001')], files={'A.TXT': MID}, wait=200),
+      [(2, '0001 The quick')], absent=[(2, 'A0001')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=200),
     S('edit-mid', [(0, '4'), (300, 'F4')] + [(60, 'F4')] * 14 + [(60, 'M'), (20, 'F2'), (600, '3'), (300, 'F8'),
                    (60, '3'), (20, '1'), (20, '6'), (20, 'Return')],
       [(2, 'M0316 The quick'), (3, '0317 The quick')], files={'A.TXT': MID[:20000] + b'\r\n\x1a'}, wait=600),
-    # места на FM.EDT нет: сообщение, текст не теряется
-    S('edit-full', [(0, '4'), (300, 'F8')],
-      [(23, 'FM.EDT: нет места')], files={'A.TXT': LONG}, wait=400),
+    # ↖ и СТР без чтения (ссылки на исходный): повторный СТР, правка посередине,
+    # перевод строки -- номер строки в конце из счёта 0Ah; запись -- целиком
+    S('edit-jump', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F8')],
+      [(0, 'Строка   601  Колонка   1'), (21, '0600 The quick')], files={'A.TXT': MID}, wait=60),
+    S('edit-jump2', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
+                     (20, 'F8'), (300, 'F7'), (300, 'F8')],
+      [(0, 'Строка   602  Колонка   1  *'), (21, '0600 The quick')], files={'A.TXT': MID}, wait=300),
+    S('edit-jump3', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
+                     (20, 'F8'), (300, 'Z'), (20, 'F7'), (300, 'F2'), (600, '4'), (200, 'F8')],
+      [(0, 'Строка   602  Колонка   2'), (20, '0599 The quick'), (21, '0600 The quick'), (22, 'Z')],
+      files={'A.TXT': MID}, wait=300),
+    S('edit-jump4', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
+                     (20, 'F2'), (600, '4'), (200, 'F4'), (60, 'F4')],
+      [(0, 'Строка    43'), (1, 'Q'), (2, '0043 The quick')], absent=[(1, 'The')], files={'A.TXT': MID}, wait=100),
+    # места на FM.EDT нет (C: занят B.DAT): сообщение, текст не теряется.
+    # Нетронутые куски идут ссылками на исходный, в FM.EDT -- только правленый
+    # (только T-72: RDS на стенде с 13 КБ свободных и сама не грузится)
+    S('edit-full', [(0, '4'), (400, 'F8'), (300, 'Z'), (20, 'F1'), (60, 'F1'), (60, 'F1'), (60, 'Z'), (20, 'F7')],
+      [(23, 'FM.EDT: нет места')], files={'A.TXT': MID, 'B.DAT': FILL2}, wait=30, os_=('t72',),
+      junk=True),                      # снимок -- посреди вывода строк
+    S('edit-full2', [(0, '4'), (400, 'F8'), (300, 'Z'), (20, 'F1'), (60, 'F1'), (60, 'F1'), (60, 'Z'), (20, 'F7'),
+                     (100, 'F8')],
+      [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')],
+      files={'A.TXT': MID, 'B.DAT': FILL2}, wait=300, os_=('t72',)),
     # MEDIT -- на СС+4 (с дискеты A: стенда), «4» -- свой редактор
     S('medit-ss4', [(0, ss('4'))], [(1, '~~~~~')], absent=[(0, 'Правка'), (0, 'Диск')],
       files={'A.TXT': LINES}, junk=True, wait=300, os_=('t72',)),   # под RDS снимок пуст: не разобрано
@@ -529,6 +565,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     files = os.path.join(d, 'files')
     os.makedirs(files, exist_ok=True)
     for n, data in sc.files.items():
+        if isinstance(data, dict):          # {ОС: байты}: у RDS на C: места меньше
+            data = data[osn]
         cmd += ['--file', '%s=%s' % (n, mkimg(files, n, data))]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if blit:
