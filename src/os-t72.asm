@@ -70,8 +70,18 @@ tdr1:   MOV  A,B
         STC
         RET
 
+; Щелчок клавиш T-72 (L_F6F6 исходника, во всех сборках - FF58: MVI H,30h;
+; XRA A; MVI L,40h ...; STA FFB2; RET) на время FM глушим: начало - XRA A;
+; JMP FF69 (STA FFB2). Выход и запуск программ (T_DONE) - как было.
 T_INIT: XRA  A
         STA  PALSET
+        LDA  0FF59h             ; 26 30 - MVI H,30h: щелчок на месте
+        CPI  30h
+        RNZ
+        LXI  H,0C3AFh
+        SHLD 0FF58h
+        LXI  H,0FF69h
+        SHLD 0FF5Ah
         RET
 
 ; Клавиша мимо БДОС: F81B - FFh, если нет (через БДОС теряется Ф1 и
@@ -154,7 +164,14 @@ pi1:    MOV  A,C
 
 ; Палитру ставили - вернуть системную: «ЭСК P фон знак» консолью, T-72
 ; заново грузит её из FFBF/FFC0.
-T_DONE: LDA  PALSET
+T_DONE: LDA  0FF59h             ; щелчок - на место
+        CPI  0C3h
+        JNZ  tdn1
+        LXI  H,3026h
+        SHLD 0FF58h
+        LXI  H,2EAFh
+        SHLD 0FF5Ah
+tdn1:   LDA  PALSET
         ORA  A
         RZ
         MVI  E,1Bh
