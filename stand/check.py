@@ -93,7 +93,8 @@ class S:
     def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
-                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False):
+                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False,
+                 noblit=False):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -116,6 +117,8 @@ class S:
         self.strict = strict                # --fsck: изменение файла (не новый) - ошибка
         self.out = out or {}                # --fsck: {«C:0:A.TXT»: байты} - файл после прогона
         self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
+        self.noblit = noblit                # не для --blit: v06x с платой без защиты дискеты
+                                            # от записи, текст ОС кадр VGA не читает
         self.vfd = vfd                      # плата с виртуальным дисководом: карта fdd/ - дискеты
                                             # НЖМД (служебные дорожки - с base/co-t72.fdd); после
                                             # прогона B: равна образу дискеты 0001 байт в байт
@@ -287,7 +290,8 @@ SCEN = [
     # мышь осталась на клетке курсора: курсор виден (указатель там не рисуется,
     # иначе два негатива гасят друг друга); глазом - клетка (10,5) негативом
     S('edit-click-stay', [(0, '4'), (130, 'm:100:100:0'), (20, 'm:47:150:0'), (0, 'm:47:150:1'), (0, 'm:47:150:0')],
-      [(0, 'Строка    10  Колонка   6'), (10, '010 The quick')], files={'A.TXT': LINES}, wait=60),
+      [(0, 'Строка    10  Колонка   6'), (10, '010 The quick')], files={'A.TXT': LINES}, wait=60,
+      blit=[(0, 'Строка    10  Колонка   6')]),   # с платой стрелка - в кадре, поверх строки
     # щелчок по подписи нижней строки - её клавиша: редактор F3 (колонка 21),
     # просмотр F5 (колонка 37), в hex - АР2 (колонка 75); мышь потом - прочь
     S('edit-mbar', [(0, '4'), (130, 'm:100:100:0'), (20, 'm:143:10:0'), (0, 'm:143:10:1'), (0, 'm:143:10:0'),
@@ -378,7 +382,8 @@ SCEN = [
     # мышь в редакторе: левый щелчок - курсор в клетку, а не ВК (строки целы)
     S('edit-mouse', [(0, '4'), (150, 'm:46:220:0'), (0, 'm:46:220:1'), (0, 'm:46:220:0')],
       [(0, 'Строка     3  Колонка   6'), (1, '001 The quick'), (2, '002 The quick'), (3, '003 The quick')],
-      absent=[(0, '*')], files={'A.TXT': LINES}, junk=True, wait=60),
+      absent=[(0, '*')], files={'A.TXT': LINES}, junk=True, wait=60,
+      blit=[(0, 'Строка     3  Колонка   6'), (1, '001 The quick'), (2, '002 The quick')]),
     S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')], c_home=True),
     # C: -> D: -> C: (быстрая запись на D:, быстрое чтение с D:), три экстента:
     # копия на D:, правая панель на D:, C:A.TXT стереть, D:A.TXT -> C:, СТР 900
@@ -630,11 +635,11 @@ SCEN = [
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 7 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
       [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
-      os_=('t72',), wait=150, c_home=True),
+      os_=('t72',), wait=150, c_home=True, noblit=True),
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 9 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
       [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
-      os_=('rds',), wait=150, c_home=True),
+      os_=('rds',), wait=150, c_home=True, noblit=True),
     # копия на границах размеров: C: -> D: (прямо, стеком), C: -> A: (БДОС),
     # A: -> C:, D: -> C:; каждая копия - байт в байт (--fsck)
     S('cpsz-cd', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'D'), (40, 'Return')],
@@ -664,16 +669,16 @@ SCEN = [
     # ... Игнорировать (Y/N)?» на каждый сектор. Дискета не меняется (strict)
     S('wp-copy', [(0, '5'), (100, 'Return'), (60, 'Return')],
       [(23, 'Дискета защищена от записи'), (0, 'A Файлов  32 ')], absent=[(None, 'БСВВ')],
-      files={'A.TXT': LINES}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150),
+      files={'A.TXT': LINES}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150, noblit=True),
     S('wp-del', [(0, '8')], [(23, 'Дискета защищена от записи'), (2, '║A0       TXT')], absent=[(None, 'Удалять')],
-      c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100),
+      c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100, noblit=True),
     S('wp-ren', [(0, '6')], [(23, 'Дискета защищена от записи')], absent=[(None, 'Новое имя')],
-      c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100),
+      c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100, noblit=True),
     S('wp-edit', [(0, '4'), (150, 'X'), (20, 'F2')], [(23, 'Дискета защищена от записи'), (1, 'X001 The')],
-      absent=[(None, 'БСВВ')], c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150),
+      absent=[(None, 'БСВВ')], c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150, noblit=True),
     S('wp-hex', [(0, '4'), (150, 'F5'), (150, '4'), (20, '1'), (20, 'F2')],
       [(23, 'Дискета защищена от записи'), (0, ' Hex  ')],
-      absent=[(None, 'БСВВ')], c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150),
+      absent=[(None, 'БСВВ')], c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150, noblit=True),
     # дискета НЖМД на A: - не дисковод: пишется, хоть дисковод и защищён
     S('wp-hdd', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов   2')],
       files={'A0.TXT': LINES}, hdd=True, env={'V06X_FDD_WP': '1'}, wait=250),
@@ -972,6 +977,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     if edge:
         bad.append('мусор: %d точек вне сетки 80 x 25' % edge)
     for row, sub in (sc.blit if blit and sc.blit is not None else sc.expect):
+        if blit:
+            sub = sub.replace('·', '■')     # отметка файла у блиттера - квадрат
         f = scrtext.fold(sub)
         ok = f in ft[row] if row is not None else any(f in s for s in ft)
         if not ok:
@@ -1101,6 +1108,8 @@ def main():
             if a.os and osn != a.os:
                 continue
             if sc.c_home and a.on_d:
+                continue
+            if sc.noblit and a.blit:
                 continue
             ok, bad, text, d = run1(sc, osn, fmcom, fmovl, fmhlp, hdd, a.keep, a.v, a.blit, a.on_d)
             if a.fsck:

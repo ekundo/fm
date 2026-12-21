@@ -324,6 +324,7 @@ finst:  LDA  ARGH
         MVI  C,9
         CALL BDOS
         CALL USER0
+        CALL ifmt
         LXI  H,iname
         MVI  B,6
 fi1:    PUSH B
@@ -545,6 +546,48 @@ icp1:   MOV  A,M
         DCR  B
         JNZ  icp1
         RET
+; Дом не размечен: каталог из нулей (квазидиск после включения в эмуляторе
+; без образа - T-72 его не размечает, в каталоге ни одной свободной записи, и
+; копия упала бы с «нет места»). Первая запись каталога с именем не из знаков
+; - сообщение и выход в ОС.
+ifmt:   LXI  D,izbuf
+        MVI  C,26
+        CALL BDOS
+        LXI  H,izf
+        LDA  ifd
+        MOV  M,A
+        ADI  'A'-1
+        STA  mnofd
+        MVI  B,11
+ifm1:   INX  H
+        MVI  M,'?'
+        DCR  B
+        JNZ  ifm1
+        MVI  B,24
+ifm2:   INX  H
+        MVI  M,0
+        DCR  B
+        JNZ  ifm2
+        LXI  D,izf
+        MVI  C,17
+        CALL BDOS
+        CPI  4                  ; файлов нет - размечен
+        RNC
+        RRC
+        RRC
+        RRC
+        MOV  E,A
+        MVI  D,0
+        LXI  H,izbuf+1
+        DAD  D
+        MOV  A,M
+        ANI  7Fh
+        CPI  '!'
+        RNC
+        LXI  D,mnofm
+        MVI  C,9
+        CALL BDOS
+        JMP  0
 ifull:  LDA  izon
         ORA  A
         JNZ  izfull
@@ -573,6 +616,8 @@ mins:   .db  13,10,'File Manager 0.9-beta',13,10
         .db  'Бета: программа новая. Прежде чем работать',13,10
         .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'
 mfull:  .db  'FM: нет места',13,10,'$'
+mnofm:  .db  'FM: диск '
+mnofd:  .db  'C: не размечен (каталог из нулей), FM не ставится',13,10,'$'
 mzful:  .db  'FM: нет места - FM.ZGR не до конца',13,10,'$'
 tzgr:   .db  'FM      ZGR'
 izf:    .ds  36
