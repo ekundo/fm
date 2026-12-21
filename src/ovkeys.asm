@@ -22,8 +22,8 @@
         JMP  ksrch              ; 8 - СС+7 поиск файла на НЖМД
         JMP  knewf              ; 9 - СС+9 новый файл
         JMP  kundel             ; 10 - СС+8 восстановление удалённого
-        JMP  kret               ; 11 - СС+3 копия дискеты
-        JMP  kret               ; 12 - СС+6 поиск текста
+        JMP  kdcopy             ; 11 - СС+3 копия дискеты
+        JMP  ktextn             ; 12 - СС+6 поиск текста
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -44,6 +44,8 @@ keqne:  CALL kne
         JMP  keq
 kmedn:  CALL kne
         JMP  kmedit
+ktextn: CALL kne
+        JMP  ktext
 kne:    LDA  ACTIVE
         STA  DPAN
         MVI  E,P_N
@@ -55,12 +57,402 @@ kne:    LDA  ACTIVE
 ksrch:  MVI  A,M_HDD
         MVI  B,3
         JMP  OVLCALL
+kdcopy: MVI  A,M_DISK
+        MVI  B,1
+        JMP  OVLCALL
 kundel: MVI  A,M_DISK
         MVI  B,0
         JMP  OVLCALL
 knewf:  MVI  A,M_FILE
         MVI  B,5
         JMP  OVLCALL
+
+; ==== СС+6 - поиск текста в файлах =================================================
+; Текст до 30 знаков; латиница и русские КОИ-8 - без разницы строчных и
+; заглавных. Ищется в отмеченных файлах, нет отмеченных - во всех файлах
+; панели. После поиска отмечены файлы с находкой, прочие - нет. Файл читается
+; по TCHNK записей в TBUF; хвост прочитанного (длина текста - 1) переносится
+; перед следующей порцией, чтобы найти и текст на стыке. АР2 - стоп: файлы,
+; до которых не дошли, остаются как были.
+TCHNK   EQU  64
+TBUF    EQU  WBUF+40h
+ktext:  CALL CURHIDE
+        CALL oclr
+        LXI  H,xttxt
+        CALL oputs
+        MVI  A,30
+        STA  oimax
+        CALL oinput
+        PUSH PSW
+        MVI  A,14
+        STA  oimax
+        POP  PSW
+        ORA  A
+        JZ   oclr
+        STA  xtlen
+        LXI  H,obuf             ; образец - уже свёрнутым регистром
+        LXI  D,xtpat
+        MOV  B,A
+xkt0:    MOV  A,M
+        CALL xtfold
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  xkt0
+        LDA  xtpat               ; первый знак - в обоих регистрах
+        STA  xtc1
+        STA  xtc2
+        CPI  'A'
+        JC   xkt0b
+        CPI  'Z'+1
+        JC   xkt0a
+        CPI  0E0h
+        JC   xkt0b
+        CPI  0FFh
+        JNC  xkt0b
+        SUI  20h
+        STA  xtc2
+        JMP  xkt0b
+xkt0a:  ORI  20h
+        STA  xtc2
+xkt0b:   XRA  A
+        STA  xtnf
+        STA  xtstop
+        LDA  ACTIVE
+        STA  DPAN
+        MVI  E,P_NSEL
+        CALL PGET
+        STA  xtall               ; 0 - во всех
+        LDA  ACTIVE
+        CALL PANPTR
+        MOV  A,M
+        INR  A
+        STA  xtfcb
+        INX  H
+        MOV  A,M
+        STA  xtusr
+        CALL USER0
+        LDA  xtusr
+        MOV  E,A
+        MVI  C,32
+        CALL BDOS
+        LXI  H,xkt1
+        CALL kfiles
+        LXI  D,0080h
+        MVI  C,26
+        CALL BDOS
+        CALL USERBK
+        CALL krecnt
+        CALL oclr
+        LDA  xtstop
+        ORA  A
+        LXI  H,xtstp
+        JNZ  oputs
+        LDA  xtnf
+        ORA  A
+        LXI  H,xtnone
+        JZ   oputs
+        LXI  H,xtfnd1
+        CALL oputs
+        XRA  A
+        STA  xtlz
+        LDA  xtnf
+        CALL xtdec
+        LXI  H,xtfnd2
+        JMP  oputs
+
+; Запись HL: искать, если ищем во всех или она отмечена; метка - по итогу.
+xkt1:    LDA  xtstop
+        ORA  A
+        RNZ
+        PUSH H
+        LXI  D,E_MARK
+        DAD  D
+        LDA  xtall
+        ORA  A
+        JZ   xkt2
+        MOV  A,M
+        CPI  B_MARK
+        JNZ  xkt9
+xkt2:    SHLD xtmk
+        POP  H
+        PUSH H
+        LDA  xtfcb              ; RDS.SYS на квазидиске - образ RDS без сумм
+        CPI  3                  ; секторов: БДОС его не прочтёт - мимо
+        JC   xkt2b
+        LXI  D,xtrds
+        MVI  B,12
+xkt2a:  MOV  A,B
+        CPI  4                  ; +8 - метка, не сравнивать
+        JZ   xkt2c
+        LDAX D
+        XRA  M
+        ANI  7Fh
+        JNZ  xkt2b
+xkt2c:  INX  H
+        INX  D
+        DCR  B
+        JNZ  xkt2a
+        JMP  xkt9
+xkt2b:  POP  H
+        PUSH H
+        CALL oclr               ; «Поиск: ИМЯ.ТИП»
+        LXI  H,xtsrch
+        CALL oputs
+        POP  H
+        PUSH H
+        LXI  D,xtnm             ; имя.тип без признаков - строкой
+        MVI  B,8
+        CALL kcpy7
+        INX  H
+xkt3:   DCX  D                  ; хвостовые пробелы имени - долой
+        LDAX D
+        CPI  ' '
+        JZ   xkt3
+        INX  D
+        MVI  A,'.'
+        STAX D
+        INX  D
+        MVI  B,3
+        CALL kcpy7
+        XRA  A
+        STAX D
+        LXI  H,xtnm
+        CALL oputs
+        CALL SC_SHOW
+        POP  H
+        PUSH H
+        LXI  D,xtfcb+1
+        MVI  B,8
+        CALL kcpy7
+        INX  H
+        MVI  B,3
+        CALL kcpy7
+        LXI  H,xtfcb+12
+        MVI  B,24
+xkt5:    MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  xkt5
+        CALL xtfile
+        LHLD xtmk
+        MVI  M,' '
+        JNZ  xkt9
+        MVI  M,B_MARK
+        LXI  H,xtnf
+        INR  M
+xkt9:    POP  H
+        RET
+
+; Файл xtfcb: Z - текст нашёлся.
+xtfile:  LXI  D,xtfcb
+        MVI  C,15
+        CALL BDOS
+        INR  A
+        JZ   xtnz
+        LXI  H,0
+        SHLD xtov
+xtf1:    CALL OS_KEY             ; АР2 - стоп
+        CPI  1Bh
+        JNZ  xtf1a
+        STA  xtstop
+        JMP  xtnz
+xtf1a:   LXI  H,TBUF             ; порция: до TCHNK записей
+        SHLD xtdma
+        MVI  A,TCHNK
+        STA  xtcnt
+xtf2:    LHLD xtdma
+        XCHG
+        MVI  C,26
+        CALL BDOS
+        LXI  D,xtfcb
+        MVI  C,20
+        CALL BDOS
+        ORA  A
+        JNZ  xtf3
+        LHLD xtdma
+        LXI  D,128
+        DAD  D
+        SHLD xtdma
+        LXI  H,xtcnt
+        DCR  M
+        JNZ  xtf2
+xtf3:    LHLD xtov                ; область: TBUF - xtov .. xtdma
+        XCHG
+        LXI  H,TBUF
+        MOV  A,L
+        SUB  E
+        MOV  L,A
+        MOV  A,H
+        SBB  D
+        MOV  H,A
+        SHLD xtst
+        XCHG                    ; длина = xtdma - начало
+        LHLD xtdma
+        MOV  A,L
+        SUB  E
+        MOV  C,A
+        MOV  A,H
+        SBB  D
+        MOV  B,A                ; BC - длина
+        LDA  xtlen
+        MOV  E,A
+        MVI  D,0
+        MOV  A,C                ; позиций = длина - xtlen + 1
+        SUB  E
+        MOV  E,A
+        MOV  A,B
+        SBB  D
+        MOV  D,A
+        JC   xtf5                ; короче образца
+        INX  D
+        LHLD xtst
+        CALL xtscan
+        RZ
+xtf5:    LDA  xtcnt               ; конец файла - порция неполная
+        ORA  A
+        JNZ  xtnz
+        LDA  xtlen               ; хвост xtlen-1 - перед TBUF
+        DCR  A
+        MOV  C,A
+        MVI  B,0
+        MOV  L,A
+        MVI  H,0
+        SHLD xtov
+        ORA  A
+        JZ   xtf1
+        LHLD xtdma
+        MOV  A,L
+        SUB  C
+        MOV  L,A
+        MOV  A,H
+        SBB  B
+        MOV  H,A
+        LXI  D,TBUF
+        MOV  A,E
+        SUB  C
+        MOV  E,A
+        MOV  A,D
+        SBB  B
+        MOV  D,A
+xtf6:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  C
+        JNZ  xtf6
+        JMP  xtf1
+xtnz:    ORI  1
+        RET
+
+; DE позиций с HL: Z - образец нашёлся.
+xtscan:  LDA  xtc1
+        MOV  B,A
+        LDA  xtc2
+        MOV  C,A
+xts1:    MOV  A,M
+        CMP  B
+        JZ   xts3
+        CMP  C
+        JZ   xts3
+xts2:    INX  H
+        DCX  D
+        MOV  A,D
+        ORA  E
+        JNZ  xts1
+        ORI  1
+        RET
+xts3:    PUSH H
+        PUSH D
+        PUSH B
+        LDA  xtlen
+        MOV  B,A
+        LXI  D,xtpat
+xts4:    DCR  B
+        JZ   xts5
+        INX  H
+        INX  D
+        MOV  A,M
+        CALL xtfold
+        XCHG
+        CMP  M
+        XCHG
+        JZ   xts4
+        POP  B
+        POP  D
+        POP  H
+        JMP  xts2
+xts5:    POP  B
+        POP  D
+        POP  H
+        XRA  A
+        RET
+
+; Строчные латиница и русские КОИ-8 (C0-DE) - в заглавные.
+xtfold:  CPI  'a'
+        RC
+        CPI  'z'+1
+        JC   xtfo1
+        CPI  0C0h
+        RC
+        CPI  0DFh
+        RNC
+        ADI  20h
+        RET
+xtfo1:   SUI  20h
+        RET
+
+; A (до 255) - десятичным, без ведущих нулей.
+xtdec:  MVI  C,100
+        CALL xtd1
+        MVI  C,10
+        CALL xtd1
+        ADI  '0'
+        PUSH PSW
+        CALL oputc
+        POP  PSW
+        RET
+xtd1:   MVI  B,0
+xtd2:   CMP  C
+        JC   xtd3
+        SUB  C
+        INR  B
+        JMP  xtd2
+xtd3:   PUSH PSW
+        LDA  xtlz
+        ORA  B
+        STA  xtlz
+        JZ   xtd4
+        MOV  A,B
+        ADI  '0'
+        CALL oputc
+xtd4:   POP  PSW
+        RET
+xtlz:   .db  0
+xtnm:   .ds  13
+
+xtrds:  .db  'RDS      SYS'
+xttxt:   .db  '  текст - ',0
+xtsrch:  .db  ' Поиск: ',0
+xtnone:  .db  ' Текст не найден',0
+xtstp:   .db  ' Поиск прерван',0
+xtfnd1:  .db  ' Текст найден в файлах: ',0
+xtfnd2:  .db  0
+xtlen:   .db  0
+xtc1:    .db  0
+xtc2:    .db  0
+xtnf:    .db  0
+xtall:   .db  0
+xtstop:  .db  0
+xtusr:   .db  0
+xtcnt:   .db  0
+xtmk:    .dw  0
+xtov:    .dw  0
+xtst:    .dw  0
+xtdma:   .dw  0
+xtpat:   .ds  30
+xtfcb:   .ds  36
 
 ; Запись HL - строка пользователя? NZ - да (HL цел).
 kisusr: PUSH H

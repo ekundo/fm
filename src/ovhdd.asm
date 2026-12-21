@@ -28,14 +28,24 @@ NROWS   EQU  20
 
 ; ---- старт: НЖМД нет - подпись «7» (поиск) пустая; есть - выбранные в FM
 ; дискеты - обратно на A: и B: (CO hdinit0, каждый старт).
+; Подписи второго набора, которым нужно устройство: без дисководов и дискет
+; НЖМД (A:, B:) - «3» (копия дискеты) пустая, без НЖМД - «7» (поиск на нём).
 hboot:  CALL hwprb
+        LDA  DRVAB
+        CPI  'Y'
+        LXI  D,BAR2S3
+        CNZ  hbsp
         MVI  E,0
         CALL OS_HDG
         JNC  hb3
-        LXI  H,BAR2S7
+        LXI  D,BAR2S7
+hbsp:   LXI  H,tblank
         MVI  B,6
-hb0:    MVI  M,' '
+; B байт HL -> DE.
+hb0:    MOV  A,M
+        STAX D
         INX  H
+        INX  D
         DCR  B
         JNZ  hb0
         RET

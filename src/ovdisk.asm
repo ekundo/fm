@@ -19,6 +19,7 @@
         INCLUDE ../out/core.sym
         ORG  OVLWIN
         JMP  udel               ; 0 - СС+8 восстановление удалённого
+        JMP  dcopy              ; 1 - СС+3 копия дискеты
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -1158,6 +1159,508 @@ ul5:    POP  H
 ul8:    LXI  D,ufcb
         MVI  C,18
         JMP  ul1
+
+; ==== СС+3: копия дискеты ====================================================
+; Дискета панели - на дискету соседней панели, дорожка за дорожкой через BIOS
+; (записи по 128 байт, номер сектора - через SECTRAN). Только A: и B: (это и
+; дискеты винчестера). Геометрия - из DPB обоих дисков, должна совпасть:
+; дорожек OFF + (DSM + 1) * блок / SPT. Дорожка читается в WBUF целиком,
+; потом пишется; последняя запись дорожки - с C = 1 (буфер сектора BIOS - на
+; диск сразу). АР2 между дорожками - стоп. BIOS работает за спиной БДОС:
+; потом ф. 37 на оба диска и выбор BIOS - обратно на диск БДОС.
+dcopy:  CALL CURHIDE
+        LDA  DRVAB              ; ни дисководов, ни дискет НЖМД - подпись «3»
+        CPI  'Y'                ; пустая, клавиша - только сказать
+        LXI  H,tcnod
+        JNZ  umsg
+        LHLD 0001h              ; BIOS: WBOOT + n
+        SHLD dbios
+        LDA  ACTIVE
+        CALL PANPTR
+        MOV  A,M
+        STA  dsrc
+        LDA  ACTIVE
+        XRI  1
+        CALL PANPTR
+        MOV  A,M
+        STA  ddst
+        MOV  B,A
+        LDA  dsrc
+        CPI  2
+        JNC  dcab
+        CMP  B
+        JZ   dcab
+        MOV  A,B
+        CPI  2
+        JC   dc1
+dcab:   LXI  H,tcab
+        JMP  umsg
+dc1:    LDA  dsrc               ; дискеты НЖМД - секторами винчестера
+        CALL dhnum
+        SHLD dsn
+        LDA  ddst
+        CALL dhnum
+        SHLD ddn
+        MOV  A,H
+        ORA  L
+        LHLD dsn
+        JZ   dc1a
+        MOV  A,H
+        ORA  L
+        JNZ  dca
+dc1b:   LXI  H,tcmix
+        JMP  umsg
+dc1a:   MOV  A,H
+        ORA  L
+        JNZ  dc1b
+        LDA  dsrc               ; геометрия обоих
+        CALL ddpb
+        JC   dcerr
+        LXI  H,dgeo
+        LXI  D,dgeo2
+        MVI  B,10
+        CALL CPYB
+        LDA  ddst
+        CALL ddpb
+        JC   dcerr
+        LXI  H,dgeo
+        LXI  D,dgeo2
+        MVI  B,10
+dc2:    LDAX D
+        CMP  M
+        JNZ  dcdif
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  dc2
+        LHLD dspt               ; дорожка - в WBUF (12 КБ): SPT <= 96
+        MOV  A,H
+        ORA  A
+        JNZ  dcbig
+        MOV  A,L
+        CPI  97
+        JNC  dcbig
+        ORA  A
+        JZ   dcbig
+        CALL dntrk              ; дорожек
+        CALL dask
+        JNZ  dcend
+        LXI  H,0
+        SHLD dtrk
+dc3:    CALL dprog
+        CALL OS_KEY             ; АР2 - стоп
+        CPI  1Bh
+        JZ   dcstop
+        LDA  dsrc
+        MVI  B,0                ; чтение
+        CALL dtrack
+        JNZ  dcerr
+        LDA  ddst
+        MVI  B,1                ; запись
+        CALL dtrack
+        JNZ  dcerr
+        LHLD dtrk
+        INX  H
+        SHLD dtrk
+        XCHG
+        LHLD dntr
+        MOV  A,E
+        SUB  L
+        MOV  A,D
+        SBB  H
+        JC   dc3
+        CALL dfin
+        LXI  H,tcok
+        JMP  umsg
+dcstop: CALL dfin
+        LXI  H,tcstp
+        JMP  umsg
+dcerr:  CALL dfin
+        LXI  H,tcerr
+        JMP  umsg
+dcdif:  LXI  H,tcdif
+        JMP  umsg
+dcbig:  LXI  H,tcbig
+        JMP  umsg
+dcend:  JMP  oclr
+
+; HL - дискета НЖМД на диске A (0 - дисковод).
+dhnum:  MOV  E,A
+        CALL OS_HDG
+        RNC
+        LXI  H,0
+        RET
+
+; Дискеты НЖМД: каталог, данные и сектор метки (DCNT секторов от каталога)
+; портами ATA, по DCHNK секторов через WBUF. BIOS T-72 тут не годится: его
+; дорожки до OFF - хвост соседней дискеты. Буфер сектора ОС - на диск до
+; копии и заново после: назначить дискету приёмника ещё раз (T-72 - команда
+; «9», она сама сбрасывает буфер).
+DCNT    EQU  1569
+DCHNK   EQU  24
+dca:    XCHG                    ; та же дискета - мимо
+        LHLD ddn
+        MOV  A,L
+        CMP  E
+        JNZ  dca1
+        MOV  A,H
+        CMP  D
+        LXI  H,tcsame
+        JZ   umsg
+dca1:   LXI  H,(DCNT+DCHNK-1)/DCHNK
+        SHLD dntr
+        CALL dask
+        JNZ  dcend
+        CALL dreas
+        LXI  H,0
+        SHLD dtrk
+        SHLD dk
+dca2:   CALL dprog
+        CALL OS_KEY
+        CPI  1Bh
+        JZ   dcastp
+        LHLD dk                 ; сколько в этот раз
+        XCHG
+        LXI  H,DCNT
+        MOV  A,L
+        SUB  E
+        MOV  L,A
+        MOV  A,H
+        SBB  D
+        MOV  H,A
+        MOV  A,H
+        ORA  A
+        JNZ  dca3
+        MOV  A,L
+        CPI  DCHNK
+        JC   dca4
+dca3:   MVI  A,DCHNK
+dca4:   STA  dn
+        LHLD dsn
+        CALL dpos
+        CALL drw0
+        JNZ  dcaerr
+        LHLD ddn
+        CALL dpos
+        CALL drw1
+        JNZ  dcaerr
+        LDA  dn
+        MOV  E,A
+        MVI  D,0
+        LHLD dk
+        DAD  D
+        SHLD dk
+        LHLD dtrk
+        INX  H
+        SHLD dtrk
+        XCHG
+        LHLD dntr
+        MOV  A,E
+        SUB  L
+        MOV  A,D
+        SBB  H
+        JC   dca2
+        CALL dreas
+        CALL dfin
+        LXI  H,tcok
+        JMP  umsg
+dcastp: CALL dreas
+        CALL dfin
+        LXI  H,tcstp
+        JMP  umsg
+dcaerr: CALL dreas
+        CALL dfin
+        LXI  H,tcerr
+        JMP  umsg
+; HLBA - сектор dk дискеты HL.
+dpos:   CALL HDSEEK
+        LHLD dk
+        XCHG
+        JMP  HDADD
+; dn секторов: drw0 - прочесть в WBUF, drw1 - записать из WBUF. NZ - ошибка.
+drw0:   MVI  A,0
+        JMP  drw
+drw1:   MVI  A,1
+drw:    STA  dwr
+        LXI  H,WBUF
+        SHLD ddma
+        LDA  dn
+        STA  dcur
+drw2:   LHLD ddma
+        LDA  dwr
+        ORA  A
+        JNZ  drw3
+        CALL HDRD
+        JMP  drw4
+drw3:   CALL HDWR
+drw4:   RNZ
+        LHLD ddma
+        LXI  D,512
+        DAD  D
+        SHLD ddma
+        LXI  D,1
+        CALL HDADD
+        LXI  H,dcur
+        DCR  M
+        JNZ  drw2
+        XRA  A
+        RET
+; Дискету приёмника - на её диск ещё раз: буфер ОС - на диск / забыть.
+dreas:  LDA  ddst
+        MOV  E,A
+        LHLD ddn
+        JMP  OS_HDS
+; Вопрос «Копировать дискету A: на B: целиком? (Y/N)». Z - да.
+dask:   CALL oclr
+        LXI  H,tcq1
+        CALL oputs
+        LDA  dsrc
+        CALL dlet
+        LXI  H,tcq2
+        CALL oputs
+        LDA  ddst
+        CALL dlet
+        LXI  H,tcq3
+        CALL oputs
+        JMP  oyn
+
+; Конец: БДОС - заново про оба диска, выбор BIOS - на диск БДОС, панели.
+dfin:   LDA  dsrc
+        CALL dbit
+        PUSH H
+        LDA  ddst
+        CALL dbit
+        POP  D
+        DAD  D
+        XCHG
+        MVI  C,37
+        CALL BDOS
+        MVI  C,25
+        CALL BDOS
+        MOV  C,A
+        MVI  E,1
+        CALL dbsel
+        MVI  A,1
+        CALL ux2
+        XRA  A
+        CALL ux2
+        LDA  ACTIVE
+        STA  DPAN
+        MVI  A,1
+        JMP  HILITE
+; HL - бит диска A для ф. 37.
+dbit:   INR  A
+        LXI  H,1
+dbt1:   DCR  A
+        RZ
+        DAD  H
+        JMP  dbt1
+
+; DPB диска A - в dgeo (SPT, BSH, BLM, EXM, DSM, OFF; 10 байт) и XLT - в dxlt.
+; CY - диска нет.
+ddpb:   MOV  C,A
+        MVI  E,1                ; не «впервые»: T-72 тогда перевешивает дискету НЖМД на B:
+        CALL dbsel
+        MOV  A,H
+        ORA  L
+        STC
+        RZ
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG
+        SHLD dxlt
+        XCHG
+        LXI  D,9                ; DPH + 10 - DPB
+        DAD  D
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG                    ; HL - DPB
+        LXI  D,dgeo
+        MVI  B,7                ; SPT(2) BSH BLM EXM DSM(2)
+        CALL CPYB
+        LXI  D,6                ; DRM AL0 AL1 CKS(2) - мимо, OFF
+        DAD  D
+        LXI  D,dgeo+7
+        MVI  B,2
+        CALL CPYB
+        XRA  A
+        STA  dgeo+9
+        RET
+
+; dntr = OFF + ((DSM + 1) << BSH + SPT - 1) / SPT.
+dntrk:  LHLD ddsm
+        INX  H
+        LDA  dgeo+2             ; BSH
+dnt1:   DAD  H
+        DCR  A
+        JNZ  dnt1
+        XCHG                    ; DE - записей
+        LHLD dspt
+        DCX  H
+        DAD  D
+        XCHG                    ; DE - записей + SPT - 1
+        LXI  H,0
+dnt2:   PUSH H
+        LHLD dspt
+        MOV  A,E
+        SUB  L
+        MOV  E,A
+        MOV  A,D
+        SBB  H
+        MOV  D,A
+        POP  H
+        JC   dnt3
+        INX  H
+        JMP  dnt2
+dnt3:   XCHG
+        LHLD doff
+        DAD  D
+        SHLD dntr
+        RET
+
+; Дорожка dtrk диска A: B = 0 - прочесть в WBUF, 1 - записать из WBUF. NZ -
+; ошибка BIOS.
+dtrack: STA  dcur
+        MOV  A,B
+        STA  dwr
+        LDA  dcur
+        MOV  C,A
+        MVI  E,1
+        CALL dbsel
+        LHLD dtrk
+        MOV  B,H
+        MOV  C,L
+        MVI  A,1Bh              ; SETTRK
+        CALL dbios1
+        LXI  H,0
+        SHLD dsec
+        LXI  H,WBUF
+        SHLD ddma
+dtr1:   LHLD dsec               ; SECTRAN: BC - логический, DE - XLT
+        MOV  B,H
+        MOV  C,L
+        XCHG
+        LHLD dxlt
+        XCHG
+        MVI  A,2Dh
+        CALL dbios1
+        MOV  B,H
+        MOV  C,L
+        MVI  A,1Eh              ; SETSEC
+        CALL dbios1
+        LHLD ddma
+        MOV  B,H
+        MOV  C,L
+        MVI  A,21h              ; SETDMA
+        CALL dbios1
+        LHLD dsec               ; последняя на дорожке? C = 1
+        INX  H
+        XCHG
+        LHLD dspt
+        MOV  A,E
+        CMP  L
+        MVI  C,0
+        JNZ  dtr2
+        MOV  A,D
+        CMP  H
+        JNZ  dtr2
+        MVI  C,1
+dtr2:   LDA  dwr
+        ORA  A
+        MVI  A,24h              ; READ
+        JZ   dtr3
+        MVI  A,27h              ; WRITE
+dtr3:   CALL dbios1
+        ORA  A
+        RNZ
+        LHLD ddma
+        LXI  D,128
+        DAD  D
+        SHLD ddma
+        LHLD dsec
+        INX  H
+        SHLD dsec
+        XCHG
+        LHLD dspt
+        MOV  A,E
+        CMP  L
+        JNZ  dtr1
+        MOV  A,D
+        CMP  H
+        JNZ  dtr1
+        XRA  A
+        RET
+
+; SELDSK: C - диск, E - 0 впервые. HL - DPH.
+dbsel:  MVI  A,18h
+; Вызов BIOS: A - смещение от WBOOT, BC/DE - как BIOS ждёт.
+dbios1: PUSH D
+        LHLD dbios
+        MOV  E,A
+        MVI  D,0
+        DAD  D
+        POP  D
+        PCHL
+
+; Строка 23: «Дорожка NN из MM».
+dprog:  CALL oclr
+        LXI  H,tctrk
+        CALL oputs
+        LHLD dtrk
+        CALL dnum
+        LXI  H,tcof
+        CALL oputs
+        LHLD dntr
+        CALL dnum
+        JMP  SC_SHOW
+dnum:   XCHG
+        LXI  H,urb
+        CALL NUM3
+        MVI  M,0
+        LXI  H,urb
+        JMP  oputs
+dlet:   ADI  'A'
+        CALL oputc
+        MVI  A,':'
+        JMP  oputc
+
+tcnod:  .db  ' Дисководов нет',0
+tcab:   .db  ' Копия дискеты: на панелях A: и B:',0
+tcq1:   .db  ' Копировать дискету ',0
+tcq2:   .db  ' на ',0
+tcq3:   .db  ' целиком? (Y/N) ',0
+tctrk:  .db  ' Копия ',0
+tcmix:  .db  ' Копия дискеты: обе - дискеты винчестера или обе - дисководы',0
+tcsame: .db  ' Та же дискета',0
+tcof:   .db  ' из ',0
+tcok:   .db  ' Дискета скопирована',0
+tcstp:  .db  ' Копия прервана',0
+tcerr:  .db  ' Ошибка диска - копия не закончена',0
+tcdif:  .db  ' Дискеты разного формата',0
+tcbig:  .db  ' Дорожка не влезает в буфер',0
+dsrc:   .db  0
+ddst:   .db  0
+dsn:    .dw  0
+ddn:    .dw  0
+dk:     .dw  0
+dn:     .db  0
+dcur:   .db  0
+dwr:    .db  0
+dbios:  .dw  0
+dxlt:   .dw  0
+dtrk:   .dw  0
+dntr:   .dw  0
+dsec:   .dw  0
+ddma:   .dw  0
+dgeo:
+dspt:   .dw  0
+        .db  0,0,0
+ddsm:   .dw  0
+doff:   .dw  0
+        .db  0
+dgeo2:  .ds  10
 
 ttitle: .db  ' Удаленные файлы ',0
 tnone:  .db  ' Удаленных файлов нет',0
