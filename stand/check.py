@@ -79,7 +79,7 @@ def hexmany(b, n):
 
 
 FILL = {'t72': bytes(24 * 1024), 'rds': bytes(8 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
-FILL2 = {'t72': bytes(34 * 1024)}                          # ... и двух кусков FM.EDT
+FILL2 = {'t72': bytes(63 * 1024)}                          # на C: меньше двух ячеек FM.EDT (2 КБ)
 
 
 class S:
@@ -621,7 +621,7 @@ SCEN = [
     # FM после удаления строит карты заново: FM.SWP - новый, ~80 кадров
     S('swp-del', [(0, 'Down')] + [(10, 'Down')] * 8 + [(30, '8'), (60, 'Left'), (40, 'Return'), (400, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:30000]}, os_=('t72',), wait=150),
+      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('t72',), wait=150),
     S('swp-del', [(0, 'Down')] + [(10, 'Down')] * 10 + [(30, '8'), (60, 'Left'), (40, 'Return'), (400, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
       [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('rds',), wait=150),
@@ -654,7 +654,7 @@ SCEN = [
     # она была бы «не копией»), прочие файлы целы
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
       [(23, 'Диск полный')], c=False,
-      files={'B.DAT': {'t72': _R.randbytes(60 * 1024), 'rds': _R.randbytes(42 * 1024)}},
+      files={'B.DAT': {'t72': _R.randbytes(80 * 1024), 'rds': _R.randbytes(42 * 1024)}},
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],

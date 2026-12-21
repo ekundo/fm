@@ -29,7 +29,7 @@ import zipfile
 
 FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(FM, 'out')
-VERSION = '0.9-rc'               # и в шапке doc/FM.HLP.txt
+VERSION = '0.9-beta'               # и в шапке doc/FM.HLP.txt
 BUILDS = {
     'f': 'два НГМД и два квазидиска',
     'h': 'НЖМД и два квазидиска, без НГМД',
@@ -62,7 +62,7 @@ def sub(path, text):
 
 
 def readme(v):
-    return '''FM %s - файловый менеджер для "Вектора-06Ц", сборка для os-t72%s.rom
+    return '''File Manager (FM) %s - файловый менеджер для "Вектора-06Ц", сборка для os-t72%s.rom
 (%s)
 
   v06x --rom os-t72%s.rom --fdd fm-t72%s.fdd --edd fm-t72%s.edd
@@ -86,8 +86,14 @@ FM с комплектом, софт для FM.MNU и FM.EXT и RDS.COM - RDS 3.
 os-t72%s.rom - МикроДОС T-72, сборка ImproverX от 17.09.2026 (GPLv3).
 На более старых T-72 нет таблицы оборудования, и FM не видит винчестер.
 
-Это предварительный выпуск: проверен в эмуляторах, копия дискеты
-через виртуальный дисковод ComboLite на плате еще не проверялась.
+ЭТО БЕТА: программа новая и еще не обкатана. FM копирует, удаляет и
+переписывает файлы и дискеты целиком, и ошибка в таком месте может
+испортить данные. Прежде чем работать с FM на важных дисках, сделайте их
+резервные копии: дискеты скопируйте, образы с винчестера ComboLite
+перепишите на компьютер.
+
+Проверено в эмуляторах. Копия дискеты через виртуальный дисковод
+ComboLite на плате еще не проверялась.
 ''' % (VERSION, v, BUILDS[v], v, v, v, v, v, v)
 
 
@@ -99,6 +105,9 @@ def main():
     for n in DIST + ['FM.ZGR']:
         if not os.path.exists(os.path.join(OUT, n)):
             sys.exit('нет out/%s: сначала python3 build.py' % n)
+    for p in ('src/ovset.asm', 'doc/FM.HLP.txt'):
+        if 'File Manager ' + VERSION not in open(os.path.join(FM, p), encoding='utf-8').read():
+            sys.exit('%s: нет «File Manager %s» - версия разошлась' % (p, VERSION))
     os.makedirs(a.dest, exist_ok=True)
     work = os.path.join(a.dest, '.build')
     shutil.rmtree(work, ignore_errors=True)

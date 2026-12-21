@@ -320,9 +320,7 @@ sbuf:   .ds  16
 ; сообщение, недописанный файл долой, остальной список - мимо.
 finst:  LDA  ARGH
         STA  ifd
-        ADI  'A'-1
-        STA  minsd
-        LXI  D,mins
+        LXI  D,mins             ; холодный запуск - баннер, как у CO (версия, автор)
         MVI  C,9
         CALL BDOS
         CALL USER0
@@ -568,8 +566,12 @@ izfull: LHLD isp                ; файл списка не влез: его д
         JMP  iz9
 iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT','FM      SCR'
-mins:   .db  'FM: копирую FM на '
-minsd:  .db  'C:',13,10,'$'
+; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
+; сверяет)
+mins:   .db  13,10,'File Manager 0.9-beta',13,10
+        .db  'Е. Кундо, 2026',13,10,13,10
+        .db  'Бета: программа новая. Прежде чем работать',13,10
+        .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'
 mfull:  .db  'FM: нет места',13,10,'$'
 mzful:  .db  'FM: нет места - FM.ZGR не до конца',13,10,'$'
 tzgr:   .db  'FM      ZGR'
