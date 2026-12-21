@@ -1191,15 +1191,7 @@ hmode:  .db  0                  ; 0 - список дискет, 1 - наход�
 ; SET 20 - дисковод на букву панели. Потом на этой букве - 0000 «Дисковод»:
 ; образ виден сразу. Канала нет (LSR & 9Eh не 0: пустая шина - FFh) -
 ; клавиши нет.
-VPDAT   EQU  28h
-VPIER   EQU  29h
-VPFCR   EQU  2Ah
-VPLCR   EQU  2Bh
-VPMCR   EQU  2Ch
-VPLSR   EQU  2Dh
-
-hvset:  IN   VPLSR
-        ANI  9Eh
+hvset:  CALL vcprb
         LXI  H,tvfd
         JZ   hvs1
         LXI  H,tblank
@@ -1234,61 +1226,18 @@ hmount: LDA  hmode
         LXI  H,tvwait
         CALL oputs
         CALL SC_SHOW
-        XRA  A                  ; порт: без прерываний, 8N1, DTR и RTS
-        OUT  VPIER
-        MVI  A,3
-        OUT  VPLCR
-        OUT  VPMCR
-        MVI  A,6                ; очистка, AT*CL - кадры
-        OUT  VPFCR
-        LXI  H,tatcl
-hm1:    MOV  A,M
-        ORA  A
-        JZ   hm2
-        CALL hvtx
-        INX  H
-        JMP  hm1
-hm2:    LDA  hvno               ; 0000 «Дисковод» - виртуальный долой:
+        CALL vcopen
+        LDA  hvno               ; 0000 «Дисковод» - виртуальный долой:
         ORA  A                  ; SET 20 = 0, на букве - физический
         JZ   hm4
-        MVI  A,1                ; FILE 1, N-1 -> имя
-        STA  hvq
-        MVI  A,11h
-        MVI  B,2
-        CALL hvreq
-        JC   hmerr
-        LDA  hvrl               ; имя - за статусом и числом образов
-        SUI  2
-        JC   hmerr
-        JZ   hmerr
-        MOV  B,A
-        INR  B                  ; STRSET 3, имя
-        MVI  A,3
-        STA  hvq
-        LXI  H,hvr+2
-        LXI  D,hvq+1
-        MOV  C,B
-        DCR  C
-hm3:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  C
-        JNZ  hm3
-        MVI  A,10h
-        CALL hvreq
+        MOV  L,A
+        CALL vcimg
         JC   hmerr
         LDA  hdisk              ; SET: поле 20 (буква дисковода) - A: 1, B: 2
         INR  A
-hm4:    STA  hvq+1
-        MVI  A,20
-        STA  hvq
-        MVI  A,03h
-        MVI  B,2
-        CALL hvreq
+hm4:    CALL vclet
         JC   hmerr
-        MVI  A,6                ; очистка - снова модем
-        OUT  VPFCR
+        CALL vcclos
         CALL oclr
         LDA  hvno               ; та же дискета на другой букве - обмен
         MOV  L,A
@@ -1297,147 +1246,12 @@ hm4:    STA  hvq+1
         CALL hswap
         LXI  H,0                ; на букве - дисковод
         JMP  hset
-hmerr:  MVI  A,6
-        OUT  VPFCR
+hmerr:  CALL vcclos
         CALL oclr
         LXI  H,tverr
         CALL oputs
         JMP  hloop
 tvwait: .db  ' ComboLite: привод...',0
 tverr:  .db  ' ComboLite не ответил или не принял образ',0
-tatcl:  .db  'AT*CL',13,0
 
-; Запрос A с B байтами из hvq; ответ - hvrl, hvr (hvr+0 - статус). CY -
-; нет ответа (около 8 с) или статус не 0.
-hvreq:  STA  hvop
-        MOV  A,B
-        STA  hvql
-        LXI  H,hvseq
-        INR  M
-        MVI  A,0A5h
-        CALL hvtx
-        LDA  hvseq
-        MOV  C,A
-        CALL hvtx
-        LDA  hvop
-        CALL hvtxs
-        LDA  hvql
-        CALL hvtxs
-        LXI  H,hvq
-        LDA  hvql
-        MOV  B,A
-hq1:    MOV  A,B
-        ORA  A
-        JZ   hq2
-        MOV  A,M
-        CALL hvtxs
-        INX  H
-        DCR  B
-        JMP  hq1
-hq2:    MOV  A,C
-        CALL hvtx
-        MVI  C,8                ; первый байт - до ~8 с
-hq3:    LXI  D,0
-hq4:    IN   VPLSR
-        RRC
-        JC   hq5
-        DCX  D
-        MOV  A,D
-        ORA  E
-        JNZ  hq4
-        DCR  C
-        JNZ  hq3
-        STC
-        RET
-hq5:    CALL hvrx               ; кадр: A5 seq op len data sum
-        RC
-        CPI  0A5h
-        JNZ  hq5
-        CALL hvrx
-        RC
-        MOV  D,A                ; seq
-        MOV  C,A
-        CALL hvrx
-        RC
-        ADD  C
-        MOV  C,A
-        CALL hvrx
-        RC
-        CPI  33
-        JNC  hq5
-        STA  hvrl
-        MOV  B,A
-        ADD  C
-        MOV  C,A
-        LXI  H,hvr
-        MOV  A,B
-        ORA  A
-        JZ   hq7
-hq6:    CALL hvrx
-        RC
-        MOV  M,A
-        INX  H
-        ADD  C
-        MOV  C,A
-        DCR  B
-        JNZ  hq6
-hq7:    CALL hvrx
-        RC
-        CMP  C
-        JNZ  hq5
-        LDA  hvseq
-        CMP  D
-        JNZ  hq5                ; чужой ответ (остаток прошлой программы)
-        LDA  hvrl
-        ORA  A
-        STC
-        RZ
-        LDA  hvr                ; статус VS_OK
-        ORA  A
-        RZ
-        STC
-        RET
-
-hvtxs:  PUSH PSW
-        ADD  C
-        MOV  C,A
-        POP  PSW
-; Байт в канал: ждём «есть место» (около секунды). Регистры целы.
-hvtx:   PUSH D
-        PUSH PSW
-        LXI  D,0
-hvt1:   IN   VPLSR
-        ANI  20h
-        JNZ  hvt2
-        DCX  D
-        MOV  A,D
-        ORA  E
-        JNZ  hvt1
-hvt2:   POP  PSW
-        OUT  VPDAT
-        POP  D
-        RET
-; Байт из канала в A; CY - около секунды ничего.
-hvrx:   PUSH D
-        LXI  D,0
-hvr1:   IN   VPLSR
-        RRC
-        JC   hvr2
-        DCX  D
-        MOV  A,D
-        ORA  E
-        JNZ  hvr1
-        POP  D
-        STC
-        RET
-hvr2:   IN   VPDAT
-        POP  D
-        ORA  A
-        RET
-hvno:   .db  0
-hvseq:  .db  0
-hvop:   .db  0
-hvql:   .db  0
-hvrl:   .db  0
-hvq:    .ds  33
-hvr:    .ds  33
+        INCLUDE vchan.inc

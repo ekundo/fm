@@ -86,8 +86,9 @@ def main():
     edd = os.path.join(d, 'e.edd')
     shutil.copy(os.path.join(BASE, 'co-t72.edd'), edd)
     shutil.copy(a.afdd or os.path.join(BASE, 'co-t72.fdd'), os.path.join(d, 'a.fdd'))
+    # SAVEASM.COM - место под рост FM.OVL (на 2026-12-21 338 записей)
     for n in ('CO.SCR', 'RUND.COM', 'MEDIT.COM', 'MEDIT.HLP', 'VDE.COM', 'VDE.QRF',
-              'DEMO.PK2', 'ARC2.COM', 'CO.HLP'):
+              'DEMO.PK2', 'ARC2.COM', 'CO.HLP', 'SAVEASM.COM'):
         subprocess.run([sys.executable, KDIMG, 'del', edd, n],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if a.os == 'rds':                   # RDS.COM занимает 14 КБ: место под большие файлы сценариев

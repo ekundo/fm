@@ -95,12 +95,21 @@ def main():
     # заставка: звёздное небо (scr/stars.asm), FM запускает её как C:FM.SCR
     asm(os.path.join('..', 'scr', 'stars.asm'), os.path.join(OUT, 'stars.bin'))
     shutil.copy(os.path.join(OUT, 'stars.bin'), os.path.join(OUT, 'FM.SCR'))
-    # дискета поставки: все файлы FM на пустой дискете 800 КБ
+    # дискета поставки: все файлы FM на дискете 800 КБ. Загрузочная: на
+    # системных дорожках - T-72 hx (дисководы, НЖМД, два квазидиска; с
+    # таблицей оборудования FFC9, без неё FM не видит НЖМД), описатель - с
+    # подлинной дискеты base/co-t72.fdd (tools/sysfdd.py). RDS 3.10 - файлом
+    # RDS.COM: запуск из T-72 командой RDS.
     fdd = os.path.join(OUT, 'fm.fdd')
     cpm = [sys.executable, os.path.join(FM, 'tools', 'cpmimg.py'), '--geom', 'fdd']
     if os.path.exists(fdd):
         os.remove(fdd)
     subprocess.run(cpm + ['create', fdd], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, os.path.join(FM, 'tools', 'sysfdd.py'), fdd,
+                    os.path.join(FM, 'base', 't72', 'os-t72hx.rom'),
+                    '--base', os.path.join(FM, 'base', 'co-t72.fdd')], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(cpm + ['put', fdd, os.path.join(FM, 'base', 'rds310.rom'), 'RDS.COM'],
+                   check=True, stdout=subprocess.DEVNULL)
     # FM.ZGR - список, что FM переносит в дом с дискеты вслед за собой (как
     # CO.ZGR): на дискете поставки, сам в дом не переносится
     for n in DIST + ['FM.ZGR']:

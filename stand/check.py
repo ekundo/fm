@@ -93,7 +93,7 @@ class S:
     def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
-                 args='', vblit=False, touch=(), strict=False, out=None, env=None):
+                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -116,6 +116,8 @@ class S:
         self.strict = strict                # --fsck: изменение файла (не новый) - ошибка
         self.out = out or {}                # --fsck: {«C:0:A.TXT»: байты} - файл после прогона
         self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
+        self.bfdd = bfdd                    # второй дисковод B: с пустой дискетой; после прогона
+                                            # B: должна совпасть с A: байт в байт (СС+3)
 
 
 SCEN = [
@@ -669,8 +671,9 @@ SCEN = [
     S('ss7-nohd', [(0, ss('7'))], [(23, 'Винчестера нет'), (0, 'Диск  C')]),
     # СС+9 - новый файл (было СС+8); СС+3, СС+6 - пока ничего
     S('ss9-new', [(0, ss('9'))], [(23, 'Имя нового файла')], files={'A.TXT': LINES}, wait=60),
-    S('ss36', [(0, ss('3')), (60, ss('6')), (60, 'Down')], [(0, 'Диск  C'), (24, '1Помощь')],
-      absent=[(23, 'По типу')], files={'A.TXT': LINES}, junk=True, wait=60),
+    # СС+6 (поиск текста) и АР2 на вопросе - назад к панели, первый набор клавиш
+    S('ss36', [(0, ss('6')), (60, 'Escape'), (60, 'Down')], [(0, 'Диск  C'), (24, '1Помощь')],
+      absent=[(23, 'текст -'), (23, 'По типу')], files={'A.TXT': LINES}, junk=True, wait=60),
     S('sysprm', [(0, '9')], [(23, 'Р.копир.  Диск"B"  Сорт.  Экран  Р.DIR')]),
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
     S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон 00  Символы 38  Пауза 0F')], c=False,
@@ -740,6 +743,21 @@ SCEN = [
                 (200, 'Tab'), (60, ss('3')), (60, 'Y')],
       [(23, 'Дискета скопирована'), (1, '═ 0002 ПРОВЕРКА ═')], absent=[(None, 'B        COM')],
       hdd=True, c=False, wait=1400),
+    # СС+3 между двумя дисководами: A: на пустую B: дорожками BIOS, B: после -
+    # байт в байт A: (вместе со служебными дорожками)
+    S('dcopy-fdd', [(0, '7'), (60, 'Left'), (30, 'Return'), (150, 'Tab'), (40, ss('3')), (60, 'Y')],
+      [(23, 'Дискета скопирована')], bfdd=True, wait=9000),
+    # дисковод и дискета винчестера без ComboLite - копия без служебных
+    # дорожек: 0001 с A: на пустую дискету дисковода B: (0000) - на B: A.TXT
+    S('dcopy-mix', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
+                    (5, '0'), (5, '0'), (5, 'Return'), (200, 'Tab'), (60, ss('3')), (60, 'Y')],
+      [(23, 'Дискета скопирована без служебных дорожек'), (3, '║A        TXT')], hdd=True, c=False,
+      bfdd='blank', wait=6000),
+    # обратно: пустая дискета дисковода B: на 0001 - на A: файлов нет
+    S('dcopy-mix2', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
+                     (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
+      [(23, 'Дискета скопирована без служебных дорожек'), (0, 'Диск  A Файлов   0')], hdd=True, c=False,
+      bfdd='blank', wait=6000),
     # СС+3 с панели C: - отказ без вопроса
     S('dcopy-c', [(0, ss('3'))], [(23, 'Копия дискеты: на панелях A: и B:')], absent=[(23, 'Y/N')]),
     # АР2 посреди копии - стоп, «Копия прервана»; N на вопрос - ничего
@@ -883,6 +901,12 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             subprocess.run([sys.executable, os.path.join(FM, 'tools', 'kdimg.py'), 'format', e2],
                            check=True, stdout=subprocess.DEVNULL)
         cmd += ['--v06x-arg=--edd', '--v06x-arg=' + e2]
+    if sc.bfdd:
+        import cpmimg
+        bf = os.path.join(d, 'b.fdd')
+        subprocess.run([sys.executable, cpmimg.__file__, '--geom', 'fdd', 'create', bf],
+                       check=True, stdout=subprocess.DEVNULL)
+        cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
     files = os.path.join(d, 'files')
     os.makedirs(files, exist_ok=True)
     for n, data in sc.files.items():
@@ -928,6 +952,13 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         hit = f in ft[row] if row is not None else any(f in s for s in ft)
         if hit:
             bad.append('лишнее «%s»%s' % (sub, '' if row is None else ' в строке %d' % row))
+    if sc.bfdd is True:
+        ia = open(os.path.join(d, 'a.fdd'), 'rb').read()
+        ib = open(os.path.join(d, 'b.fdd'), 'rb').read()
+        if ia != ib:
+            n = min(len(ia), len(ib))
+            k = next((i for i in range(n) if ia[i] != ib[i]), n)
+            bad.append('B: не равна A: (%d и %d байт, первое отличие - байт %d)' % (len(ia), len(ib), k))
     return not bad, bad, text, d
 
 

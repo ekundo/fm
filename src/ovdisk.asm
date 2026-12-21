@@ -1169,6 +1169,8 @@ ul8:    LXI  D,ufcb
 ; диск сразу). АР2 между дорожками - стоп. BIOS работает за спиной БДОС:
 ; потом ф. 37 на оба диска и выбор BIOS - обратно на диск БДОС.
 dcopy:  CALL CURHIDE
+        XRA  A
+        STA  dvon
         LDA  DRVAB              ; ни дисководов, ни дискет НЖМД - подпись «3»
         CPI  'Y'                ; пустая, клавиша - только сказать
         LXI  H,tcnod
@@ -1208,12 +1210,11 @@ dc1:    LDA  dsrc               ; дискеты НЖМД - секторами �
         MOV  A,H
         ORA  L
         JNZ  dca
-dc1b:   LXI  H,tcmix
-        JMP  umsg
+        JMP  dc1b               ; дисковод -> дискета НЖМД
 dc1a:   MOV  A,H
         ORA  L
         JNZ  dc1b
-        LDA  dsrc               ; геометрия обоих
+dc1g:   LDA  dsrc               ; геометрия обоих
         CALL ddpb
         JC   dcerr
         LXI  H,dgeo
@@ -1243,9 +1244,26 @@ dc2:    LDAX D
         ORA  A
         JZ   dcbig
         CALL dntrk              ; дорожек
+        LHLD dspt               ; 800 КБ МикроДОС: по DPB выходит 165 (DSM
+        MOV  A,H                ; на блок дальше конца), а дискета - 82
+        ORA  A                  ; цилиндра, 164 дорожки: 165-я - ошибка диска
+        JNZ  dc2b
+        MOV  A,L
+        CPI  40
+        JNZ  dc2b
+        LHLD dntr
+        LXI  D,-164
+        DAD  D
+        JNC  dc2b
+        LXI  H,164
+        SHLD dntr
+dc2b:
+        LDA  dvon               ; через виртуальный дисковод - уже спросили
+        ORA  A
+        JNZ  dc2a
         CALL dask
         JNZ  dcend
-        LXI  H,0
+dc2a:        LXI  H,0
         SHLD dtrk
 dc3:    CALL dprog
         CALL OS_KEY             ; АР2 - стоп
@@ -1269,19 +1287,195 @@ dc3:    CALL dprog
         MOV  A,D
         SBB  H
         JC   dc3
-        CALL dfin
+        CALL dvfin
         LXI  H,tcok
         JMP  umsg
-dcstop: CALL dfin
+dcstop: CALL dvfin
         LXI  H,tcstp
         JMP  umsg
-dcerr:  CALL dfin
+dcerr:  CALL dvfin
         LXI  H,tcerr
         JMP  umsg
-dcdif:  LXI  H,tcdif
+dcdif:  CALL dvchk
+        LXI  H,tcdif
         JMP  umsg
-dcbig:  LXI  H,tcbig
+dcbig:  CALL dvchk
+        LXI  H,tcbig
         JMP  umsg
+
+; Дисковод и дискета НЖМД (оцифровка дискеты и запись образа): дискету НЖМД
+; ставим в виртуальный дисковод ComboLite на её же букву (как «5» в списке
+; дискет), на букве - 0000 «Дисковод», и дальше - как два дисковода: дорожки
+; через BIOS, весь образ .fdd со служебными дорожками. В конце виртуальный
+; дисковод снимается, на букву - снова дискета НЖМД. Пока образ в дисководе,
+; плата не даёт писать в него через винт, поэтому буфер ОС сбрасывается до
+; монтирования (OS_HDS 0). Без платы - отказ. Виртуальный дисковод на другой
+; букве - там образ, а не настоящая дискета: отказ.
+dc1b:   LHLD dsn
+        LDA  dsrc
+        MOV  B,A
+        MOV  A,H
+        ORA  L
+        JNZ  dcv1
+        LHLD ddn
+        LDA  ddst
+        MOV  B,A
+dcv1:   SHLD dvn
+        MOV  A,B
+        STA  dvd
+        CALL dask
+        JNZ  dcend
+        CALL vcprb              ; платы нет - без служебных дорожек
+        JNZ  dcf
+        LHLD dvn                ; FILE называет только 1..256
+        MOV  A,H
+        ORA  A
+        JZ   dcv2
+        DCR  A
+        ORA  L
+        JNZ  dcf
+dcv2:
+        CALL oclr
+        LXI  H,tcvw
+        CALL oputs
+        CALL SC_SHOW
+        CALL vcopen
+        CALL vcgetl
+        JC   dcvno
+        ORA  A
+        JZ   dcv3
+        MOV  B,A
+        LDA  dvd
+        INR  A
+        CMP  B
+        JNZ  dcvf               ; виртуальный дисковод занят - без него
+dcv3:   MVI  A,1
+        STA  dvon
+        LDA  dvd                ; буфер ОС - на диск, на букве - дисковод
+        MOV  E,A
+        LXI  H,0
+        CALL OS_HDS
+        LHLD dvn
+        CALL vcimg
+        JC   dcvbad
+        LDA  dvd
+        INR  A
+        CALL vclet
+        JC   dcvbad
+        CALL vcclos
+        JMP  dc1g
+dcvf:   CALL vcclos
+        JMP  dcf
+dcvno:  LXI  H,tcverr
+dcvm:   PUSH H
+        CALL vcclos
+        POP  H
+        JMP  umsg
+dcvbad: CALL vcclos
+        CALL dvfin
+        LXI  H,tcverr
+        JMP  umsg
+; Без виртуального дисковода (платы нет или он занят другой буквой): только
+; файловая часть. Дорожки 8..163 дисковода (формат 800 КБ: SPT 40, OFF 8) -
+; через BIOS, у дискеты НЖМД те же байты - с первого сектора каталога, по 10
+; секторов на дорожку портами ATA. Служебные дорожки дисковода и сектор метки
+; дискеты НЖМД остаются у приёмника прежними. Буфер ОС дискеты НЖМД - на диск
+; до копии и забыть после (назначить её ещё раз).
+dcf:    LDA  dvd
+        XRI  1
+        CALL ddpb
+        JC   dcerr
+        LHLD dspt
+        MOV  A,H
+        ORA  A
+        JNZ  dcdif
+        MOV  A,L
+        CPI  40
+        JNZ  dcdif
+        LHLD doff
+        MOV  A,H
+        ORA  A
+        JNZ  dcdif
+        MOV  A,L
+        CPI  8
+        JNZ  dcdif
+        CALL dfreas
+        LXI  H,164
+        SHLD dntr
+        LXI  H,0
+        SHLD dk
+        LXI  H,8
+        SHLD dtrk
+dcf1:   CALL dprog
+        CALL OS_KEY
+        CPI  1Bh
+        JZ   dcfstp
+        MVI  A,10
+        STA  dn
+        LDA  dvd
+        MOV  B,A
+        LDA  dsrc
+        CMP  B
+        JZ   dcf2
+        MVI  B,0                ; дисковод -> НЖМД
+        CALL dtrack
+        JNZ  dcferr
+        LHLD dvn
+        CALL dpos
+        CALL drw1
+        JNZ  dcferr
+        JMP  dcf3
+dcf2:   LHLD dvn                ; НЖМД -> дисковод
+        CALL dpos
+        CALL drw0
+        JNZ  dcferr
+        LDA  ddst
+        MVI  B,1
+        CALL dtrack
+        JNZ  dcferr
+dcf3:   LHLD dk
+        LXI  D,10
+        DAD  D
+        SHLD dk
+        LHLD dtrk
+        INX  H
+        SHLD dtrk
+        MOV  A,L
+        CPI  164
+        JC   dcf1
+        LXI  H,tcfok
+        JMP  dcf9
+dcfstp: LXI  H,tcstp
+        JMP  dcf9
+dcferr: LXI  H,tcerr
+dcf9:   PUSH H
+        CALL dfreas
+        CALL dfin
+        POP  H
+        JMP  umsg
+dfreas: LDA  dvd
+        MOV  E,A
+        LHLD dvn
+        JMP  OS_HDS
+
+; Конец копии через виртуальный дисковод - снять его, вернуть дискету НЖМД.
+dvchk:  LDA  dvon
+        ORA  A
+        RZ
+dvfin:  LDA  dvon
+        ORA  A
+        JZ   dfin
+        XRA  A
+        STA  dvon
+        CALL vcopen
+        XRA  A
+        CALL vclet
+        CALL vcclos
+        LDA  dvd
+        MOV  E,A
+        LHLD dvn
+        CALL OS_HDS
+        JMP  dfin
 dcend:  JMP  oclr
 
 ; HL - дискета НЖМД на диске A (0 - дисковод).
@@ -1538,15 +1732,21 @@ dtrack: STA  dcur
         SHLD dsec
         LXI  H,WBUF
         SHLD ddma
-dtr1:   LHLD dsec               ; SECTRAN: BC - логический, DE - XLT
-        MOV  B,H
+dtr1:   LHLD dxlt               ; таблицы нет - физический = логический + 1:
+        MOV  A,H                ; SECTRAN T-72 читает таблицу и по адресу 0
+        ORA  L                  ; (XLT у неё 0), SETSEC считает с 1
+        LHLD dsec
+        INX  H
+        JZ   dtr1a
+        DCX  H
+        MOV  B,H                ; SECTRAN: BC - логический, DE - XLT
         MOV  C,L
         XCHG
         LHLD dxlt
         XCHG
         MVI  A,2Dh
         CALL dbios1
-        MOV  B,H
+dtr1a:  MOV  B,H
         MOV  C,L
         MVI  A,1Eh              ; SETSEC
         CALL dbios1
@@ -1632,7 +1832,9 @@ tcq1:   .db  ' Копировать дискету ',0
 tcq2:   .db  ' на ',0
 tcq3:   .db  ' целиком? (Y/N) ',0
 tctrk:  .db  ' Копия ',0
-tcmix:  .db  ' Копия дискеты: обе - дискеты винчестера или обе - дисководы',0
+tcvw:   .db  ' ComboLite: привод...',0
+tcverr: .db  ' ComboLite не ответил или не принял образ',0
+tcfok:  .db  ' Дискета скопирована без служебных дорожек',0
 tcsame: .db  ' Та же дискета',0
 tcof:   .db  ' из ',0
 tcok:   .db  ' Дискета скопирована',0
@@ -1640,6 +1842,9 @@ tcstp:  .db  ' Копия прервана',0
 tcerr:  .db  ' Ошибка диска - копия не закончена',0
 tcdif:  .db  ' Дискеты разного формата',0
 tcbig:  .db  ' Дорожка не влезает в буфер',0
+dvon:   .db  0                  ; 1 - копия через виртуальный дисковод
+dvd:    .db  0                  ; его буква (0 A:, 1 B:)
+dvn:    .dw  0                  ; и дискета НЖМД, что на ней была
 dsrc:   .db  0
 ddst:   .db  0
 dsn:    .dw  0
@@ -1695,3 +1900,5 @@ ulp:    .dw  0
 uk:     .db  0
 ufcb:   .ds  36
 urb:    .ds  40
+
+        INCLUDE vchan.inc
