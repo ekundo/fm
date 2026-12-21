@@ -8,7 +8,7 @@ opos:   STA  ocx
 oputs:  MVI  A,R_CMD
 oputr:  PUSH H                  ; HL - строка, A - роль; ocx - за ней
         PUSH PSW
-        MVI  A,1                ; первая клавиша на панели его сотрёт
+        MVI  A,1                ; первую клавишу на панели - стереть его
         STA  MSG23
         LDA  ocx
         MOV  E,A

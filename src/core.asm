@@ -201,12 +201,12 @@ MAIN:   LDA  CLACT          ; набирается строка - клавиши
         STA  CLACT
 mn0:    CALL PKEY
         STA  LASTK
-        LXI  H,MSG23            ; сообщение в строке 23 - долой по любой
-        MOV  A,M                ; клавише (поле пусто: CLACT = 0)
-        MVI  M,0
-        ORA  A
-        CNZ  CLCLR
-        LDA  LASTK
+        LXI  H,MSG23            ; сообщение в строке 23: клавиша его только
+        MOV  B,M                ; стирает и пропадает, как ошибки CO (0D44,
+        MVI  M,0                ; затем 0FE0)
+        INR  B
+        DCR  B
+        JNZ  clesc
         MOV  B,A
         LDA  BARSET
         CPI  2
