@@ -61,6 +61,21 @@ _R = random.Random(5)
 SZ = {'A0.DAT': b'', 'A1.DAT': _R.randbytes(128), 'A2.DAT': _R.randbytes(16384),
       'A3.DAT': _R.randbytes(16512)}
 
+def hexat(a, digs):
+    """hex-правка: СТР, адрес, ВК, цифры."""
+    return [(50, 'F8')] + [(20, c) for c in '%X' % a] + \
+        [(10, 'Return'), (60, digs[0])] + [(5, c) for c in digs[1:]]
+
+
+def hexmany(b, n):
+    b = bytearray(b)
+    p = 0
+    for i in range(n):
+        b[p] = 0x41 if i == 0 else 0x42 + (i - 1) % 8
+        p += 337
+    return bytes(b)
+
+
 FILL = {'t72': bytes(24 * 1024), 'rds': bytes(8 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
 FILL2 = {'t72': bytes(38 * 1024)}                          # ... и двух кусков FM.EDT
 
@@ -219,6 +234,21 @@ SCEN = [
     S('hex-save', [(0, '4'), (150, 'X'), (20, 'F5'), (40, 'Y')],
       [(0, ' Hex  '), (0, 'Адрес 00001'), (1, '00000     58 30 30 31')],
       files={'A.TXT': LINES}, out={'C:0:A.TXT': b'X' + LINES}, wait=300),
+    # правки в 12 записях подряд по страницам (F4 - курсор на 336 байт), запись F2
+    S('hex-many', [(0, '4'), (150, 'F5'), (150, '4'), (10, '1')] +
+      sum([[(10, 'F4'), (80, '4'), (20, chr(0x32 + i % 8))] for i in range(11)], []) +
+      [(20, 'F2'), (200, 'Escape')],
+      [(None, 'A        TXT')], files={'A.TXT': MID}, out={'C:0:A.TXT': hexmany(MID, 12)}, wait=200),
+    # цифры через 3 кадра - ни одна не теряется
+    S('hex-fast', [(0, '4'), (150, 'F5'), (150, '4')] + [(3, c) for c in '1424344454647'] + [(20, 'F2'), (200, 'Escape')],
+      [(None, 'A        TXT')], files={'A.TXT': LINES}, out={'C:0:A.TXT': b'ABCDEFG' + LINES[7:]}, wait=200),
+    # хранилище правок - 86 записей: 87-я - «Много правок», F2 пишет 86, потом и 87-ю
+    S('hex-full', [(0, '4'), (150, 'F5'), (150, 'F1')] + sum([hexat(k * 128, '41') for k in range(87)], []) +
+      [(60, 'F2')] + hexat(86 * 128, '41') + [(60, 'F2'), (100, 'Escape')],
+      [(None, 'A        TXT')], files={'A.TXT': MID},
+      out={'C:0:A.TXT': bytes(0x41 if i % 128 == 0 and i < 87 * 128 else c for i, c in enumerate(MID))}, wait=200),
+    S('hex-fullm', [(0, '4'), (150, 'F5'), (150, 'F1')] + sum([hexat(k * 128, '41') for k in range(87)], []),
+      [(23, 'Много правок: запиши (F2)'), (0, '*')], files={'A.TXT': MID}, os_=('t72',), wait=20),
     # далеко: конец 27 КБ (СТР), hex там, назад - строка 601
     S('hex-far', [(0, '4'), (150, 'F8'), (150, 'F5'), (200, 'F5')],
       [(0, 'Строка   601  Колонка   1')], files={'A.TXT': MID}, out={'C:0:A.TXT': MID}, wait=600),
@@ -508,6 +538,9 @@ SCEN = [
     S('attr-panel', [(0, ss('2')), (120, 'Left'), (40, 'Left'), (40, 'Return'), (120, ss('2')),
                      (120, 'Left'), (40, 'Return'), (120, 'Down')], [(2, 'A        тьT')],
       files={'A.TXT': LINES}, os_=('t72',), wait=120),
+    # «4» на файле только для чтения: отказ, файл цел
+    S('ro-edit', [(0, ss('2')), (120, 'Left'), (40, 'Left'), (40, 'Return'), (120, '4'), (60, 'X')],
+      [], absent=[(0, 'Правка')], files={'A.TXT': LINES}, out={'C:0:A.TXT': LINES}, wait=100),
     S('del-sys', [(0, ss('2')), (120, 'Left'), (40, 'Return'), (120, '8'), (60, 'Left'),
                   (40, 'Return')], [(23, ' Файл  A       TXT  Системный  Удалять? (Y/N)')],
       files={'A.TXT': LINES}, wait=80),
