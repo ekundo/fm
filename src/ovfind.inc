@@ -19,9 +19,10 @@
 hfind:  MVI  E,0
         CALL OS_HDG
         JNC  hfi0
-        MVI  A,M_KEYS           ; НЖМД нет - запись на магнитофон (CO)
-        MVI  B,6
-        JMP  OVLCALL
+        CALL oclr               ; НЖМД нет
+        LXI  H,tnohd
+        JMP  oputs
+tnohd:  .db  ' Винчестера нет',0
 hfi0:   XCHG
         SHLD hmax
         CALL hgmax

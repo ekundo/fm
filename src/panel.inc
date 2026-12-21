@@ -579,9 +579,12 @@ hd4:    PUSH PSW
         LXI  H,LBUF
         POP  PSW
         CALL SC_PUTS
-        MVI  E,P_N              ; строк нет и места нет - «Ошибка диска» в
-        CALL PGET               ; строке 8, колонке 14 панели (CO 0F33)
-        ORA  A
+        MVI  E,P_N              ; файлов нет (строки «..» и пользователей - не в
+        CALL PGET               ; счёт) и места нет - «Ошибка диска» в
+        MOV  B,A                ; строке 8, колонке 14 панели (CO 0F33)
+        MVI  E,P_NU
+        CALL PGET
+        CMP  B
         RNZ
         MVI  E,P_FREE
         CALL PGET

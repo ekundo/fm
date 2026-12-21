@@ -565,6 +565,8 @@ mr1:    CALL mgetl
         LDA  MLINE              ; «>ИМЯ» - вложенное меню
         CPI  '>'
         JZ   msubm
+        CPI  '@'                ; «@TAPE», «@PRINT» - свои функции FM
+        JZ   mintr
         LXI  D,CMDBUF
         MVI  C,CLMAX
         CALL msub
@@ -578,6 +580,22 @@ mr1:    CALL mgetl
         STA  RUNDRV
         LXI  H,CMDBUF
         JMP  RUNCMD
+
+; Функции FM без своей клавиши (были СС+6 и СС+7 у CO без НЖМД): «@TAPE» -
+; запись отмеченных или выделенного на магнитофон, «@PRINT» - печать
+; выделенного файла. Прочее после «@» - ничего.
+mintr:  LDA  MLINE+1
+        CPI  'T'
+        MVI  A,M_KEYS
+        MVI  B,6
+        JZ   mi1
+        LDA  MLINE+1
+        CPI  'P'
+        MVI  A,M_VIEW
+        MVI  B,4
+        RNZ
+mi1:    CALL OVLCALL            ; потом меню - долой, как по АР2
+        JMP  mout
 
 ; Пакет: команды - в MTOK с ВК ПС, конец - 1Ah; C:FM.BAT (CO 2C9E, 3C07).
 mbatch: LXI  D,MTOK

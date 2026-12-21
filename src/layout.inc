@@ -141,3 +141,4 @@ M_MENU  EQU  13                 ; меню пользователя «2» (ovmen
 M_HDD   EQU  14                 ; дискеты НЖМД (СС+7)
 M_KEYS  EQU  15                 ; прочие клавиши CO (ovkeys.asm)
 M_EDIT  EQU  16                 ; редактор «4» (ovedit.asm)
+M_DISK  EQU  17                 ; восстановление удалённого СС+8 (ovdisk.asm)

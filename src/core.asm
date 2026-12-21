@@ -238,13 +238,13 @@ mn1:    CPI  40h                ; знаки от 40h, «<» - начать ко
         CPI  '7'                ; диск - и на пустой панели
         MVI  B,6
         JZ   kfop
-        CPI  27h                ; СС+7 дискеты НЖМД (УС - номер) - тоже
-        JZ   khdd
-        CPI  '('                ; СС+8 новый файл - тоже
-        MVI  B,5
-        JZ   kfop
-        CPI  '&'                ; СС+6 поиск на НЖМД (без него - магнитофон)
-        JZ   khdd               ; - тоже; накладка узнаёт его по LASTK
+        LXI  H,KOTAB            ; прочие клавиши CO и СС+3,6,7,8,9 - накладка
+        MVI  B,KOTABN           ; M_KEYS, вход - номер в KOTAB с конца; пустую
+mn3:    CMP  M                  ; панель она проверяет сама
+        JZ   kkeys
+        INX  H
+        DCR  B
+        JNZ  mn3
         MOV  C,A                ; прочие - только на непустой (CO 05AA)
         PUSH B
         LDA  ACTIVE
@@ -273,19 +273,9 @@ mn1:    CPI  40h                ; знаки от 40h, «<» - начать ко
         CPI  '3'                ; просмотр
         MVI  B,0
         JZ   kvw
-        CPI  '#'                ; СС+3 просмотр КОИ-7
-        MVI  B,1
-        JZ   kvw
         CPI  '4'                ; правка - свой редактор
         MVI  B,0
         JZ   kedt
-        LXI  H,KOTAB            ; прочие клавиши CO - накладка M_KEYS, вход -
-        MVI  B,7                ; номер в KOTAB с конца (7..1)
-mn3:    CMP  M
-        JZ   kkeys
-        INX  H
-        DCR  B
-        JNZ  mn3
 mn2:    CPI  09h                ; ТАБ - другая панель
         JZ   ktab
         CPI  1Bh                ; АР2 - другой набор подсказки
@@ -521,8 +511,6 @@ kset1:
         CALL OVLCALL
         CALL SC_SHOW
         JMP  MAIN
-khdd:   MVI  B,1                ; СС+7 - ввод номера (у CO - УС+СС+7; список
-                                ; - через «..», затея владельца)
 khd1:   MVI  A,M_HDD
         JMP  kset1+2
 kvw:    MVI  A,M_VIEW
@@ -533,7 +521,8 @@ kkeys:  MVI  A,M_KEYS
         JMP  kvw+2
 kedt:   MVI  A,M_EDIT
         JMP  kvw+2
-KOTAB:  .db  '$&',0FFh,'=/?+'   ; MEDIT, магнитофон, (было SID), «=», «/», «?», «+»
+KOTAB:  .db  '&#(',29h,27h,'$',0FFh,0FFh,'=/?+' ; входы M_KEYS 12..1: СС+6, СС+3, СС+8, СС+9,
+KOTABN  EQU  12                 ; СС+7, MEDIT, (магнитофон - FM.MNU), «=», «/», «?», «+»
 CLRUN   EQU  clrun
 kfop:   MVI  A,M_FILE           ; файловые операции - накладка
         CALL OVLCALL
@@ -2304,22 +2293,20 @@ BAR2:
         .db  1,' 2',2
         .db  'Атриб.'
         .db  1,' 3',2
-BAR2S3:
-        .db  'ПросК7'
+        .db  '      '
         .db  1,' 4',2
         .db  'Medit '
         .db  1,' 5',2
         .db  'КсЗИ  '
         .db  1,' 6',2
-BAR2S6:
-        .db  'Запись'
+        .db  '      '
         .db  1,' 7',2
 BAR2S7:
-        .db  'Hdd   '
+        .db  'Поиск '
         .db  1,' 8',2
-        .db  'Файл  '
+        .db  'Восст.'
         .db  1,' 9',2
-        .db  '      '
+        .db  'Файл  '
         .db  1,' 0',2
         .db  'Выход '
         .db  0

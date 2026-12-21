@@ -12,13 +12,18 @@
         INCLUDE ../out/core.sym
         ORG  OVLWIN
         JMP  kret               ; 0
-        JMP  kplus              ; 1 - «+» отметить по маске
-        JMP  kquest             ; 2 - «?» длина файла
-        JMP  kinv               ; 3 - «/» метки наоборот
-        JMP  keq                ; 4 - «=» есть на другой панели
+        JMP  kplusn             ; 1 - «+» отметить по маске
+        JMP  kquesn             ; 2 - «?» длина файла
+        JMP  kinvn              ; 3 - «/» метки наоборот
+        JMP  keqne              ; 4 - «=» есть на другой панели
         JMP  kret               ; 5 - свободен (был СС+9 SID: есть FM.MNU и FM.EXT)
-        JMP  ktape              ; 6 - СС+6 запись на магнитофон
-        JMP  kmedit             ; 7 - СС+4 MEDIT
+        JMP  ktape              ; 6 - запись на магнитофон («@TAPE» в FM.MNU)
+        JMP  kmedn              ; 7 - СС+4 MEDIT
+        JMP  ksrch              ; 8 - СС+7 поиск файла на НЖМД
+        JMP  knewf              ; 9 - СС+9 новый файл
+        JMP  kundel             ; 10 - СС+8 восстановление удалённого
+        JMP  kret               ; 11 - СС+3 копия дискеты
+        JMP  kret               ; 12 - СС+6 поиск текста
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -26,6 +31,36 @@ ROWD    EQU  23
         INCLUDE ovsel.inc
 
 kret:   RET
+
+; Ядро шлёт сюда клавиши и с пустой панели: клавишам CO - только непустая (CO
+; 05AA), иначе - мимо.
+kplusn: CALL kne
+        JMP  kplus
+kquesn: CALL kne
+        JMP  kquest
+kinvn:  CALL kne
+        JMP  kinv
+keqne:  CALL kne
+        JMP  keq
+kmedn:  CALL kne
+        JMP  kmedit
+kne:    LDA  ACTIVE
+        STA  DPAN
+        MVI  E,P_N
+        CALL PGET
+        ORA  A
+        RNZ
+        POP  H
+        RET
+ksrch:  MVI  A,M_HDD
+        MVI  B,3
+        JMP  OVLCALL
+kundel: MVI  A,M_DISK
+        MVI  B,0
+        JMP  OVLCALL
+knewf:  MVI  A,M_FILE
+        MVI  B,5
+        JMP  OVLCALL
 
 ; Запись HL - строка пользователя? NZ - да (HL цел).
 kisusr: PUSH H

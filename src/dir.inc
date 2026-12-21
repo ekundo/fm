@@ -170,20 +170,8 @@ dl10:   LDA  DUSR
         INR  B
 dl11:   DCR  C
         JP   dl10
-        LDA  DDRV               ; A: и B: на дискете НЖМД - первой строкой
-        CPI  2                  ; «..»: родитель дискеты - список дискет
-        JNC  dl12               ; винчестера (ВК - как СС+7; затея
-        MOV  E,A                ; владельца, у CO нет)
-        PUSH B
-        CALL OS_HDG
-        POP  B
-        JC   dl12
-        MVI  C,40h              ; E_USR = C0h
-        PUSH B
-        CALL DINSU
-        POP  B
-        INR  B
-dl12:   MOV  A,B
+        CALL dlup
+        MOV  A,B
         STA  DNUS
         CALL DFREE
         SHLD DFRE
@@ -196,11 +184,31 @@ dlerr:  LHLD DLSP
         CALL OS_ETRP
 dlnone: XRA  A
         STA  DCNT
-        STA  DNUS
         STA  DHID
-        LXI  H,0
+        MOV  H,A
+        MOV  L,A
         SHLD DFRE
+        MOV  B,A                ; и с ошибкой «..» - иначе дискету не сменить
+        CALL dlup
+        MOV  A,B
+        STA  DNUS
         JMP  PANPUT
+; A: и B: на дискете НЖМД - первой строкой «..»: родитель дискеты - список
+; дискет винчестера (ВК; затея владельца, у CO нет). B - строк вставлено.
+dlup:   LDA  DDRV
+        CPI  2
+        RNC
+        MOV  E,A
+        PUSH B
+        CALL OS_HDG
+        POP  B
+        RC
+        MVI  C,40h              ; E_USR = C0h
+        PUSH B
+        CALL DINSU
+        POP  B
+        INR  B
+        RET
 DLSP:   .dw  0
 
 ; Запись каталога по HL -> список.

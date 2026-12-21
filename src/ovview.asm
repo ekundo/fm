@@ -19,7 +19,7 @@
         INCLUDE ../out/core.sym
         ORG  OVLWIN
         JMP  vview              ; 0 - «3» просмотр
-        JMP  vview7             ; 1 - СС+3 просмотр КОИ-7 (старший разряд долой)
+        JMP  vview              ; 1 - (был СС+3 КОИ-7: теперь пункт «7 бит» в Ф2)
         JMP  venc               ; 2 - Ф2 кодировка
         JMP  vhelp              ; 3 - «1» помощь: FM.HLP тем же просмотром
         JMP  vprnt              ; 4 - СС+7 без НЖМД: печать файла (CO 31F1)
@@ -88,8 +88,6 @@ vprnt:  MVI  A,1
         STA  vprm
         MVI  A,0FFh
         JMP  vv00
-vview7: MVI  A,7Fh
-        JMP  vv0
 vview:  MVI  A,0FFh
 vv0:    PUSH PSW
         XRA  A
@@ -435,8 +433,32 @@ klf:    LDA  vhs
 kwide:  LXI  H,1
         SHLD vtop
         JMP  vdraw
-kenc:   CALL venc0              ; Ф2: кодировка, затем перерисовать
-        JMP  vdraw
+; Ф2: кодировка, затем перерисовать. В просмотре пятый пункт - «7 бит»
+; (старший разряд долой, был СС+3 «Просм7» у CO; включён - пункт «8 бит»):
+; строки другие - просмотр с начала.
+kenc:   LDA  vmask
+        CPI  7Fh
+        MVI  A,'7'
+        JNZ  ke1
+        INR  A
+ke1:    STA  menc7
+        XRA  A
+        STA  vtgf
+        MVI  A,6
+        STA  vencd
+        CALL venc0
+        MVI  A,5
+        STA  vencd
+        LDA  vtgf
+        ORA  A
+        JZ   vdraw
+        LDA  vhex
+        ORA  A
+        JNZ  vdraw
+        POP  H                  ; мимо vloop: vst1 входит в него сам
+        JMP  vst1
+vencd:  .db  5
+vtgf:   .db  0
 
 ; СТР: к строке по номеру (CO 2EDB).
 kline:  CALL oclrv
@@ -850,10 +872,13 @@ ve1:    CMP  M
         JC   ve1
         MVI  E,4
 ve2:    LXI  H,menc
-        MVI  D,5
+        LDA  vencd
+        MOV  D,A
         CALL omenu
         CPI  1Bh
         JZ   ve9
+        CPI  5
+        JZ   vtog
         MOV  E,A
         MVI  D,0
         LXI  H,vencl-1
@@ -880,7 +905,14 @@ ve9:    LXI  H,TCLAB            ; метка - в строке 23, колонк�
         LXI  D,174Ch
         MVI  A,R_CMD
         JMP  SC_PUTS
+vtog:   LXI  H,vmask
+        MOV  A,M
+        XRI  80h
+        MOV  M,A
+        STA  vtgf
+        JMP  ve9
 menc:   .db  0,'R/L',0,'RUS',0,'LAT',0,'K-8',0
+menc7:  .db  '7 бит',0
 vencl:  .db  'LST8'
 vencn:  .db  'R/LRUSLATK-8'
 

@@ -11,10 +11,10 @@
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
-        JMP  hlist              ; 0 - СС+7
-        JMP  hask               ; 1 - УС+СС+7
+        JMP  hlist              ; 0 - список («..»)
+        JMP  hlist              ; 1 - (был ввод номера, теперь - в списке)
         JMP  hboot              ; 2 - старт
-        JMP  hfind              ; 3 - СС+6 поиск файла
+        JMP  hfind              ; 3 - СС+7 поиск файла
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -26,33 +26,19 @@ FBUF    EQU  WBUF+1800h         ; находки поиска по 16 байт, 
 FMAX    EQU  384
 NROWS   EQU  20
 
-; ---- старт: НЖМД нет - подсказка «7-Печать», как у CO без НЖМД; есть -
-; выбранные в FM дискеты - обратно на A: и B: (CO hdinit0, каждый старт).
+; ---- старт: НЖМД нет - подпись «7» (поиск) пустая; есть - выбранные в FM
+; дискеты - обратно на A: и B: (CO hdinit0, каждый старт).
 hboot:  CALL hwprb
         MVI  E,0
         CALL OS_HDG
-        JNC  hb1
-        LXI  H,tplain
-        LXI  D,BAR2S3
+        JNC  hb3
+        LXI  H,BAR2S7
         MVI  B,6
-        CALL hb0
-        LXI  H,tplain7
-        LXI  D,BAR2S7
-        MVI  B,6
-        JMP  hb0
-hb1:    LXI  H,tfbar            ; НЖМД есть - СС+6 ищет на нём
-        LXI  D,BAR2S6
-        MVI  B,6
-        CALL hb0
-        JMP  hb3
-hb0:    MOV  A,M
-        STAX D
+hb0:    MVI  M,' '
         INX  H
-        INX  D
         DCR  B
         JNZ  hb0
         RET
-tfbar:  .db  'Поиск '
 hb3:    LHLD HDNA
         MVI  E,0
         CALL hb2
@@ -156,26 +142,6 @@ hbsel:  JMP  0
 fmsys:  .db  3,'FM      COM'
         .ds  24
 
-tplain: .db  'Просм7'         ; CO без НЖМД: «3-Просм7», «7-Печать»
-tplain7: .db 'Печать'
-
-; НЖМД нет - СС+7 у CO печать файла (накладка просмотра, вход 4); назад
-; мимо вызвавшего.
-hnohd:  MVI  E,0
-        CALL OS_HDG
-        RNC
-        POP  H
-        MVI  A,M_VIEW
-        MVI  B,4
-        JMP  OVLCALL
-
-; ---- общее -----------------------------------------------------------------
-; Ядро шлёт СС+6 сюда же, что и СС+7 (на свой вход места в ядре нет): Z -
-; это была СС+6 («&», во втором наборе подсказки - «6»).
-hkey6:  LDA  LASTK
-        ANI  0EFh
-        CPI  26h
-        RET
 
 ; Диск активной панели -> hdisk; HL - дискета на нём, hmax - сколько.
 ; CY - не A:/B: или НЖМД нет.
@@ -343,75 +309,154 @@ hs3:    LDA  ACTIVE             ; сразу - пустая панель: выб
         JMP  SC_SHOW
 
 ; ---- УС+СС+7: номер вручную (CO hdask) ---------------------------------------
-hask:   CALL hkey6
-        JZ   hfind
-        CALL hnohd
-        CALL hprep
-        RC
-        CALL CURHIDE
-        CALL oclr
-        LXI  H,tnum
-        CALL oputs
-        LXI  H,0
-        MVI  C,0                ; набрано знаков
-ha1:    PUSH H
-        PUSH B
-        CALL okey
-        POP  B
-        POP  H
+; ---- номер дискеты набором в списке --------------------------------------------
+; Первая 16-ричная цифра (кроме «5» - привод и «6» - метка) начинает номер в
+; строке 23, дальше в него идут все цифры. Курсор за набором не ходит: ВК
+; сразу ставит дискету на диск (затея владельца - быстро на знакомый номер),
+; ЗБ стирает цифру, АР2 и прочие клавиши бросают набор. A - клавиша; CY -
+; клавиша забрана, иначе A цела.
+hnum:   MOV  B,A
+        LDA  hmode
+        ORA  A
+        JNZ  hnx
+        LDA  hnn
+        ORA  A
+        JNZ  hn1
+        MOV  A,B
+        CPI  '5'
+        JZ   hnx
+        CPI  '6'
+        JZ   hnx
+        CALL hhex
+        JNC  hnadd
+hnx:    MOV  A,B
+        ORA  A                  ; NC
+        RET
+hn1:    MOV  A,B
         CPI  0Dh
-        JZ   ha5
+        JZ   hngo
+        CPI  7Fh
+        JZ   hnbs
+        CPI  5Fh                ; ЗБ под T-72 с СС
+        JZ   hnbs
         CPI  1Bh
-        JZ   oclr
-        MOV  B,A
-        SUI  '0'
-        JC   ha1
-        CPI  10
-        JC   ha2
-        SUI  'A'-'0'-10
-        CPI  10
-        JC   ha1
-        CPI  16
-        JNC  ha1
-ha2:    MOV  D,A
-        MOV  A,C
+        JZ   hnc
+        CALL hhex
+        JNC  hnadd
+        CALL hnclr              ; прочее - набор долой, клавиша - дальше
+        JMP  hnx
+hnc:    CALL hnclr
+        STC
+        RET
+hnadd:  MOV  C,A
+        LDA  hnn
         CPI  4
-        JZ   ha1
-        INR  C
+        CMC
+        RC                      ; пятая - мимо
+        INR  A
+        STA  hnn
+        LHLD hnv
         DAD  H
         DAD  H
         DAD  H
         DAD  H
         MOV  A,L
-        ORA  D
+        ORA  C
         MOV  L,A
-        PUSH H
-        PUSH B
-        MOV  A,B
-        CALL oputc
-        CALL SC_SHOW
-        POP  B
-        POP  H
-        JMP  ha1
-ha5:    MOV  A,C
+        SHLD hnv
+        JMP  hnd
+hnbs:   LXI  H,hnn
+        DCR  M
+        JZ   hnc
+        LHLD hnv
+        MVI  B,4
+hnb1:   MOV  A,H
         ORA  A
-        JZ   oclr
-        XCHG                    ; больше, чем дискет, - мимо (ОС ответила бы
-        LHLD hmax               ; «Неверное имя» консолью поверх экрана)
+        RAR
+        MOV  H,A
+        MOV  A,L
+        RAR
+        MOV  L,A
+        DCR  B
+        JNZ  hnb1
+        SHLD hnv
+hnd:    CALL oclr               ; строка: «Номер дискеты - 01A»
+        LXI  H,tnum
+        CALL oputs
+        LDA  hnn
+        MOV  C,A
+        LHLD hnv
+        MVI  B,4                ; цифры - с младшей тетрады набора вверх
+        MOV  A,C
+hnd1:   CPI  4
+        JNC  hnd2
+        DAD  H                  ; выровнять набор к старшим разрядам
+        DAD  H
+        DAD  H
+        DAD  H
+        INR  A
+        JMP  hnd1
+hnd2:   MOV  A,H
+        RRC
+        RRC
+        RRC
+        RRC
+        ANI  0Fh
+        ADI  '0'
+        CPI  '9'+1
+        JC   hnd3
+        ADI  7
+hnd3:   PUSH B
+        PUSH H
+        CALL oputc
+        POP  H
+        POP  B
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        DCR  C
+        JNZ  hnd2
+        STC
+        RET
+hngo:   LHLD hnv                ; больше, чем дискет, - мимо (ОС ответила бы
+        XCHG                    ; «Неверное имя» консолью поверх экрана)
+        LHLD hmax
         MOV  A,L
         SUB  E
         MOV  A,H
         SBB  D
-        XCHG
-        JC   oclr
+        JC   hnc
+        PUSH D
+        CALL hnclr
+        POP  H
+        POP  B                  ; мимо hloop
         JMP  hset
+hnclr:  XRA  A
+        STA  hnn
+        MOV  H,A
+        MOV  L,A
+        SHLD hnv
+        JMP  oclr
+; A - 16-ричная цифра знаком: A - её значение, NC; иначе CY.
+hhex:   SUI  '0'
+        RC
+        CPI  10
+        CMC
+        RNC
+        SUI  'A'-'0'
+        RC
+        CPI  6
+        CMC
+        RC
+        ADI  10
+        RET
+hnn:    .db  0
+hnv:    .dw  0
 tnum:   .db  ' Номер дискеты - ',0
 
 ; ---- СС+7: список ------------------------------------------------------------
-hlist:  CALL hkey6
-        JZ   hfind
-        CALL hnohd
-        CALL hprep
+hlist:  CALL hprep
         RC
         XRA  A
         STA  hmode
@@ -455,7 +500,9 @@ hloop:  CALL SC_SHOW
         JNZ  hl5
         MVI  A,3
         CALL GETKM
-hl5:    CPI  0FEh
+hl5:    CALL hnum               ; набор номера - забрал клавишу
+        JC   hloop
+        CPI  0FEh
         JZ   hmclk
         CPI  19h
         JZ   hup
