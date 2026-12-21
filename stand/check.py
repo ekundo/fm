@@ -56,7 +56,7 @@ LONG = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode(
 
 MID = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
                     for i in range(1, 601)) + b'\r\n\x1a'      # 27 КБ: в окно 12 КБ не влезает
-
+MID400 = b'\r\n'.join(MID.split(b'\r\n')[:400]) + b'\r\n\x1a'   # 18 КБ: и запись влезает на C: RDS
 # Порча при копировании (--fsck): случайные байты, размеры на границах записи
 # и экстента (16 КБ = 128 записей). Имена A0..A3 - первые в панели C:.
 _R = random.Random(5)
@@ -79,7 +79,7 @@ def hexmany(b, n):
 
 
 FILL = {'t72': bytes(24 * 1024), 'rds': bytes(8 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
-FILL2 = {'t72': bytes(38 * 1024)}                          # ... и двух кусков FM.EDT
+FILL2 = {'t72': bytes(34 * 1024)}                          # ... и двух кусков FM.EDT
 
 
 class S:
@@ -350,7 +350,7 @@ SCEN = [
       files={'A.TXT': MID}, wait=300),
     S('edit-jump4', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
                      (20, 'F2'), (600, '4'), (200, 'F4'), (60, 'F4')],
-      [(0, 'Строка    43'), (1, 'Q'), (2, '0043 The quick')], absent=[(1, 'The')], files={'A.TXT': MID}, wait=100),
+      [(0, 'Строка    43'), (1, 'Q'), (2, '0043 The quick')], absent=[(1, 'The')], files={'A.TXT': MID400}, wait=100),
     # места на FM.EDT нет (C: занят B.DAT): сообщение, текст не теряется.
     # Нетронутые куски идут ссылками на исходный, в FM.EDT - только правленый
     # (только T-72: RDS на стенде с 13 КБ свободных и сама не грузится)
@@ -408,7 +408,7 @@ SCEN = [
     S('install-dj', [], [(23, 'A>'), (24, '1Помощь')], absent=[(None, 'D:FM')], c=False, on_a=True,
       kd2='junk', wait=500),
     # «FM D:» с A: - FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
-    S('install-d', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
+    S('install-d', [(450, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
       c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150),
     # «FM D:» с C:, где FM уже стоит, - копия на D:
