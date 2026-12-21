@@ -93,7 +93,7 @@ class S:
     def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
-                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False):
+                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -116,6 +116,9 @@ class S:
         self.strict = strict                # --fsck: изменение файла (не новый) - ошибка
         self.out = out or {}                # --fsck: {«C:0:A.TXT»: байты} - файл после прогона
         self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
+        self.vfd = vfd                      # плата с виртуальным дисководом: карта fdd/ - дискеты
+                                            # НЖМД (служебные дорожки - с base/co-t72.fdd); после
+                                            # прогона B: равна образу дискеты 0001 байт в байт
         self.bfdd = bfdd                    # второй дисковод B: с пустой дискетой; после прогона
                                             # B: должна совпасть с A: байт в байт (СС+3)
 
@@ -765,6 +768,17 @@ SCEN = [
                      (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
       [(23, 'Дискета скопирована без служебных дорожек'), (0, 'Диск  A Файлов   0')], hdd=True, c=False,
       bfdd='blank', wait=6000),
+    # с платой: дискета 0001 через виртуальный дисковод ComboLite на пустую B:
+    # целиком, со служебными дорожками; B: = образ 0001 байт в байт
+    S('dcopy-vfd', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
+                    (5, '0'), (5, '0'), (5, 'Return'), (200, 'Tab'), (60, ss('3')), (60, 'Y')],
+      [(23, 'Дискета скопирована')], absent=[(23, 'без служебных')], hdd=True, c=False,
+      bfdd='blank', vfd=True, wait=9000),
+    # обратно: пустая B: на 0001 - образ 0001 стал пустым, как B:
+    S('dcopy-vfd2', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
+                     (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
+      [(23, 'Дискета скопирована')], absent=[(23, 'без служебных')], hdd=True, c=False,
+      bfdd='blank', vfd=True, wait=9000),
     # СС+3 с панели C: - отказ без вопроса
     S('dcopy-c', [(0, ss('3'))], [(23, 'Копия дискеты: на панелях A: и B:')], absent=[(23, 'Y/N')]),
     # АР2 посреди копии - стоп, «Копия прервана»; N на вопрос - ничего
@@ -914,6 +928,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         subprocess.run([sys.executable, cpmimg.__file__, '--geom', 'fdd', 'create', bf],
                        check=True, stdout=subprocess.DEVNULL)
         cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
+    if sc.vfd:
+        cmd += ['--combo', mksd(d, os.path.join(d, 'h.hdd'))]
     files = os.path.join(d, 'files')
     os.makedirs(files, exist_ok=True)
     for n, data in sc.files.items():
@@ -966,7 +982,30 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             n = min(len(ia), len(ib))
             k = next((i for i in range(n) if ia[i] != ib[i]), n)
             bad.append('B: не равна A: (%d и %d байт, первое отличие - байт %d)' % (len(ia), len(ib), k))
+    if sc.vfd:
+        iv = open(os.path.join(d, 'sd', 'fdd', '0001_ПРОВЕРКА.fdd'), 'rb').read()
+        ib = open(os.path.join(d, 'b.fdd'), 'rb').read()
+        if iv != ib:
+            n = min(len(iv), len(ib))
+            k = next((i for i in range(n) if iv[i] != ib[i]), n)
+            bad.append('B: не равна образу 0001 (%d и %d байт, первое отличие - байт %d)' % (len(ib), len(iv), k))
     return not bad, bad, text, d
+
+
+def mksd(d, hdd):
+    """Карта платы: fdd/NNNN_Метка.fdd - дискеты винчестера hdd целиком
+    (служебные дорожки - с base/co-t72.fdd, дальше 1560 секторов дискеты)."""
+    sys.path.insert(0, os.path.join(FM, 'tools'))
+    import mkhdd
+    sysf = open(os.path.join(FM, 'base', 'co-t72.fdd'), 'rb').read()[:8 * 5120]
+    img = open(hdd, 'rb').read()
+    fd = os.path.join(d, 'sd', 'fdd')
+    os.makedirs(fd, exist_ok=True)
+    for n in range(1, mkhdd.read_count(img) + 1):
+        o = mkhdd.data_lba(n) * 512
+        name = '%04d_ПРОВЕРКА.fdd' % n if n == 1 else '%04d.fdd' % n
+        open(os.path.join(fd, name), 'wb').write(sysf + img[o:o + 156 * 5120])
+    return os.path.join(d, 'sd')
 
 
 # Файлы, которые FM меняет сам (подкачка, временный файл редактора).

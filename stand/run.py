@@ -15,6 +15,7 @@
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,9 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--hdd')
     ap.add_argument('--rom', help='образ T-72 (по умолчанию base/t72/os-t72f.rom; с НЖМД - os-t72hx.rom)')
+    ap.add_argument('--combo', metavar='КАРТА', default='',
+                    help='канал платы ComboLite (v06x из worktree blit, загрузка из ПЗУ); КАРТА - '
+                    'папка с fdd/*.fdd для виртуального дисковода')
     ap.add_argument('--blit', action='store_true',
                     help='v06x с блиттером ComboLite (worktree blit): --combolite-vga --combolite-blit, '
                          'картинка VGA - в vga/ каждые 50 кадров')
@@ -168,7 +172,7 @@ def main():
     if a.hdd and not a.rom and a.os == 't72':
         a.rom = os.path.join(BASE, 't72', 'os-t72hx.rom')
     mx = a.max or (max(a.shot) + 10 if a.shot else 3000)
-    exe = V06X_BLIT if a.blit or a.mouse else V06X
+    exe = V06X_BLIT if a.blit or a.mouse or a.combo else V06X
     cmd = [exe, '--rom', os.path.abspath(a.rom) if a.rom else ROM, '--fdd', 'a.fdd', '--edd', 'e.edd', '--novideo', '--nosound',
            '--script', ROBOT, '--script', 'k.chai', '--max-frame', str(mx)]
     if a.on_d:
@@ -178,6 +182,9 @@ def main():
     if a.blit:
         os.makedirs(os.path.join(d, 'vga'), exist_ok=True)
         cmd += ['--combolite-vga', '--combolite-blit', '--vga-dump', 'vga', '--vga-dump-every', str(a.vga_every)]
+    if a.combo:
+        cmd += ['--combolite', '--combolite-boot', 'rom', '--combolite-sd', os.path.abspath(a.combo),
+                '--combolite-settings', os.path.join(d, 'combolite.settings')]
     cmd += a.v06x_arg
     for s in a.shot:
         cmd += ['--save-frame', str(s)]
@@ -186,8 +193,11 @@ def main():
     shutil.copy(os.path.join(d, 'a.fdd'), os.path.join(d, 'a.before'))
     if a.hdd:
         shutil.copy(a.hdd, os.path.join(d, 'h.before'))
+    open(os.path.join(d, 'cmd'), 'w').write(' '.join(map(shlex.quote, cmd)) + '\n')
     r = subprocess.run(cmd, cwd=d, stdout=open(os.path.join(d, 'log'), 'w'),
                        stderr=subprocess.STDOUT)
+    if r.returncode:
+        open(os.path.join(d, 'log'), 'a').write('v06x: код %d\n' % r.returncode)
     for s in a.shot:
         rb = os.path.splitext(os.path.basename(a.rom or ROM))[0]
         p = os.path.join(d, 'out', '%s_%d.png' % (rb, s))

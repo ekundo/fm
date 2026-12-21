@@ -106,6 +106,7 @@ cd3:    XRA  A
 ; Строка - пуста, поле - чисто (CO 0FE0). HIDX - на начало (0Eh).
 CLCLR:  CALL CURHIDE
         XRA  A
+        STA  MSG23              ; сообщения в поле больше нет
         STA  CLLEN
         STA  CLPOS
         STA  CLACT
@@ -211,7 +212,7 @@ clk:    STA  LASTK
         JZ   ktab
         CPI  0Ch
         JZ   ktab
-        CPI  00h                ; Ф1, Ф3 - история
+        ORA  A                  ; Ф1, Ф3 - история
         JZ   clh1
         CPI  02h
         JZ   clh3

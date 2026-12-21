@@ -203,8 +203,7 @@ mn0:    CALL PKEY
         STA  LASTK
         LXI  H,MSG23            ; сообщение в строке 23: клавиша его только
         MOV  B,M                ; стирает и пропадает, как ошибки CO (0D44,
-        MVI  M,0                ; затем 0FE0)
-        INR  B
+        INR  B                  ; затем 0FE0); признак снимает CLCLR
         DCR  B
         JNZ  clesc
         MOV  B,A
@@ -2030,7 +2029,7 @@ KDRD:   DI
         JZ   kr0
         OUT  10h
         JMP  kr00
-kr0:    MVI  A,0
+kr0:    XRA  A
         OUT  10h
         LDA  KPORT
         OUT  11h

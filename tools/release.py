@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Собрать выпуск FM: на каждую сборку T-72 архив, дискету и квазидиск.
+
+    python3 build.py
+    python3 tools/release.py [каталог] [--base каталог с co-t72*.fdd/.edd]
+
+Основа образов - готовые рабочие диски выпуска CO под T-72
+(github.com/ekundo/co-t72, Releases): в них уже стоят своя сборка T-72 на
+системных дорожках дискеты и в OS.COM квазидиска, софт, на который ссылаются
+FM.MNU и FM.EXT (MEDIT, SID, RUND, KOD, SYSGEN, GO, SAVE*.COM, ARC2 с
+DEMO.PK2, VDE), и HDIR. Выпуск меняет в них только CO на FM:
+
+  fm-t72X.zip  каталог fm-t72X: файлы FM, FM.ZGR, RDS.COM, os-t72X.rom,
+               README.txt
+  fm-t72X.fdd  загрузочная дискета: T-72 X на системных дорожках, FM с
+               комплектом и RDS.COM; автозапуск A:FM ставит FM на C:
+  fm-t72X.edd  квазидиск: OS.COM сборки X, FM, автозапуск FM
+
+Основу можно скачать: gh release download v2.3.2 -R ekundo/co-t72 -p 'co-t72*'
+-D work/co-t72-2.3.2 (каталог по умолчанию).
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(FM, 'out')
+VERSION = '0.9-rc'               # и в шапке doc/FM.HLP.txt
+BUILDS = {
+    'f': 'два НГМД и два квазидиска',
+    'h': 'НЖМД и два квазидиска, без НГМД',
+    'hx': 'всё оборудование',
+    'k': 'только квазидиски',
+}
+DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT', 'FM.SCR']
+CO = ['CO.COM', 'CO.HLP', 'CO.EXT', 'CO.MNU', 'CO.PRM', 'CO.HDD', 'CO.SCR', 'CO.ZGR']
+
+
+def run(*args):
+    subprocess.run([sys.executable] + list(args), check=True, stdout=subprocess.DEVNULL)
+
+
+def tool(name):
+    return os.path.join(FM, 'tools', name)
+
+
+def names(cmd, img):
+    r = subprocess.run([sys.executable] + cmd + ['list', img], check=True, capture_output=True, text=True)
+    return r.stdout.replace(' ', '')       # kdimg печатает «CO      .PRM»
+
+
+def sub(path, text):
+    with open(path, 'wb') as f:
+        f.write(text.encode() + b'\r\n' + b'\x1a' * (128 - len(text) - 2))
+    return path
+
+
+def readme(v):
+    return '''FM %s - файловый менеджер для "Вектора-06Ц", сборка для os-t72%s.rom
+(%s)
+
+  v06x --rom os-t72%s.rom --fdd fm-t72%s.fdd --edd fm-t72%s.edd
+
+FM повторяет CO (С. М. Шишатский, 1993) и работает под МикроДОС T-72 и
+RDS 3.10 одним и тем же FM.COM. Справка - клавиша "1".
+
+Файлы: FM.COM - сам менеджер, FM.OVL - его накладки (без них FM не
+запускается), FM.HLP - справка, FM.MNU - меню по "2", FM.EXT - что
+запускать по типу файла, FM.SCR - заставка, FM.ZGR - что FM переносит
+на C: вслед за собой при первом запуске с дискеты.
+
+Установка: запустить FM с дискеты, он сам перенесет себя на C:
+("FM D:" - на второй квазидиск D:). "FM /N" - без блиттера ComboLite.
+
+fm-t72%s.fdd - загрузочная дискета: на системных дорожках T-72, в каталоге
+FM с комплектом, софт для FM.MNU и FM.EXT и RDS.COM - RDS 3.10, запуск
+из T-72 командой RDS. fm-t72%s.edd - квазидиск с системой и FM, FM
+поднимается сам.
+
+os-t72%s.rom - МикроДОС T-72, сборка ImproverX от 17.09.2026 (GPLv3).
+На более старых T-72 нет таблицы оборудования, и FM не видит винчестер.
+
+Это предварительный выпуск: проверен в эмуляторах, копия дискеты
+через виртуальный дисковод ComboLite на плате еще не проверялась.
+''' % (VERSION, v, BUILDS[v], v, v, v, v, v, v)
+
+
+def main():
+    ap = argparse.ArgumentParser(description='выпуск FM')
+    ap.add_argument('dest', nargs='?', default=os.path.join(FM, 'release'))
+    ap.add_argument('--base', default=os.path.join(FM, 'work', 'co-t72-2.3.2'))
+    a = ap.parse_args()
+    for n in DIST + ['FM.ZGR']:
+        if not os.path.exists(os.path.join(OUT, n)):
+            sys.exit('нет out/%s: сначала python3 build.py' % n)
+    os.makedirs(a.dest, exist_ok=True)
+    work = os.path.join(a.dest, '.build')
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    fdd = [tool('cpmimg.py'), '--geom', 'fdd']
+    kd = [tool('kdimg.py')]
+    rds = os.path.join(FM, 'base', 'rds310.rom')
+    print('выпуск FM %s' % VERSION)
+    for v in BUILDS:
+        name = 'fm-t72' + v
+        rom = os.path.join(FM, 'base', 't72', 'os-t72%s.rom' % v)
+        bf = os.path.join(a.base, 'co-t72%s.fdd' % v)
+        be = os.path.join(a.base, 'co-t72%s.edd' % v)
+        for p in (rom, bf, be):
+            if not os.path.exists(p):
+                sys.exit('нет %s' % p)
+
+        # дискета: CO долой, FM с FM.ZGR и RDS.COM, автозапуск A:FM
+        f = os.path.join(a.dest, name + '.fdd')
+        shutil.copy(bf, f)
+        have = names(fdd, f)
+        for n in CO + ['INITIAL.SUB', 'INITIALC.SUB']:
+            if n in have:
+                run(*fdd, 'del', f, n)
+        for n in DIST + ['FM.ZGR']:
+            run(*fdd, 'put', f, os.path.join(OUT, n), n)
+        run(*fdd, 'put', f, rds, 'RDS.COM')
+        run(*fdd, 'put', f, sub(os.path.join(work, 'initial.sub'), 'A:FM'), 'INITIAL.SUB')
+        run(*fdd, 'put', f, sub(os.path.join(work, 'initialc.sub'), 'FM'), 'INITIALC.SUB')
+        run(tool('sysfdd.py'), f, rom, '--base', bf, '--check')
+
+        # квазидиск: CO долой, FM, автозапуск FM
+        e = os.path.join(a.dest, name + '.edd')
+        shutil.copy(be, e)
+        have = names(kd, e)
+        # DEMO.PK2 (показательный архив) - только на дискете: на 256 КБ
+        # квазидиска без него свободно 11 КБ вместо 6 (FM.SWP - 16 КБ)
+        for n in CO + ['INITIALC.SUB', 'DEMO.PK2']:
+            while n in have:
+                run(*kd, 'del', e, n)
+                have = names(kd, e)
+        for n in DIST:
+            run(*kd, 'put', e, os.path.join(OUT, n), n)
+        run(*kd, 'put', e, sub(os.path.join(work, 'initialc.sub'), 'FM'), 'INITIALC.SUB')
+
+        # архив
+        kit = os.path.join(work, name)
+        os.makedirs(kit)
+        for n in DIST + ['FM.ZGR']:
+            shutil.copy(os.path.join(OUT, n), kit)
+        shutil.copy(rds, os.path.join(kit, 'RDS.COM'))
+        shutil.copy(rom, kit)
+        with open(os.path.join(kit, 'README.txt'), 'wb') as fh:
+            fh.write(readme(v).replace('\n', '\r\n').encode())
+        z = os.path.join(a.dest, name + '.zip')
+        with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for n in sorted(os.listdir(kit)):
+                zf.write(os.path.join(kit, n), os.path.join(name, n))
+        print('  %s: zip %d, fdd %d, edd %d байт' % (name, os.path.getsize(z), os.path.getsize(f),
+                                                    os.path.getsize(e)))
+    shutil.rmtree(work)
+    print('готово: %s' % a.dest)
+
+
+if __name__ == '__main__':
+    main()

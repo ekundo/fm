@@ -718,7 +718,7 @@ hl4:    MOV  E,A
         INX  H                  ; «K» - тоже под курсор
         MVI  M,0
         JMP  hl6
-hl5:    MVI  A,0
+hl5:    XRA  A
         STA  LBUF+12
 hl6:    POP  D
         LDA  PROW
@@ -760,6 +760,7 @@ dc1x:   MOV  A,B
         CALL SC_PUTS
         XRA  A                  ; строка - как есть, курсор
         STA  CVIS
+        STA  MSG23              ; поле нарисовано заново - сообщения нет
         CALL CLDRAW
         CALL CURSHOW
         LXI  H,TCPAGE
