@@ -533,7 +533,7 @@ kkeys:  MVI  A,M_KEYS
         JMP  kvw+2
 kedt:   MVI  A,M_EDIT
         JMP  kvw+2
-KOTAB:  .db  '$&)=/?+'          ; MEDIT, магнитофон, SID, «=», «/», «?», «+»
+KOTAB:  .db  '$&',0FFh,'=/?+'   ; MEDIT, магнитофон, (было SID), «=», «/», «?», «+»
 CLRUN   EQU  clrun
 kfop:   MVI  A,M_FILE           ; файловые операции - накладка
         CALL OVLCALL
@@ -2319,7 +2319,7 @@ BAR2S7:
         .db  1,' 8',2
         .db  'Файл  '
         .db  1,' 9',2
-        .db  'Sid   '
+        .db  '      '
         .db  1,' 0',2
         .db  'Выход '
         .db  0

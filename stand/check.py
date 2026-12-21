@@ -448,6 +448,11 @@ SCEN = [
     S('f2-cmd', [(0, 'A'), (20, 'B'), (20, 'C'), (40, 'F2'), (80, 'Left'), (40, 'Return')],
       [(23, 'C>ABC')], wait=80),
     # «2»: заголовок как у CO 39D3 (колонка 12 панели); Ф1 в меню - ничего
+    # СС+9 свободна (SID - из FM.MNU), во втором наборе подсказки «9» пустая
+    S('ss9-free', [(0, ss('9')), (60, 'Escape')], [(0, 'Диск  C'), (24, ' 9       0Выход')],
+      files={'A.TXT': LINES}, junk=True, wait=60),
+    S('menu-sid', [(0, '2'), (150, '9')], [(1, '~~~~~')], absent=[(0, 'Диск'), (0, 'Меню')], junk=True, os_=('t72',),
+      files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=300),
     S('menu-f1', [(0, '2'), (150, 'F1'), (150, 'F1')],
       [(0, 'Меню пользователя'), (2, 'E) Эхо')], absent=[(None, 'FM.BAT'), (None, 'FM      BAT'), (None, '?')],
       files={'FM.MNU': 'E) Эхо\r\nECHO !.!\r\n0) Возврат\r\n\x1a'.encode('koi8-r')}, wait=150),
@@ -617,6 +622,18 @@ SCEN = [
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
     S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон 00  Символы 38  Пауза 0F')], c=False,
       blit=[(23, 'Панели C0  Рамки F8  Символы FF  Фон 00  Пауза 0F')]),
+    # (SDL «;» и «=» - клавиши «;» и «-» Вектора)
+    # «+» - отметить по маске (без точки - любое расширение), «/» - отметки
+    # наоборот, «=» - отметить файлы, которые есть на другой панели
+    S('k-plus', [(0, ss(';')), (60, 'B'), (10, 'Return')],
+      [(2, '║A        TXT'), (None, '║B       ·DAT'), (None, '║B       ·TXT'), (22, '  2/  8 ')], files={'A.TXT': LINES, 'B.TXT': LINES, 'B.DAT': LINES}, wait=60),
+    S('k-inv', [(0, ss(';')), (60, 'B'), (10, 'Return'), (60, '/')],
+      [(2, '║A       ·TXT'), (None, '║B        DAT'), (None, '║B        TXT'), (None, '║CO      ·COM')], files={'A.TXT': LINES, 'B.TXT': LINES, 'B.DAT': LINES}, wait=60),
+    S('k-eq', [(0, ss('='))], [(2, '║A        TXT'), (None, '║CO      ·COM'), (None, '║CO      ·EXT'), (None, '║CO       HDD')],
+      files={'A.TXT': LINES, 'B.TXT': LINES, 'B.DAT': LINES}, wait=60),
+    # «-» - снять все отметки
+    S('k-unmark', [(0, ss(';')), (60, 'B'), (10, 'Return'), (60, '=')], [(None, '║B        DAT'), (None, '║B        TXT')],
+      absent=[(22, '/ ')], files={'A.TXT': LINES, 'B.TXT': LINES, 'B.DAT': LINES}, wait=60),
     # отметка (7Fh) видна и с блиттером: в его шрифте 7Fh пуст, FM ставит ■
     S('mark', [(0, 'Down'), (20, 'F8'), (20, 'F8')], [(2, '║A '), (3, '·'), (4, '·'), (22, '  2/ ')],
       blit=[(3, '■'), (4, '■'), (22, '  2/ ')], files={'A.TXT': LINES}),
