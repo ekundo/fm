@@ -335,10 +335,10 @@ SCEN = [
       [(1, 'A0001 The quick')], files={'A.TXT': MID[:18000] + b'\r\n\x1a'}, wait=200),
     # места на ИМЯ.$$$ нет (C: занят B.DAT): сообщение, правка продолжается, исходный цел
     S('edit-savefull', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2')],
-      [(23, 'Нет места - файл не записан'), (1, 'A0001 The')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=600),
+      [(23, 'Нет места - файл не записан'), (1, 'A0001 The')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=600, c_home=True),
     S('edit-savefull2', [(0, '4'), (300, 'F8'), (300, 'F7'), (300, 'A'), (20, 'F2'), (600, 'Escape'),
                          (60, 'Y'), (200, '3')],
-      [(1, '0001 The quick')], absent=[(1, 'A0001')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=200),
+      [(1, '0001 The quick')], absent=[(1, 'A0001')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=200, c_home=True),
     S('edit-mid', [(0, '4'), (300, 'F4')] + [(60, 'F4')] * 14 + [(60, 'M'), (20, 'F2'), (600, '3'), (300, 'F8'),
                    (60, '3'), (20, '1'), (20, '6'), (20, 'Return')],
       [(1, 'M0316 The quick'), (2, '0317 The quick')], files={'A.TXT': MID[:20000] + b'\r\n\x1a'}, wait=600),
@@ -361,11 +361,11 @@ SCEN = [
     # (только T-72: RDS на стенде с 13 КБ свободных и сама не грузится)
     S('edit-full', [(0, '4'), (400, 'F8'), (300, 'Z'), (20, 'F1'), (60, 'F1'), (60, 'F1'), (60, 'Z'), (20, 'F7')],
       [(23, 'FM.EDT: нет места')], files={'A.TXT': MID, 'B.DAT': FILL2}, wait=30, os_=('t72',),
-      junk=True),                      # снимок - посреди вывода строк
+      junk=True, c_home=True),                      # снимок - посреди вывода строк
     S('edit-full2', [(0, '4'), (400, 'F8'), (300, 'Z'), (20, 'F1'), (60, 'F1'), (60, 'F1'), (60, 'Z'), (20, 'F7'),
                      (100, 'F8')],
       [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')],
-      files={'A.TXT': MID, 'B.DAT': FILL2}, wait=300, os_=('t72',)),
+      files={'A.TXT': MID, 'B.DAT': FILL2}, wait=300, os_=('t72',), c_home=True),
     # MEDIT - на СС+4 (с дискеты A: стенда), «4» - свой редактор
     S('medit-ss4', [(0, ss('4'))], [(1, '~~~~~')], absent=[(0, 'Правка'), (0, 'Диск')],
       files={'A.TXT': LINES}, junk=True, wait=300, os_=('t72',)),   # под RDS снимок пуст: не разобрано
@@ -379,7 +379,7 @@ SCEN = [
     S('edit-mouse', [(0, '4'), (150, 'm:46:220:0'), (0, 'm:46:220:1'), (0, 'm:46:220:0')],
       [(0, 'Строка     3  Колонка   6'), (1, '001 The quick'), (2, '002 The quick'), (3, '003 The quick')],
       absent=[(0, '*')], files={'A.TXT': LINES}, junk=True, wait=60),
-    S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')]),
+    S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')], c_home=True),
     # C: -> D: -> C: (быстрая запись на D:, быстрое чтение с D:), три экстента:
     # копия на D:, правая панель на D:, C:A.TXT стереть, D:A.TXT -> C:, СТР 900
     S('copy-dd', [(0, '5'), (100, 'D'), (40, 'Return'), (400, 'Tab'), (40, '7'), (60, 'Right'),
@@ -419,7 +419,7 @@ SCEN = [
     # «FM D:» с A: - FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
     S('install-d', [(450, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
-      c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150),
+      c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150, c_home=True),
     # «FM D:» с C:, где FM уже стоит, - копия на D:
     S('install-cd', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       SWP')], c=False, kd2=True, args='D:', wait=150),
@@ -431,7 +431,7 @@ SCEN = [
     # дом D: из параметра переживает перезапуск: FM.SWP пишется на D:, C: пуст от FM
     S('install-d-run', [(300, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
                         (30, 'Right'), (40, 'Return')],
-      [(0, 'Диск  D'), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150),
+      [(0, 'Диск  D'), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150, c_home=True),
     # выход «0» и снова FM: C:FM.COM системный - T-72 должна его найти
     S('rerun', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), wait=400),
@@ -461,7 +461,7 @@ SCEN = [
       os_=('t72',), rom='os-t72k.rom', c=False, wait=60),
     # приёмник копии - диск, которого нет (D: без второго КД, B: без дисководов): копии нет
     S('copy-nod', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'D')], [(0, 'Диск  C')],
-      absent=[(None, 'X        TXT'), (23, '=>')], files={'A.TXT': LINES}, wait=150),
+      absent=[(None, 'X        TXT'), (23, '=>')], files={'A.TXT': LINES}, wait=150, c_home=True),
     S('copy-nob', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'B')], [(0, 'Диск  C')],
       absent=[(None, 'X        TXT'), (23, '=>')], files={'A.TXT': LINES}, os_=('t72',), rom='os-t72k.rom', wait=150),
     S('blank-nofdd', [(0, '0')], [], absent=[(None, 'Ошибка'), (None, 'Диск')], os_=('t72',),
@@ -585,10 +585,10 @@ SCEN = [
     # сообщение в строке 23: первая клавиша (тут - стрелка) только стирает
     # его, как ошибки CO; вторая уже двигает курсор, Ф4 - имя под ним
     S('msg-clr', [(0, ss('8')), (120, 'Down'), (60, 'F4')], [(24, '1Помощь'), (23, 'C>C:A  ')],
-      absent=[(23, 'Удаленных')], files={'A.TXT': b'x\x1a'}),
+      absent=[(23, 'Удаленных')], files={'A.TXT': b'x\x1a'}, c_home=True),
     S('msg-clr2', [(0, ss('8')), (120, 'Down'), (60, 'Down'), (60, 'F4')], [(24, '1Помощь')],
-      absent=[(23, 'Удаленных'), (23, 'A.TXT')], files={'A.TXT': b'x\x1a'}),
-    S('msg-stay', [(0, ss('8'))], [(23, 'Удаленных файлов нет')]),
+      absent=[(23, 'Удаленных'), (23, 'A.TXT')], files={'A.TXT': b'x\x1a'}, c_home=True),
+    S('msg-stay', [(0, ss('8'))], [(23, 'Удаленных файлов нет')], c_home=True),
     S('undel-list', [(0, '8'), (60, 'Left'), (40, 'Return'), (120, ss('8'))],
       [(1, 'Удаленные файлы'), (2, 'A       .TXT'), (2, 'можно'), (23, 'ВК - вернуть файл')],
       files={'A.TXT': LINES}, wait=150),
@@ -621,20 +621,20 @@ SCEN = [
     # FM после удаления строит карты заново: FM.SWP - новый, ~80 кадров
     S('swp-del', [(0, 'Down')] + [(10, 'Down')] * 8 + [(30, '8'), (60, 'Left'), (40, 'Return'), (400, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('t72',), wait=150),
+      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('t72',), wait=150, c_home=True),
     S('swp-del', [(0, 'Down')] + [(10, 'Down')] * 10 + [(30, '8'), (60, 'Left'), (40, 'Return'), (400, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('rds',), wait=150),
+      [(None, 'X        TXT'), (None, 'FM       SWP')], files={'A.TXT': LONG[:20000]}, os_=('rds',), wait=150, c_home=True),
     # FM.OVL стёрт: FM выходит в систему с «нет FM.OVL» (не читает накладки
     # из чужих блоков, --fsck); копии нет. Текст ОС ложится на панели - junk
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 7 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
       [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
-      os_=('t72',), wait=150),
+      os_=('t72',), wait=150, c_home=True),
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 9 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
       [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
-      os_=('rds',), wait=150),
+      os_=('rds',), wait=150, c_home=True),
     # копия на границах размеров: C: -> D: (прямо, стеком), C: -> A: (БДОС),
     # A: -> C:, D: -> C:; каждая копия - байт в байт (--fsck)
     S('cpsz-cd', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'D'), (40, 'Return')],
@@ -655,7 +655,7 @@ SCEN = [
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
       [(23, 'Диск полный')], c=False,
       files={'B.DAT': {'t72': _R.randbytes(80 * 1024), 'rds': _R.randbytes(42 * 1024)}},
-      afiles={k: (0, v) for k, v in SZ.items()}, wait=600),
+      afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
       [(0, 'A Файлов  33 ')], files={'A.TXT': LINES}, afiles={'A.TXT': (0, LONG)}, wait=300),
