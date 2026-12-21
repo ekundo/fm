@@ -35,7 +35,9 @@ KEEP    EQU  2048               ; столько держать по сторо�
 NSLOT   EQU  64                 ; ячеек FM.EDT (128 КБ)
 NI      EQU  8                  ; областей правок
 
-eedit:  CALL CURREC             ; файл под курсором; строка пользователя - нет
+eedit:  XRA  A                  ; не из hex
+        STA  HXA
+eed2:   CALL CURREC             ; файл под курсором; строка пользователя - нет
         RZ
         PUSH H
         LXI  D,E_USR
@@ -147,6 +149,9 @@ ei0:    MVI  M,0
         LXI  H,tebar
         LXI  D,1800h
         CALL BARDRW
+        LDA  HXA                ; из hex - курсор на его место
+        ORA  A
+        CNZ  ejump
 
 ; ==== главный цикл ==================================================================
 eloop:  CALL ebal
@@ -157,7 +162,9 @@ eloop:  CALL ebal
         LHLD ecol
         SHLD ewant
 el1:    CALL edraw
-        MVI  A,1
+        XRA  A
+        STA  ehxf
+        INR  A
         STA  erd
         STA  ewset
         MVI  A,4                ; мышь: левая - курсор в клетку щелчка (по
@@ -188,6 +195,8 @@ el1:    CALL edraw
         CPI  02h
         JZ   kdell
         CPI  04h
+        JZ   khex
+        CPI  07h                ; СС+ЗБ (и УС+G) - знак под курсором
         JZ   kdel
         CPI  0Ch
         JZ   kbof
@@ -199,6 +208,8 @@ el1:    CALL edraw
         JZ   kenter
         CPI  7Fh
         JZ   kbs
+        CPI  5Fh                ; СС+ЗБ у T-72 - «_» (5Fh)
+        JZ   kus
         CPI  09h
         JZ   eins
         CPI  ' '
@@ -206,6 +217,68 @@ el1:    CALL edraw
         JMP  eins
 
 ; ==== клавиши =======================================================================
+; F5 - hex (своё у FM): правки - сначала записать (Y), иначе остаёмся. Место
+; курсора в файле (eln*CHK + egs-W0) - в HXA+1, hex откроет файл на нём.
+khex:   LDA  emod
+        ORA  A
+        JZ   khx1
+        LXI  H,mhsav
+        CALL emsg
+        CALL oyn
+        MVI  A,1
+        STA  emsgf
+        RNZ
+khx1:   CALL eblen
+        CALL tpos
+        LXI  H,ta
+        LXI  D,HXA+1
+        MVI  B,3
+        CALL ecpy
+        MVI  A,1
+        STA  ehxf
+        LDA  emod
+        ORA  A
+        JNZ  esave              ; записалась - выход (eexit), нет - остаёмся
+        POP  H                  ; мимо eloop
+        JMP  eexit
+; Из hex: курсор - на место HXA+1, пересылками, как СТР (по окну за раз).
+; Строка курсора на экране - не ниже середины.
+ejump:  CALL ebal
+        CALL eblen
+        CALL tpos
+        LXI  H,HXA+1
+        LXI  D,tb
+        MVI  B,3
+        CALL ecpy
+        LXI  H,tb
+        LXI  D,ta
+        CALL n3sub              ; tb = место - курсор
+        JC   ej9
+        CALL ealen              ; столько, сколько в окне за разрывом
+        LDA  tb+2
+        ORA  A
+        JNZ  ej2
+        XCHG
+        LHLD tb
+        CALL ecmp
+        JC   ej2
+        XCHG
+ej2:    MOV  A,H
+        ORA  L
+        JZ   ej9
+        CALL emvf
+        JMP  ejump
+ej9:    LHLD elnum
+        DCX  H
+        MOV  A,H
+        ORA  A
+        MVI  A,ERW/2
+        JNZ  ej8
+        CMP  L
+        JC   ej8
+        MOV  A,L
+ej8:    STA  ecrow
+        RET
 ; Щелчок левой: курсор - в клетку под указателем (за концом строки - в конец,
 ; ниже текста - на последнюю строку). Прежнюю клетку курсора - обычным знаком,
 ; строку курсора edraw выведет сама (erd = 1).
@@ -389,8 +462,21 @@ kbf2:   XRA  A
 keof:   CALL ealen
         MOV  A,H
         ORA  L
-        JZ   kef1
-        MOV  B,H
+        CNZ  emvf
+        CALL emore
+        JZ   kef2
+        CALL kev
+        JNC  kef2
+        CALL ebal
+        CALL ealen
+        MOV  A,H
+        ORA  L
+        JNZ  keof
+kef2:   MVI  A,ERW-1
+        STA  ecrow
+        JMP  crx
+; HL байт после разрыва - перед ним, одной пересылкой; номер строки - по 0Ah.
+emvf:   MOV  B,H
         MOV  C,L
         PUSH B
         LHLD ege
@@ -408,20 +494,10 @@ keof:   CALL ealen
         LHLD egs
         DAD  D
         SHLD egs
-        LXI  H,W1
+        LHLD ege
+        DAD  D
         SHLD ege
-kef1:   CALL emore
-        JZ   kef2
-        CALL kev
-        JNC  kef2
-        CALL ebal
-        CALL ealen
-        MOV  A,H
-        ORA  L
-        JNZ  keof
-kef2:   MVI  A,ERW-1
-        STA  ecrow
-        JMP  crx
+        RET
 ; ↖ без пересылок: до конца окна правок нет. Окно - с конца целыми кусками
 ; в верхнюю стопку, остальное - ссылками туда же, в окно - начало исходного.
 ; Вход: текст окна - весь после разрыва. CY - нельзя.
@@ -926,7 +1002,15 @@ ken1:   CALL esmark
         JMP  crdn
 
 ; ЗБ: знак перед курсором (перевод строки - вместе с 0Dh).
-kbs:    CALL ebof
+kus:    IN   01h                ; «_» с СС - знак под курсором, без - знак
+        ANI  20h
+        JZ   kdel
+        MVI  A,5Fh
+        JMP  eins
+kbs:    IN   01h                ; ЗБ с СС - знак под курсором
+        ANI  20h
+        JZ   kdel
+        CALL ebof
         RZ
         LHLD egs
         DCX  H
@@ -2631,7 +2715,16 @@ eexit:  LXI  H,0FFFFh
         LXI  D,0080h
         MVI  C,26
         CALL BDOS
-        JMP  REDRAW
+        LDA  ehxf               ; F5 - в hex (накладка просмотра); там F5 -
+        ORA  A                  ; назад сюда (HXA = 1, место - в HXA+1),
+        JZ   REDRAW             ; АР2 - к панелям. Накладка правки после
+        MVI  A,M_VIEW           ; неё - заново, её переменные - начальные
+        MVI  B,5
+        CALL OVLCALL
+        LDA  HXA
+        ORA  A
+        JZ   REDRAW
+        JMP  eed2
 
 ; ==== экран =========================================================================
 ; Колонка курсора -> ecol; ehoff - так, чтобы курсор был виден.
@@ -3149,6 +3242,7 @@ mfull:  .db  'FM.EDT: нет места на диске FM',0
 mfull2: .db  'Нет места - файл не записан',0
 msav:   .db  'Запись...',0
 mquit:  .db  'Правки не записаны. Выйти? (Y/N) ',0
+mhsav:  .db  'Правки не записаны. Записать? (Y/N) ',0
 thd:    .db  ' Правка  '
 thnm:   .db  'C:XXXXXXXX.XXX'
         .db  '                           '
@@ -3162,17 +3256,19 @@ thmd:   .db  ' '
 ebar:   LXI  H,tebar
         LXI  D,tebk
         JMP  obar
-tebk:   .db  00h,01h,02h,03h,04h,0Ah,1Fh,1Bh   ; клавиши подписей tebar
+tebk:   .db  00h,01h,02h,03h,04h,0Ah,07h,1Bh   ; клавиши подписей tebar
+; СТР (конец текста) и ↖ (начало) - без подписей: места нет, есть в помощи.
 tebar:  .db  1,'F1',2,'Лист',18h,' '
         .db  1,' F2',2,'Запись '
         .db  1,' F3',2,'УдСтр '
         .db  1,' F4',2,'Лист',19h,' '
-        .db  1,' F5',2,'УдЗн '
+        .db  1,' F5',2,'Hex '
         .db  1,' ПС',2,'Нач/кон '
-        .db  1,' CTP',2,'Конец '
+        .db  1,' СС+ЗБ',2,'УдЗн '
         .db  1,' АР2',2,'Выход     '
         .db  0
 ecch:   .db  0,0
+ehxf:   .db  0                  ; выход - в hex
 epair:  .db  0                  ; erd = 3: первая из двух строк
 escd:   .db  0                  ; сдвиг экрана: 1 - вверх, 2 - вниз
 escf:   .db  0

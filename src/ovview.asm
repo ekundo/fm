@@ -23,6 +23,7 @@
         JMP  venc               ; 2 - Ф2 кодировка
         JMP  vhelp              ; 3 - «1» помощь: FM.HLP тем же просмотром
         JMP  vprnt              ; 4 - СС+7 без НЖМД: печать файла (CO 31F1)
+        JMP  vhexed             ; 5 - hex-правка из правки «4» (F5), место - HXA+1
 
 VPATW   EQU  WVARS+0B00h        ; образец поиска между просмотрами
 ROWD    EQU  23
@@ -78,6 +79,11 @@ vtt1:   MOV  A,M
         JNZ  vtt1
         RET
 
+vhexed: MVI  A,1
+        STA  vedf
+        XRA  A                  ; выход - к панелям, пока F5 не скажет иначе
+        STA  HXA
+        JMP  vview
 vprnt:  MVI  A,1
         STA  vprm
         MVI  A,0FFh
@@ -103,6 +109,9 @@ vv00:   STA  vmask
         LDA  vprm
         ORA  A
         JNZ  vv1                ; PK2 - свой список (CO 2A30): не делаем
+        LDA  vedf
+        ORA  A
+        JNZ  vv1
         LXI  D,9
         DAD  D
         MOV  A,M
@@ -170,7 +179,9 @@ vv4:    STAX D
         ORA  A
         JNZ  vpfile
 vstart: CALL CURHIDE
-        CALL SCKEEP             ; экран панелей - в подкачку, на выходе - оттуда
+        LDA  vedf               ; экран панелей - в подкачку, на выходе - оттуда
+        ORA  A                  ; (hex-правка: после неё - правка или панели
+        CZ   SCKEEP             ; заново)
         LXI  H,VPATW            ; образец поиска прошлого просмотра (CO 3646
         MOV  A,M                ; живёт, пока CO в памяти): «V», длина, знаки
         CPI  'V'
@@ -213,6 +224,9 @@ vst1:   LXI  H,0                ; всё - с начала
         STA  vbase
         MVI  A,80
         STA  vwid
+        LDA  vedf
+        ORA  A
+        CNZ  xinit
         CALL oclr23
         CALL vbar
         CALL SC_SHOW            ; отклик сразу: подсказки - до чтения файла
@@ -885,7 +899,10 @@ oclrv:  MVI  A,3
         RET
 
 ;==== hex ==========================================================================
-khex:   LDA  vhex
+khex:   LDA  vedf
+        ORA  A
+        JNZ  xback
+        LDA  vhex
         XRI  1
         STA  vhex
         JZ   khx1               ; к тексту - где был
@@ -913,7 +930,12 @@ halign: MOV  B,A
         SHLD vhr
         RET
 ; Клавиши hex.
-hkeys:  CPI  00h
+hkeys:  MOV  B,A
+        LDA  vedf
+        ORA  A
+        MOV  A,B
+        JNZ  xkeys
+        CPI  00h
         JZ   hup1
         CPI  03h
         JZ   hdn1
@@ -998,19 +1020,8 @@ hup2:   STA  vhb
         SHLD vhr
         RET
 
-; Окно hex: шапка «Адрес XXXXX  Длина XXXXX», 20 строк с vhr/vhb.
-hdraw:  LXI  H,hhad             ; шапка
-        XCHG
-        LHLD vhr
-        LDA  vhb
-        CALL hx5
-        LXI  H,hhln
-        XCHG
-        LHLD vsize
-        XRA  A
-        CALL hx5
-        LXI  H,hhead
-        CALL vhput
+; Окно hex: шапка «Адрес XXXXX  Длина XXXXX», 22 строки с vhr/vhb.
+hdraw:  CALL hhdr
         LDA  vmask              ; байты - как есть, и для КОИ-7
         PUSH PSW
         MVI  A,0FFh
@@ -1020,7 +1031,43 @@ hdraw:  LXI  H,hhad             ; шапка
         CALL vsetp
         MVI  A,VROW0
         STA  vrow
-hd1:    LXI  H,vlb              ; строка - пробелами
+hd0:    CALL hrow
+        LDA  vrow
+        INR  A
+        STA  vrow
+        CPI  VROW0+VROWS
+        JC   hd0
+        POP  PSW
+        STA  vmask
+        LDA  vedf
+        ORA  A
+        RZ
+        JMP  xmark
+; Шапка: адрес верха (в правке - курсора), длина, «*» - есть незаписанные.
+hhdr:   LDA  vedf
+        ORA  A
+        LHLD vhr
+        LDA  vhb
+        JZ   hh1
+        LHLD vxr
+        LDA  vxb
+hh1:    LXI  D,hhad
+        CALL hx5
+        LXI  H,hhln
+        XCHG
+        LHLD vsize
+        XRA  A
+        CALL hx5
+        LDA  vdn
+        ORA  A
+        MVI  A,' '
+        JZ   hh2
+        MVI  A,'*'
+hh2:    STA  hhln+7
+        LXI  H,hhead
+        JMP  vhput
+; Строка vrow с места чтения (за концом файла - пустая).
+hrow:   LXI  H,vlb              ; строка - пробелами
         LDA  vwid
         MOV  B,A
 hd2:    MVI  M,' '
@@ -1047,15 +1094,17 @@ hd3:    PUSH B
         CALL vgetc
         POP  B
         PUSH PSW
-        MOV  A,B                ; hex: колонка 6 + 3i (16: 7 + 3i, +1 после 8-го)
-        ADD  A
+        MOV  A,B                ; hex: колонка 6 + 3i (16: 10 + 3i, +1 после 8-го:
+        ADD  A                  ; после адреса 5 пробелов, перед знаками 6)
         ADD  B
         ADI  6
         MOV  E,A
         MOV  A,C
         CPI  16
         JNZ  hd4
-        INR  E
+        MOV  A,E
+        ADI  4
+        MOV  E,A
         MOV  A,B
         CPI  8
         JC   hd4
@@ -1096,15 +1145,7 @@ hd9:    LDA  vbase
         MOV  D,A
         LXI  H,vlb
         MVI  A,R_NORM
-        CALL SC_PUTS
-        LDA  vrow
-        INR  A
-        STA  vrow
-        CPI  VROW0+VROWS
-        JC   hd1
-        POP  PSW
-        STA  vmask
-        RET
+        JMP  SC_PUTS
 hhead:  .db  'Адрес '
 hhad:   .db  '00000  Длина '
 hhln:   .db  '00000      ',0
@@ -1239,6 +1280,7 @@ ha3:    MOV  A,H
         XRA  A
         PUSH PSW
 ha4:    POP  PSW
+        CALL xseta
         CALL halign
         JMP  vdraw
 taddr:  .db  'Адрес (hex) - ',0
@@ -1293,6 +1335,7 @@ hn4:    LHLD hcr                ; откат: кандидат + 1
         JMP  hn2
 hn8:    LHLD hcr
         LDA  hcb
+        CALL xseta
         CALL halign
 hn9:    POP  PSW
         STA  vmask
@@ -1307,21 +1350,25 @@ vhb:    .db  0
 ; Подсказка просмотра (CO VWBAR 05AD): 80 знаков, без негатива.
 ; Как строка функций панелей (NC): клавиша - белым на чёрном, подпись -
 ; чёрным на голубом (BARDRW).
-vbar:   LXI  H,tvbar
+vbar:   CALL vbsel
+        LXI  D,1800h
+        JMP  BARDRW
+vmbar:  CALL vbsel              ; подписи - те, что на экране (у hex
+        JMP  obar               ; длины слов другие)
+vbsel:  LXI  H,tvbar
+        LXI  D,tvk
         LDA  vhex
         ORA  A
-        JZ   vbr1
+        RZ
         LXI  H,thbar
-vbr1:   LXI  D,1800h
-        JMP  BARDRW
-vmbar:  LXI  H,tvbar            ; подписи - те, что на экране (у hex
-        LDA  vhex               ; длины слов другие)
+        LDA  vedf
         ORA  A
-        JZ   vmb1
-        LXI  H,thbar
-vmb1:   LXI  D,tvk
-        JMP  obar
+        RZ
+        LXI  H,txbar
+        LXI  D,txk
+        RET
 tvk:    .db  00h,01h,02h,03h,04h,1Fh,0Ah,0Dh,1Bh   ; клавиши подписей tvbar, thbar
+txk:    .db  00h,01h,03h,04h,1Fh,09h,0Ah,0Dh,1Bh   ; ... txbar
         INCLUDE ovbar.inc
 ; Ф1, Ф4 - «Строк↑↓» (на строку), в редакторе те же клавиши - «Лист↑↓» (на
 ; экран). Строка - 80 колонок, поэтому между подписями один пробел.
@@ -1341,6 +1388,16 @@ thbar:  .db  1,'F1',2,'Строк',18h
         .db  1,' F4',2,'Строк',19h
         .db  1,' F5',2,'Текст'
         .db  1,' CTP',2,'Адрес'
+        .db  1,' ПС',2,'Поиск'
+        .db  1,' ВК',2,'Следующий'
+        .db  1,' АР2',2,'Выход'
+        .db  0
+txbar:  .db  1,'F1',2,'Лист',18h
+        .db  1,' F2',2,'Запись'
+        .db  1,' F4',2,'Лист',19h
+        .db  1,' F5',2,'Текст'
+        .db  1,' CTP',2,'Адрес'
+        .db  1,' ТАБ',2,'Знаки'
         .db  1,' ПС',2,'Поиск'
         .db  1,' ВК',2,'Следующий'
         .db  1,' АР2',2,'Выход'
@@ -2006,7 +2063,8 @@ vld8:   MVI  M,1Ah              ; остаток куска - 1Ah
         MOV  A,H
         CPI  (CBUF >> 8) + 4
         JC   vld8
-vld9:   LXI  D,0080h
+vld9:   CALL dpatch
+        LXI  D,0080h
         MVI  C,26
         JMP  BDOS
 
@@ -2042,5 +2100,8 @@ vcval:  .db  0
 vldr:   .dw  0
 vcpn:   .dw  1
 vfcb:   .ds  36
+
+        INCLUDE ovhex.inc
+        INCLUDE ovwp.inc
 
         END

@@ -121,11 +121,11 @@ def main():
         open(tmp, 'wb').write(sub(name))
         kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
     else:
+        open(tmp, 'wb').write(sub(name))
+        kd(edd, 'put', edd, tmp, 'AUTOEXEC.BAT')
         open(tmp, 'wb').write(sub('RDS'))
         kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
         kd(edd, 'put', edd, RDS, 'RDS.COM')
-        open(tmp, 'wb').write(sub(name))
-        kd(edd, 'put', edd, tmp, 'AUTOEXEC.BAT')
 
     keys = {}
     for k in filter(None, a.keys.split(',')):
