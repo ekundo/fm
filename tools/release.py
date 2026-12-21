@@ -7,8 +7,8 @@
 Основа образов - готовые рабочие диски выпуска CO под T-72
 (github.com/ekundo/co-t72, Releases): в них уже стоят своя сборка T-72 на
 системных дорожках дискеты и в OS.COM квазидиска, софт, на который ссылаются
-FM.MNU и FM.EXT (MEDIT, SID, RUND, KOD, SYSGEN, GO, SAVE*.COM, ARC2 с
-DEMO.PK2, VDE), и HDIR. Выпуск меняет в них только CO на FM:
+FM.MNU и FM.EXT (MEDIT, SID, RUND, KOD, SYSGEN, GO, SAVE*.COM), и HDIR.
+Выпуск меняет в них CO на FM и убирает то, что к FM не относится (VDE, ARC2):
 
   fm-t72X.zip  каталог fm-t72X: файлы FM, FM.ZGR, RDS.COM, os-t72X.rom,
                README.txt
@@ -37,6 +37,8 @@ BUILDS = {
     'k': 'только квазидиски',
 }
 DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT', 'FM.SCR']
+# не для FM: редактор VDE и архиватор ARC2 с показательным архивом
+DROP = ['VDE.COM', 'VDE.QRF', 'VDE.DOC', 'VDE266.DOC', 'VDE266.QRF', 'ARC2.COM', 'DEMO.PK2']
 CO = ['CO.COM', 'CO.HLP', 'CO.EXT', 'CO.MNU', 'CO.PRM', 'CO.HDD', 'CO.SCR', 'CO.ZGR']
 
 
@@ -118,7 +120,7 @@ def main():
         f = os.path.join(a.dest, name + '.fdd')
         shutil.copy(bf, f)
         have = names(fdd, f)
-        for n in CO + ['INITIAL.SUB', 'INITIALC.SUB']:
+        for n in CO + DROP + ['INITIAL.SUB', 'INITIALC.SUB']:
             if n in have:
                 run(*fdd, 'del', f, n)
         for n in DIST + ['FM.ZGR']:
@@ -132,9 +134,7 @@ def main():
         e = os.path.join(a.dest, name + '.edd')
         shutil.copy(be, e)
         have = names(kd, e)
-        # DEMO.PK2 (показательный архив) - только на дискете: на 256 КБ
-        # квазидиска без него свободно 11 КБ вместо 6 (FM.SWP - 16 КБ)
-        for n in CO + ['INITIALC.SUB', 'DEMO.PK2']:
+        for n in CO + DROP + ['INITIALC.SUB']:
             while n in have:
                 run(*kd, 'del', e, n)
                 have = names(kd, e)

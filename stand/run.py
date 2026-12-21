@@ -77,7 +77,7 @@ def main():
                     help='второй квазидиск D:: программу и --file - на него, запуск «D:» и имя')
     ap.add_argument('--args', default='', help='хвост команды запуска (параметры программы)')
     ap.add_argument('--d-cmd', action='store_true',
-                    help='с --on-d: запуск одной командой «D:ИМЯ» с C:')
+                    help='с --on-d или --on-a: запуск одной командой «D:ИМЯ» или «A:ИМЯ» с C:')
     ap.add_argument('--dump', action='append', default=[],
                     help='КАДР:АДРЕС:ДЛИНА - выгрузить память в dump-КАДР-АДРЕС.bin')
     ap.add_argument('--regs', type=int, action='append', default=[],
@@ -118,7 +118,7 @@ def main():
     if a.args:
         name += ' ' + a.args
     if a.on_a:
-        name = 'A:\n' + name
+        name = ('A:' if a.d_cmd else 'A:\n') + name
     if a.on_d:
         name = ('D:' if a.d_cmd else 'D:\n') + name
     tmp = os.path.join(d, 'sub.tmp')

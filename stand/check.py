@@ -106,7 +106,7 @@ class S:
         self.rom = rom                      # свой образ T-72 (t72/<имя>)
         self.dirjunk = dirjunk              # на A: за концом каталога - E5 E5 и мусор
         self.c_home = c_home                # только с домом на C: (пути C: в файлах сценария)
-        self.d_cmd = d_cmd                  # с on_d: запуск «D:FM» с C:, а не «D:» и «FM»
+        self.d_cmd = d_cmd                  # с on_d/on_a: запуск «D:FM»/«A:FM» с C:, а не «D:» и «FM»
         self.on_d = on_d                    # дом FM - D: (FM.* на втором квазидиске)
         self.args = args                    # параметры FM в команде запуска
         self.vblit = vblit                  # v06x с блиттером, а снимок - телевизора
@@ -395,6 +395,10 @@ SCEN = [
       files={'A.TXT': LONG[:16384]}, kd2=True, os_=('t72',), rom='os-t72k.rom', wait=800),
     # FM только на дискете A:, запуск с A: - ставит себя на C: и работает оттуда
     S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=500),
+    # «A:FM» при текущем C: (INITIAL.SUB дискеты поставки): FM.OVL - на диске
+    # из команды, как у CO (3E98), а не на текущем
+    S('install-ac', [], [(0, 'Диск  C'), (23, 'A>'), (24, '1Помощь')], absent=[(None, 'FM.OVL')],
+      c=False, on_a=True, d_cmd=True, wait=500),
     # FM.ZGR на A: - вслед за FM на C: переезжают файлы списка (как CO.ZGR):
     # строчные буквы и пробелы - ничего, нет на A: - мимо, после «.» - конец
     S('install-zgr', [(800, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
@@ -905,6 +909,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--hdd', h]
     if sc.on_a:
         cmd += ['--on-a']
+        if sc.d_cmd:
+            cmd += ['--d-cmd']
     elif on_d or sc.on_d:
         cmd += ['--on-d']
         if sc.d_cmd:

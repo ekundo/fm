@@ -82,10 +82,8 @@ START:  LXI  SP,STKTOP
         JZ   st0
         CALL DPROBE             ; на C: нет - RDS после своего CCP стоит на C:,
         JZ   st0                ; строки ПКК нет: дом D: - по метке в окне КД
-        MVI  C,25               ; на C: нет - запущены с другого диска:
-        CALL BDOS               ; там FM.OVL этой сборки - поставить FM на C:
-        INR  A
-        STA  FCBO
+        CALL LDRV               ; на C: нет - запущены с другого диска:
+        STA  FCBO               ; там FM.OVL этой сборки - поставить FM на C:
         CALL OVOPEN
         LXI  D,MNOOVL
         JNZ  FAIL
@@ -108,9 +106,7 @@ sth1:   LDA  ARGH
         STA  FCBO
         CALL OVOPEN
         JZ   st0
-        MVI  C,25
-        CALL BDOS
-        INR  A
+        CALL LDRV
         LXI  H,ARGH
         CMP  M
         JZ   sth2
@@ -1299,26 +1295,32 @@ FAIL:   MVI  C,9
         JMP  0
 
 ; ==== FM.OVL ====================================================================
-; Дом FM - D:, если запущены оттуда: текущий диск D:, строка ПКК T-72 (DF14:
-; длина, DF15 - знаки) начинается с «D:» (так и перезапуск после программы),
-; у RDS «D:FM» с другого диска - диск 4 в ФУБ загрузки (004Ch); и на D: -
-; FM.OVL этой сборки. Z - да, FM.OVL открыта. Иначе дом - C:.
-HOMED:  MVI  C,25
-        CALL BDOS
-        CPI  3
-        JZ   hmd1
-        LDA  OSKIND
+; Диск, с которого ПКК загрузила FM.COM, в A: 1 - A:, 3 - C:, 4 - D:. T-72:
+; строка ПКК (DF14 - длина, DF15 - знаки) «X:FM» - диск X (так и CO, 3E98:
+; «A:CO» из INITIAL.SUB при текущем C:); RDS - диск ФУБ загрузки (004Ch, 0 -
+; текущий). Без буквы - текущий диск.
+LDRV:   LDA  OSKIND
         DCR  A
-        JZ   hmd2
-        LDA  004Ch              ; RDS: диск, с которого CCP грузил программу
-        CPI  4                  ; (LOADF: ФУБ 004Ch, диск из командной строки)
-        JZ   hmd1
-        JMP  hmd0
-hmd2:   LDA  0DF15h
-        CPI  'D'
-        JNZ  hmd0
+        JNZ  ldr1
         LDA  0DF16h
         CPI  ':'
+        JNZ  ldr2
+        LDA  0DF15h
+        SUI  'A'-1
+        RET
+ldr1:   LDA  004Ch
+        ORA  A
+        RNZ
+ldr2:   MVI  C,25
+        CALL BDOS
+        INR  A
+        RET
+
+; Дом FM - D:, если запущены оттуда («D:FM» - так и перезапуск после
+; программы, или текущий D:) и на D: FM.OVL этой сборки. Z - да, FM.OVL
+; открыта. Иначе дом - C:.
+HOMED:  CALL LDRV
+        CPI  4
         JNZ  hmd0
 hmd1:   MVI  A,4
         STA  FCBO
