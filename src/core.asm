@@ -21,6 +21,7 @@
         .db  'N'                ; 0109 DRVD: второй квазидиск
         .db  'Y'                ; 010A DRVAB: дисководы или НЖМД
         .db  3                  ; 010B HOME: домашний диск
+        .db  0                  ; 010C MSG23: в строке 23 сообщение накладки
         .ds  CAPI-$
 
 ; ---- службы ядра для накладок (CAPI) ------------------------------------------
@@ -200,6 +201,12 @@ MAIN:   LDA  CLACT          ; набирается строка - клавиши
         STA  CLACT
 mn0:    CALL PKEY
         STA  LASTK
+        LXI  H,MSG23            ; сообщение в строке 23 - долой по любой
+        MOV  A,M                ; клавише (поле пусто: CLACT = 0)
+        MVI  M,0
+        ORA  A
+        CNZ  CLCLR
+        LDA  LASTK
         MOV  B,A
         LDA  BARSET
         CPI  2
@@ -215,7 +222,7 @@ mn1:    CPI  40h                ; знаки от 40h, «<» - начать ко
         JNC  CLSTART
         CPI  '<'
         JZ   CLSTART
-        CPI  00h                ; Ф1, Ф3 - история
+        ORA  A                  ; Ф1, Ф3 - история
         JZ   kh1
         CPI  02h
         JZ   kh3
