@@ -142,7 +142,8 @@ sreread:
 ; ---- «Экран»: фон, знаки, пауза (CO 24E8) ------------------------------------
 ; Поля « Фон NN », « Символы NN », « Пауза NN » с колонки 3, выбранное -
 ; негативом; ←→ - поле (по кругу), ↑ - +1, ↓ - -1, АР2 - выход. Цвета -
-; сразу (CO 151F); отмены нет. С блиттером цвета - свои четыре (COLORS,
+; сразу (CO 151F); отмены нет. Мышь: щелчок по полю - выбрать его, колесо
+; над полем - выбрать и менять (от себя - +1), правая - выход. С блиттером цвета - свои четыре (COLORS,
 ; хранятся отдельно от цветов консоли ОС): фон, символы, сообщения, курсор.
 ; Поле таблицы: адрес байта, подпись до 0.
 sscreen:
@@ -204,6 +205,13 @@ ss4:    MOV  A,M
         INX  D
         XRA  A
         STAX D
+        POP  B                  ; начало поля - для мыши
+        PUSH B
+        MVI  B,0
+        LXI  H,scl-1
+        DAD  B
+        LDA  ocx
+        MOV  M,A
         LXI  H,sbuf
         LDA  srol
         CALL oputr
@@ -212,6 +220,11 @@ ss4:    MOV  A,M
         LDA  snf
         CMP  C
         JNC  ss2
+        MVI  B,0                ; и конец последнего
+        LXI  H,scl-1
+        DAD  B
+        LDA  ocx
+        MOV  M,A
         LDA  SCKIND             ; цвета - сразу
         CPI  2
         JNZ  ssc
@@ -224,8 +237,17 @@ ssc:    LDA  COLBG
         MOV  C,A
         CALL OS_COLR
 ssw:    CALL SC_SHOW
-        CALL GETKEY
-        LXI  H,sfld
+        XRA  A
+        STA  MSWH
+        MVI  A,3
+        CALL GETKM
+        CPI  0FEh
+        JZ   ssclk
+        CPI  19h
+        JZ   sswh
+        CPI  1Ah
+        JZ   sswh
+ssk:    LXI  H,sfld
         CPI  1Bh
         JZ   sret
         CPI  08h
@@ -259,6 +281,53 @@ ss7:    CPI  1Ah
         JNZ  ss1
         DCR  M
         JMP  ss1
+; Щелчок левой: по полю - выбрать его, мимо - ничего.
+ssclk:  LXI  H,MSHIT
+        MOV  A,M
+        ORA  A
+        JZ   ss1
+        MVI  M,0
+        CALL ssat
+        JNZ  ss1
+        STA  sfld
+        JMP  ss1
+; Колесо над полем - сперва выбрать его; стрелки клавиатуры - как были.
+sswh:   PUSH PSW
+        LDA  MSWH
+        ORA  A
+        JZ   ssw1
+        CALL ssat
+        JNZ  ssw1
+        STA  sfld
+ssw1:   POP  PSW
+        JMP  ssk
+; Поле под указателем: Z и A - его номер; NZ - мимо.
+ssat:   LHLD MSCELL             ; L - колонка, H - строка
+        MOV  A,H
+        CPI  ROWD
+        RNZ
+        MOV  A,L
+        LXI  D,scl
+        MVI  C,1
+ssa1:   LDAX D                  ; [DE] - начало поля C, [DE+1] - следующего
+        INX  D
+        CMP  L
+        JZ   ssa2
+        JNC  ssa3               ; левее первого
+        LDAX D
+        CMP  L
+        JZ   ssa4
+        JC   ssa4
+ssa2:   MOV  A,C
+        CMP  A                  ; Z
+        MOV  A,C
+        RET
+ssa4:   INR  C
+        LDA  snf
+        CMP  C
+        JNC  ssa1
+ssa3:   ORI  1                  ; NZ
+        RET
 ; C - номер поля (с 1): HL - оно. B портит.
 sfind:  LHLD stab
         MOV  B,C
@@ -308,6 +377,7 @@ snf:    .db  0
 sfld:   .db  3
 srol:   .db  0
 sbuf:   .ds  16
+scl:    .ds  8                  ; начала полей и конец последнего
 
 ; ---- установка FM ------------------------------------------------------------
 ; FM.OVL этой сборки нашёлся на диске FCBO, а дом FM - ARGH (3 - C:, 4 -

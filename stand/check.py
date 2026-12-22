@@ -465,6 +465,14 @@ SCEN = [
     S('copy-self', [(0, ss('5')), (60, 'A'), (10, '.'), (10, 'T'), (10, 'X'), (10, 'T'), (10, 'Return'),
                     (60, 'C'), (40, 'Return'), (250, '3')],
       [(1, '001 The quick')], files={'A.TXT': LINES}, wait=150),
+    # заставка C:FM.SCR («0»): сдвиг мыши - выход, FM снова (задача 1 fm-v06c);
+    # мышь на месте - звёзды дальше
+    S('scr-mouse', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:200:100:0')], [(0, 'Диск  C'), (24, '1Помощь')],
+      files={'FM.SCR': '@'}, os_=('t72',), wait=300),
+    S('scr-still', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:256:128:0')], [], absent=[(0, 'Диск  C'), (24, '1Помощь')],
+      files={'FM.SCR': '@'}, os_=('t72',), wait=300, junk='all'),   # звёзды - не знаки
+    S('scr-click', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:256:128:1'), (30, 'm:256:128:0')], [(0, 'Диск  C'), (24, '1Помощь')],
+      files={'FM.SCR': '@'}, os_=('t72',), wait=300),
     # «0» без дисковода (ПЗУ k): FM.SCR нет - гашение, без ошибки диска на A:
     # без дисководов и дискет НЖМД (ПЗУ без НГМД): «3» во втором наборе пустая,
     # СС+3 - «Дисководов нет»
@@ -703,6 +711,17 @@ SCEN = [
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
     S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон 00  Символы 38  Пауза 0F')], c=False,
       blit=[(23, 'Панели C0  Рамки F8  Символы FF  Фон 00  Пауза 0F')]),
+    # мышь в «Экране»: щелчок по полю выбирает его (↑ - +1 ему), колесо над
+    # полем - выбирает и меняет; от себя - +1 (разряды 15:8 кнопок - колесо)
+    S('screen-mclk', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'm:126:20:0'), (0, 'm:126:20:1'), (0, 'm:126:20:0'), (30, 'Up'), (30, 'm:250:200:0')],
+      [(23, 'Фон 00  Символы 39  Пауза 0F')], c=False,
+      blit=[(23, 'Панели C0  Рамки F9  Символы FF  Фон 00  Пауза 0F')]),
+    S('screen-mwh', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'm:126:20:0'), (0, 'm:126:20:0x100'), (30, 'm:126:20:0x100'),
+      (30, 'm:126:20:0xff00'), (30, 'm:250:200:0')], [(23, 'Фон 00  Символы 39  Пауза 0F')], c=False,
+      blit=[(23, 'Панели C0  Рамки F9  Символы FF  Фон 00  Пауза 0F')]),
+    S('screen-mwh2', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'm:250:200:0'), (0, 'm:250:200:0x100')],
+      [(23, 'Фон 00  Символы 38  Пауза 10')], c=False,
+      blit=[(23, 'Панели C0  Рамки F8  Символы FF  Фон 00  Пауза 10')]),
     # (SDL «;» и «=» - клавиши «;» и «-» Вектора)
     # «+» - отметить по маске (без точки - любое расширение), «/» - отметки
     # наоборот, «=» - отметить файлы, которые есть на другой панели
@@ -999,6 +1018,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     for n, data in sc.files.items():
         if isinstance(data, dict):          # {ОС: байты}: у RDS на C: места меньше
             data = data[osn]
+        if data == '@':                     # файл из проверяемой сборки
+            data = open(os.path.join(FMDIR, n), 'rb').read()
         cmd += ['--file', '%s=%s' % (n, mkimg(files, n, data))]
     env = dict(os.environ, V06X_EDD_SAVE=os.path.join(d, 'e.saved'), V06X_EDD_SAVE2=os.path.join(d, 'd.saved'))
     env.update(sc.env)
@@ -1027,7 +1048,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     cells, edge = scrtext.garbage(text, pix, *o, skip=skip)
     if cells and not sc.junk:
         bad.append('мусор: %d клеток не знаки (первая - строка %d, колонка %d)' % ((len(cells),) + cells[0]))
-    if edge:
+    if edge and sc.junk != 'all':
         bad.append('мусор: %d точек вне сетки 80 x 25' % edge)
     for row, sub in (sc.blit if blit and sc.blit is not None else sc.expect):
         if blit:
@@ -1143,6 +1164,8 @@ def main():
     a = ap.parse_args()
 
     # копия сборки: соседняя пересборка в out/ не должна менять прогон на ходу
+    global FMDIR
+    FMDIR = a.fm
     tmp = tempfile.mkdtemp(prefix='fmchk-bin-')
     fmcom = shutil.copy(os.path.join(a.fm, 'FM.COM'), tmp)
     fmovl = shutil.copy(os.path.join(a.fm, 'FM.OVL'), tmp)

@@ -169,9 +169,10 @@ msmr9:        MOV  A,B
         JM   msmr8
         DCR  M
         MVI  A,19h              ; от себя - вверх
-        RET
+        JMP  msmw
 msmr8:    INR  M
         MVI  A,1Ah
+msmw:   STA  MSWH
         RET
 msmr7:    LXI  H,msmpend            ; щелчок, отложенный до смены панели
         MOV  A,M
@@ -341,6 +342,7 @@ MACT:   .db  0                  ; 1 - мышь шевелилась (будит 
 MSEEN:  .db  0                  ; 1 - мышь сдвигали с запуска: виден указатель
 MSDBL:   .db  0
 MSHIT:  .db  0
+MSWH:   .db  0                  ; не 0 - стрелку дало колесо (сбрасывает ждущий)
 msmbtn:   .db  0
 msmwhl:   .db  0
 msmpend:  .db  0
