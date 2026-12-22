@@ -27,6 +27,7 @@ RSIZE   EQU  4080
         JMP  BDRAIN
         JMP  B_PUTS             ; SC_TEXT: плата рисует клетку целиком - как PUTS
         JMP  B_PUTN
+        JMP  CLOCK
 
 ; Указатель мыши - курсор блиттера: заголовок кольца, байт 7 - X (в режиме
 ; 512 - старшие 8 разрядов, младший - разряд 0 байта 13), 8 - Y, 9 -
@@ -559,4 +560,6 @@ PUBL:   PUSH D                  ; указатель записи - ESP
 WADR:   .dw  RDATA
 RFREE:  .dw  0
 PALT:   .ds  16
+        INCLUDE clock.inc
+
         END

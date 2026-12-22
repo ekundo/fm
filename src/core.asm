@@ -54,6 +54,8 @@
         .ds  COLORS-$
         .db  00h, 0F8h, 0FFh, 0C0h ; чёрный, голубой, белый, синий (BBGGGRRR);
                                 ; чёрный - нулевой: им T-72 красит бордюр (OUT 02h 10h)
+        .ds  ROLES+R_CLK*3-$
+        .db  1, 0, 0            ; R_CLK: голубые по чёрному
         .ds  KOI866-$
         INCLUDE font.inc        ; KOI866 и FONT
 
@@ -251,8 +253,7 @@ mn3:    CMP  M                  ; панель она проверяет сам�
         PUSH B
         LDA  ACTIVE
         STA  DPAN
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         POP  B
         ORA  A
         MOV  A,C
@@ -341,8 +342,7 @@ ksemi:  CALL GETKEY             ; знак (на экран не идёт)
         LDA  ACTIVE
         STA  DPAN
         CALL PANSET
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         ORA  A
         JZ   MAIN
         MOV  B,A
@@ -458,8 +458,7 @@ MRMARK: .db  0
 CURREC: LDA  ACTIVE
         STA  DPAN
         CALL PANSET
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         ORA  A
         RZ
         MVI  E,P_CUR
@@ -473,8 +472,7 @@ CURREC: LDA  ACTIVE
 kunm:   LDA  ACTIVE             ; все метки - долой
         STA  DPAN
         CALL PANSET
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         ORA  A
         JZ   MAIN
         MOV  B,A
@@ -929,6 +927,7 @@ pk3:    CALL OS_KEY
         EI
         HLT
         CALL BLINK
+        CALL SC_CLK
         CALL IDLE
         CALL MPOLL
         CPI  0FFh

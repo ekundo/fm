@@ -93,7 +93,7 @@ class S:
     def __init__(self, name, keys, expect, absent=(), wait=60, files=None,
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
-                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False,
+                 args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
                  noblit=False, fblit=False):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
@@ -121,6 +121,7 @@ class S:
         self.noblit = noblit                # не для --blit: v06x с платой без защиты дискеты
         self.fblit = fblit                  # всегда с блиттером, как при --blit
                                             # от записи, текст ОС кадр VGA не читает
+        self.rtc = rtc                      # время платы (запрос TIME): «ЧЧ:ММ:СС» или none (нужен vfd)
         self.vfd = vfd                      # плата с виртуальным дисководом: карта fdd/ - дискеты
                                             # НЖМД (системные дорожки - с base/co-t72.fdd); после
                                             # прогона B: равна образу дискеты 0001 байт в байт
@@ -143,12 +144,12 @@ SCEN = [
       [(24, 'F1Строк'), (1, 'Клавиши управления помощью')],
       blit=[(24, 'F2Шрифт'), (1, 'Клавиши управления помощью')], wait=150),
     S('mouse-bar7', [(20, 'm:325:10:0'), (0, 'm:325:10:1'), (0, 'm:325:10:0')], [(23, '"A"  "B"  "C"')], wait=150),
-    S('dir-junk', [], [(0, 'Файлов  32'), (2, '║ARC2     COM│')], absent=[(None, 'user 3'), (None, 'user 7')],
+    S('dir-junk', [], [(0, ' 32 файла,'), (2, '║ARC2     COM│')], absent=[(None, 'user 3'), (None, 'user 7')],
       c=False, dirjunk=True),
     # записи каталога из нулей (0001_Boot платы): не файлы, пустых строк нет
-    S('dir-zero', [], [(0, 'Файлов  32'), (2, '║ARC2     COM│')], absent=[(None, 'user 3'), (2, '║    ')],
+    S('dir-zero', [], [(0, ' 32 файла,'), (2, '║ARC2     COM│')], absent=[(None, 'user 3'), (2, '║    ')],
       c=False, dirjunk='zero'),
-    S('start', [], [(0, 'Диск  C'), (0, 'Диск  A'), (23, 'A>'), (24, '1Помощь'), (24, '9Настр.'), (24, '0Экран')],
+    S('start', [], [(0, 'C: '), (0, 'A: '), (23, 'A>'), (24, '1Помощь'), (24, '9Настр.'), (24, '0Экран')],
       c=False),
     S('help', [(0, '1')], [(24, 'F1Строк'), (1, 'Клавиши управления помощью')], wait=120),
     # Помощь, когда панель у пользователя 1: FM.HLP - у пользователя 0
@@ -397,7 +398,7 @@ SCEN = [
       [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')],
       files={'A.TXT': MID, 'B.DAT': FILL2}, wait=300, os_=('t72',), c_home=True),
     # MEDIT - на СС+4 (с дискеты A: стенда), «4» - свой редактор
-    S('medit-ss4', [(0, ss('4'))], [(1, '~~~~~')], absent=[(0, 'Правка'), (0, 'Диск')],
+    S('medit-ss4', [(0, ss('4'))], [(1, '~~~~~')], absent=[(0, 'Правка'), (0, 'свободно')],
       files={'A.TXT': LINES}, junk=True, wait=300, os_=('t72',)),   # под RDS снимок пуст: не разобрано
     # пустой файл: правка с нуля
     S('edit-empty', [(0, '4'), (150, 'H'), (20, 'I'), (20, 'Return'), (20, 'F2'), (200, '3')],
@@ -428,18 +429,18 @@ SCEN = [
     S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=500),
     # «A:FM» при текущем C: (INITIAL.SUB дискеты поставки): FM.OVL - на диске
     # из команды, как у CO (3E98), а не на текущем
-    S('install-ac', [], [(0, 'Диск  C'), (23, 'A>'), (24, '1Помощь')], absent=[(None, 'FM.OVL')],
+    S('install-ac', [], [(0, 'C: '), (23, 'A>'), (24, '1Помощь')], absent=[(None, 'FM.OVL')],
       c=False, on_a=True, d_cmd=True, wait=500),
     # FM.ZGR на A: - вслед за FM на C: переезжают файлы списка (как CO.ZGR):
     # строчные буквы и пробелы - ничего, нет на A: - мимо, после «.» - конец
     S('install-zgr', [(800, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
-      [(0, 'Диск  C'), (None, 'ZA1      COM'), (None, 'ZB2      COM')],
-      absent=[(None, 'XYZ      COM'), (None, 'Диск  A')], c=False, on_a=True,
+      [(0, 'C: '), (None, 'ZA1      COM'), (None, 'ZB2      COM')],
+      absent=[(None, 'XYZ      COM'), (None, 'A: ')], c=False, on_a=True,
       files={'FM.ZGR': b'ZA1.COM\r\n\r\n  zb2.com\r\nNONE.COM\r\n.\r\nXYZ.COM\r\n\x1a',
              'ZA1.COM': b'S' * 300, 'ZB2.COM': b'K' * 3000}, afiles={'XYZ.COM': (0, b'X' * 200)}, wait=150),
     # файл списка не влез на C: - его долой, остальной список мимо, FM работает
     S('install-zgr-full', [(1500, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
-      [(0, 'Диск  C'), (None, 'ZA1      COM'), (24, '1Помощь')],
+      [(0, 'C: '), (None, 'ZA1      COM'), (24, '1Помощь')],
       absent=[(None, 'ZB2      COM'), (None, 'ZC3      COM')], c=False, on_a=True,
       files={'FM.ZGR': b'ZA1.COM\r\nZB2.COM\r\nZC3.COM\r\n\x1a',
              'ZA1.COM': b'S' * 300, 'ZB2.COM': bytes(100 * 1024), 'ZC3.COM': b'C' * 300}, wait=150,
@@ -449,20 +450,20 @@ SCEN = [
       kd2='junk', wait=500),
     # «FM D:» с A: - FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
     S('install-d', [(450, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
-      [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
+      [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
       c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150, c_home=True),
     # «FM D:» с C:, где FM уже стоит, - копия на D:
     S('install-cd', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
-      [(0, 'Диск  D'), (None, 'FM       OVL'), (None, 'FM       SWP')], c=False, kd2=True, args='D:', wait=150),
+      [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       SWP')], c=False, kd2=True, args='D:', wait=150),
     # «FM /N» с платой: блиттер есть, но FM рисует процессором (снимок телевизора)
-    S('noblit', [], [(0, 'Диск  C'), (0, 'Диск  A'), (24, '1Помощь')], c=False, args='/N', vblit=True),
+    S('noblit', [], [(0, 'C: '), (0, 'A: '), (24, '1Помощь')], c=False, args='/N', vblit=True),
     # /N переживает перезапуск после команды (хвост 0080h тогда чужой)
     S('noblit-run', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR'), (24, '1Помощь')],
       c=False, args='/N', vblit=True, wait=60),
     # дом D: из параметра переживает перезапуск: FM.SWP пишется на D:, C: пуст от FM
     S('install-d-run', [(300, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
                         (30, 'Right'), (40, 'Return')],
-      [(0, 'Диск  D'), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150, c_home=True),
+      [(0, 'D: '), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150, c_home=True),
     # выход «0» и снова FM: C:FM.COM системный - T-72 должна его найти
     S('rerun', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), wait=400),
@@ -471,12 +472,12 @@ SCEN = [
     # экран T-72 прокручен (сдвиг не FFh) - FM ставит свой, шапка в строке 0
     S('rerun-scr', [(0, '0'), (40, 'Y'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
                     (120, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (120, 'F'), (20, 'M'), (20, 'Return')],
-      [(0, 'Диск  C'), (24, '1Помощь')], os_=('t72',), wait=500),
+      [(0, 'C: '), (24, '1Помощь')], os_=('t72',), wait=500),
     S('rerun-hx', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), rom='os-t72hx.rom', wait=400),
     # команда с активной A: - RDS после своего CCP читал C: с дискеты A:
-    S('ret-a', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')], [(23, 'A>'), (0, 'Диск  C')],
-      absent=[(None, '. user 1 dir'), (0, 'Файлов   4')], c=False, wait=900),
+    S('ret-a', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')], [(23, 'A>'), (0, 'C: ')],
+      absent=[(None, '. user 1 dir'), (0, ' 4 файла,')], c=False, wait=900),
     # команда у пользователя 1: T-72 читала 0004h (10h) как диск «Q:» и висла
     S('ret-user', [(0, 'Return'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')],
       [(23, '1A>'), (3, 'U1       TXT')], absent=[(None, 'Ошибка')], c=False, wait=900,
@@ -487,11 +488,11 @@ SCEN = [
       [(1, '001 The quick')], files={'A.TXT': LINES}, wait=150),
     # заставка C:FM.SCR («0»): сдвиг мыши - выход, FM снова (задача 1 fm-v06c);
     # мышь на месте - звёзды дальше
-    S('scr-mouse', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:200:100:0')], [(0, 'Диск  C'), (24, '1Помощь')],
+    S('scr-mouse', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:200:100:0')], [(0, 'C: '), (24, '1Помощь')],
       files={'FM.SCR': '@'}, os_=('t72',), wait=300),
-    S('scr-still', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:256:128:0')], [], absent=[(0, 'Диск  C'), (24, '1Помощь')],
+    S('scr-still', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:256:128:0')], [], absent=[(0, 'C: '), (24, '1Помощь')],
       files={'FM.SCR': '@'}, os_=('t72',), wait=300, junk='all'),   # звёзды - не знаки
-    S('scr-click', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:256:128:1'), (30, 'm:256:128:0')], [(0, 'Диск  C'), (24, '1Помощь')],
+    S('scr-click', [(0, 'm:256:128:0'), (20, '0'), (200, 'm:256:128:1'), (30, 'm:256:128:0')], [(0, 'C: '), (24, '1Помощь')],
       files={'FM.SCR': '@'}, os_=('t72',), wait=300),
     # «0» без дисковода (ПЗУ k): FM.SCR нет - гашение, без ошибки диска на A:
     # без дисководов и дискет НЖМД (ПЗУ без НГМД): «3» во втором наборе пустая,
@@ -499,11 +500,11 @@ SCEN = [
     S('nofdd-ss3', [(0, 'Escape'), (40, ss('3'))], [(23, 'НГМД не обнаружен'), (24, ' 3       4Medit'), (24, ' 7       8')],
       os_=('t72',), rom='os-t72k.rom', c=False, wait=60),
     # приёмник копии - диск, которого нет (D: без второго КД, B: без дисководов): копии нет
-    S('copy-nod', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'D')], [(0, 'Диск  C')],
+    S('copy-nod', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'D')], [(0, 'C: ')],
       absent=[(None, 'X        TXT'), (23, '=>')], files={'A.TXT': LINES}, wait=150, c_home=True),
-    S('copy-nob', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'B')], [(0, 'Диск  C')],
+    S('copy-nob', [(0, ss('5')), (60, 'X'), (10, 'Return'), (60, 'B')], [(0, 'C: ')],
       absent=[(None, 'X        TXT'), (23, '=>')], files={'A.TXT': LINES}, os_=('t72',), rom='os-t72k.rom', wait=150),
-    S('blank-nofdd', [(0, '0')], [], absent=[(None, 'Ошибка'), (None, 'Диск')], os_=('t72',),
+    S('blank-nofdd', [(0, '0')], [], absent=[(None, 'Ошибка'), (None, 'свободно')], os_=('t72',),
       rom='os-t72k.rom', c=False, wait=100),
     # Р/Л как у CO под T-72: 0Fh/0Eh рисуются (✱ ♫) и занимают место, регистр
     # переходит на следующую строку, в латинице C0-FF -> 40-7F
@@ -519,10 +520,10 @@ SCEN = [
       files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=100),
     S('menu-print', [(0, '2'), (150, 'P')], [(23, 'Печать  Прямой вывод  В набор 8  В альт. код ГОСТа')],
       files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=100),
-    S('menu-tape-esc', [(0, '2'), (150, 'T'), (60, 'Escape')], [(0, 'Диск  A'), (24, '1Помощь')],
+    S('menu-tape-esc', [(0, '2'), (150, 'T'), (60, 'Escape')], [(0, 'A: '), (24, '1Помощь')],
       absent=[(0, 'Меню пользователя')], files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()},
       junk=True, wait=60),
-    S('menu-sid', [(0, '2'), (150, '9')], [(1, '~~~~~')], absent=[(0, 'Диск'), (0, 'Меню')], junk=True, os_=('t72',),
+    S('menu-sid', [(0, '2'), (150, '9')], [(1, '~~~~~')], absent=[(0, 'свободно'), (0, 'Меню')], junk=True, os_=('t72',),
       files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=300),
     S('menu-f1', [(0, '2'), (150, 'F1'), (150, 'F1')],
       [(0, 'Меню пользователя'), (2, 'E) Эхо')], absent=[(None, 'FM.BAT'), (None, 'FM      BAT'), (None, '?')],
@@ -575,22 +576,22 @@ SCEN = [
                  (20, 'space'), (20, 'Q'), (20, 'period'), (20, 'Q'), (20, 'Return'), (900, 'F3'), (40, 'F3')],
       [(23, '>DIR')], absent=[(23, 'ERA')], c=False, wait=60),
     # пакет меню: две команды - FM.BAT на доме FM, после него FM снова
-    S('menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'Диск  C')], absent=[(None, 'FM       BAT')], c_home=True,
+    S('menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'C: ')], absent=[(None, 'FM       BAT')], c_home=True,
       files={'FM.MNU': ('E) Пакет\r\nDIR\r\nT72:E C:FM.BAT\r\nRDS:ERA C:FM.BAT\r\nC:FM\r\n'
                         '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=1500),
     # дом FM - D:: на C: ничего не ставится, перезапуск, история, помощь, копия
-    S('d-menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'Диск  C')], absent=[(None, 'FM       BAT')],
+    S('d-menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'C: ')], absent=[(None, 'FM       BAT')],
       on_d=True, files={'FM.MNU': ('E) Пакет\r\nDIR\r\nT72:E D:FM.BAT\r\nRDS:ERA D:FM.BAT\r\nD:FM\r\n'
                                   '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=1500),
     # «D:FM» с C:, на C: FM нет: дом D: (RDS - по ФУБ загрузки 004Ch)
     S('d-cmd', [(0, '1')], [(24, 'F1Строк'), (1, 'Клавиши управления помощью')],
       absent=[(None, 'не найден')], on_d=True, d_cmd=True, wait=150),
-    S('d-start', [], [(0, 'Диск  C'), (24, '1Помощь')], absent=[(None, 'FM       OVL')],
+    S('d-start', [], [(0, 'C: '), (24, '1Помощь')], absent=[(None, 'FM       OVL')],
       c=False, on_d=True),
     S('d-hist', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR')],
       absent=[(None, 'FM       OVL')], c=False, on_d=True, wait=60),
     S('d-help', [(0, '1')], [(24, 'F1Строк'), (1, 'Клавиши управления помощью')], on_d=True, wait=120),
-    S('d-copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов  33 '), (2, '║║A        TXT')],
+    S('d-copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A: 33 файла,'), (2, '║║A        TXT')],
       files={'A.TXT': LINES}, on_d=True, wait=250),
     S('drives-d', [(0, '7')], [(23, '"A"  "B"  "C"  "D"')], kd2=True),
     # «5» на D: - буква приёмника, ВК; правая панель - на D: (с «A» три шага),
@@ -602,7 +603,7 @@ SCEN = [
     S('free', [(0, ss('/'))], [(23, 'Байт')]),
     S('tab', [(0, 'Tab')], [(23, 'C>')], c=False),
     # «5»: приёмник, затем пользователь - два ВК
-    S('copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов  33 '), (2, '║║A        TXT')],
+    S('copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A: 33 файла,'), (2, '║║A        TXT')],
       files={'A.TXT': LINES}, wait=250),
     # по ходу копии - процент файла за шапкой
     S('copy-prog', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копируется  1-й файл C:=>A:  ')],
@@ -681,20 +682,20 @@ SCEN = [
     # из чужих блоков, --fsck); копии нет. Текст ОС ложится на панели - junk
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 7 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
+      [(None, ', свободно ')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
       os_=('t72',), wait=150, c_home=True, noblit=True),
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 9 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, 'Kб.')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
+      [(None, ', свободно ')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
       os_=('rds',), wait=150, c_home=True, noblit=True),
     # копия на границах размеров: C: -> D: (прямо, стеком), C: -> A: (БДОС),
     # A: -> C:, D: -> C:; каждая копия - байт в байт (--fsck)
     S('cpsz-cd', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'D'), (40, 'Return')],
-      [(0, 'Диск  C')], files=SZ, kd2=True, wait=700),
+      [(0, 'C: ')], files=SZ, kd2=True, wait=700),
     S('cpsz-ca', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
-      [(0, 'Диск  C')], files=SZ, wait=1500),
+      [(0, 'C: ')], files=SZ, wait=1500),
     S('cpsz-ac', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
-      [(0, 'Диск  A')], c=False, afiles={k: (0, v) for k, v in SZ.items()}, wait=1500),
+      [(0, 'A: ')], c=False, afiles={k: (0, v) for k, v in SZ.items()}, wait=1500),
     # C: -> D:, стереть на C: (отметки после копии остаются), D: -> C:
     # (D: читается напрямую); на C: меняется только A0..A3 (strict)
     S('cpsz-dc', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'D'), (40, 'Return'),
@@ -710,7 +711,7 @@ SCEN = [
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
-      [(0, 'A Файлов  33 ')], files={'A.TXT': LINES}, afiles={'A.TXT': (0, LONG)}, wait=300),
+      [(0, 'A: 33 файла,')], files={'A.TXT': LINES}, afiles={'A.TXT': (0, LONG)}, wait=300),
     # вопрос о замене - во всю строку; после ответа - снова шапка копии
     S('cp-overq', [(0, '5'), (100, 'Return'), (60, 'Return')],
       [(23, 'Файл A.TXT уже есть. Заменить? (Y/N)')], files={'A.TXT': LINES}, afiles={'A.TXT': (0, LONG)}, wait=100),
@@ -718,7 +719,7 @@ SCEN = [
     # записи и говорит сам; без этого T-72 печатает поверх экрана «Ошибка БСВВ
     # ... Игнорировать (Y/N)?» на каждый сектор. Дискета не меняется (strict)
     S('wp-copy', [(0, '5'), (100, 'Return'), (60, 'Return')],
-      [(23, 'Дискета защищена от записи'), (0, 'A Файлов  32 ')], absent=[(None, 'БСВВ')],
+      [(23, 'Дискета защищена от записи'), (0, 'A: 32 файла,')], absent=[(None, 'БСВВ')],
       files={'A.TXT': LINES}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150, noblit=True),
     S('wp-del', [(0, '8')], [(23, 'Дискета защищена от записи'), (2, '║A0       TXT')], absent=[(None, 'Удалить  Отмена')],
       c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=100, noblit=True),
@@ -730,18 +731,18 @@ SCEN = [
       [(23, 'Дискета защищена от записи'), (0, ' Hex  ')],
       absent=[(None, 'БСВВ')], c=False, afiles={'A0.TXT': (0, LINES)}, env={'V06X_FDD_WP': '1'}, strict=True, wait=150, noblit=True),
     # дискета НЖМД на A: - не дисковод: пишется, хоть дисковод и защищён
-    S('wp-hdd', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов   2')],
+    S('wp-hdd', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A: 2 файла,')],
       files={'A0.TXT': LINES}, hdd=True, env={'V06X_FDD_WP': '1'}, wait=250),
     # без защиты - как всегда
-    S('wp-none', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A Файлов  33 ')],
+    S('wp-none', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A: 33 файла,')],
       absent=[(None, 'защищена')], files={'A.TXT': LINES}, wait=250),
     # второй набор без НЖМД: «7» (поиск на винчестере) пустая, СС+7 - «НЖМД не обнаружен»
     S('bar2', [(0, 'Escape')], [(24, '3КДиск'), (24, '6Текст'), (24, ' 7       8Восст.'), (24, '9Файл')], absent=[(24, 'Запись'), (24, 'Просм7'), (24, 'Печать')]),
-    S('ss7-nohd', [(0, ss('7'))], [(23, 'НЖМД не обнаружен'), (0, 'Диск  C')]),
+    S('ss7-nohd', [(0, ss('7'))], [(23, 'НЖМД не обнаружен'), (0, 'C: ')]),
     # СС+9 - новый файл (было СС+8); СС+3, СС+6 - пока ничего
     S('ss9-new', [(0, ss('9'))], [(23, 'Имя нового файла')], files={'A.TXT': LINES}, wait=60),
     # СС+6 (поиск текста) и АР2 на вопросе - назад к панели, первый набор клавиш
-    S('ss36', [(0, ss('6')), (60, 'Escape'), (60, 'Down')], [(0, 'Диск  C'), (24, '1Помощь')],
+    S('ss36', [(0, ss('6')), (60, 'Escape'), (60, 'Down')], [(0, 'C: '), (24, '1Помощь')],
       absent=[(23, 'текст -'), (23, 'По типу')], files={'A.TXT': LINES}, junk=True, wait=60),
     S('sysprm', [(0, '9')], [(23, 'Реж.коп.  Диск"B"  Сорт.  Экран  Скрытые')]),
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
@@ -785,12 +786,12 @@ SCEN = [
     # на записи поверх экрана и зависание
     S('cp-nob', [(0, '7'), (60, 'Right'), (40, 'Return'), (200, 'Tab'), (40, '5'),
                  (100, 'Return'), (60, 'Return')],
-      [(23, 'C>Ошибка диска'), (0, 'Диск  B Файлов   0')], hdd=True, c=False, wait=600,
+      [(23, 'C>Ошибка диска'), (0, 'B: 0 файлов,')], hdd=True, c=False, wait=600,
       junk=True),   # T-72: её курсор (черта в строке 1, колонке 0) после чтения пустого B:
     S('cp-nob-fdd', [(0, '7'), (60, 'Right'), (40, 'Return'), (200, 'Tab'), (40, '5'),
                      (100, 'Return'), (60, 'Return')],
       [(23, 'C>Ошибка диска')], c=False, wait=600, junk=True),
-    S('hdd-up', [], [(0, 'Диск  A Файлов   1'), (2, '║..          │')], hdd=True, c=False),
+    S('hdd-up', [], [(0, 'A: 1 файл,'), (2, '║..          │')], hdd=True, c=False),
     # мышь в списке дискет: щелчок - курсор на строку (0003), двойной - открыть
     S('hdd-click', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (0, 'm:340:203:0')],
       [(None, '0001│ПРОВЕРКА')], absent=[(None, 'A        TXT')], hdd=True, wait=100, c=False),
@@ -809,26 +810,26 @@ SCEN = [
       absent=[(23, 'Подключение'), (23, 'Не удалось'), (23, 'Номер')], hdd=True, wait=100, c=False),
     # «2» с платой: дискета - в НГМД, итог в строке 23 остается после панели
     S('hdd-2v', [(100, 'Return'), (150, '2')],
-      [(23, 'Дискета 0001 подключена к НГМД'), (0, 'Диск  A'), (1, ' 0000 ПРОВЕРКА ')], hdd=True, vfd=True, wait=300, c=False),
+      [(23, 'Дискета 0001 подключена к НГМД'), (0, 'A: '), (1, ' 0000 ПРОВЕРКА ')], hdd=True, vfd=True, wait=300, c=False),
     # после перезапуска FM спрашивает у платы, что в виртуальном НГМД
     S('hdd-2vr', [(100, 'Return'), (150, '2'), (300, 'Tab'), (20, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
                   (900, 'F3')], [(1, ' 0000 ПРОВЕРКА ')], hdd=True, vfd=True, wait=300, c=False),
     S('hdd-2v0', [(100, 'Return'), (150, 'Up'), (20, '2')],
-      [(23, 'Подключен физический НГМД'), (0, 'Диск  A'), (1, ' 0000 НГМД ')], hdd=True, vfd=True, wait=300, c=False),
+      [(23, 'Подключен физический НГМД'), (0, 'A: '), (1, ' 0000 НГМД ')], hdd=True, vfd=True, wait=300, c=False),
     # «1» - метка дискеты под курсором
     S('hdd-1', [(0, 'Return'), (150, 'Down'), (20, '1')], [(23, 'Метка дискеты - ')],
       absent=[(23, 'Номер')], hdd=True, wait=60, c=False),
     # «8» - очистить каталог дискеты под курсором (0001 на A:): с Y - пуста,
     # и панель A: при выходе перечитана; с N - как была
     S('hdd-clr', [(0, 'Return'), (150, '8'), (30, 'Y'), (100, 'Escape')],
-      [(0, 'Диск  A Файлов   0')], absent=[(None, 'A        TXT')], hdd=True, wait=100, c=False),
+      [(0, 'A: 0 файлов,')], absent=[(None, 'A        TXT')], hdd=True, wait=100, c=False),
     S('hdd-clrq', [(0, 'Return'), (150, '8')], [(23, 'Очистить дискету 0001? Все данные на ней будут потеряны (Y/N)')],
       hdd=True, wait=30, c=False),
     S('hdd-clrn', [(0, 'Return'), (150, '8'), (30, 'N'), (100, 'Escape')],
-      [(0, 'Диск  A Файлов   1'), (None, 'A        TXT')], hdd=True, wait=100, c=False),
+      [(0, 'A: 1 файл,'), (None, 'A        TXT')], hdd=True, wait=100, c=False),
     # «5» - копия: 0002 (B.COM) на 0001, что стоит на A:; панель A: - B.COM
     S('hdd-copy', [(0, 'Return'), (150, 'Down'), (20, '5'), (30, '1'), (10, 'Return'), (30, 'Y'), (1500, 'Escape')],
-      [(0, 'Диск  A Файлов   1'), (None, 'B        COM')], absent=[(None, 'A        TXT')],
+      [(0, 'A: 1 файл,'), (None, 'B        COM')], absent=[(None, 'A        TXT')],
       hdd=True, wait=100, c=False),
     # после копии строка приемника в списке - с файлами источника
     S('hdd-copyl', [(0, 'Return'), (150, 'Down'), (20, '5'), (30, '1'), (10, 'Return'), (30, 'Y')],
@@ -842,7 +843,7 @@ SCEN = [
     # с блиттером: буфер копии не должен заходить на его кольцо (A000h) - иначе
     # копия стоит на 0%
     S('hdd-copy-b', [(0, 'Return'), (150, 'Down'), (20, '5'), (30, '1'), (10, 'Return'), (30, 'Y'), (1500, 'Escape')],
-      [(0, 'Диск  A Файлов   1'), (None, 'B        COM')], absent=[(None, 'A        TXT')],
+      [(0, 'A: 1 файл,'), (None, 'B        COM')], absent=[(None, 'A        TXT')],
       hdd=True, wait=100, c=False, fblit=True),
     S('hdd-copyq', [(0, 'Return'), (150, 'Down'), (20, '5'), (30, '3'), (10, 'Return')],
       [(23, 'Копировать 0002 на 0003? Данные на 0003 будут потеряны (Y/N)')], hdd=True, wait=30, c=False),
@@ -859,7 +860,7 @@ SCEN = [
     S('hdd-new', [(100, 'Return'), (150, '7'), (30, 'N'), (5, 'E'), (5, 'W'), (5, 'Return')],
       [(23, 'Новая дискета 0004'), (None, '0004│NEW'), (24, '7Новая')], hdd=True, vfd=True, wait=300, c=False),
     S('hdd-new-go', [(100, 'Return'), (150, '7'), (30, 'N'), (5, 'E'), (5, 'W'), (5, 'Return'), (300, 'Return')],
-      [(0, 'Диск  A Файлов   0'), (1, '0004 NEW')], hdd=True, vfd=True, wait=300, c=False),
+      [(0, 'A: 0 файлов,'), (1, '0004 NEW')], hdd=True, vfd=True, wait=300, c=False),
     # без платы «7» - пусто и ничего
     S('hdd-7', [(0, 'Return'), (150, '7')], [(None, '0001│ПРОВЕРКА'), (24, '7       8Очист.')],
       absent=[(23, 'Метка новой')], hdd=True, wait=60, c=False),
@@ -867,14 +868,14 @@ SCEN = [
     S('hdd-6', [(0, 'Return'), (150, '6')], [(23, 'Найти на НЖМД - ')], absent=[(None, '0000│НГМД')],
       hdd=True, wait=60, c=False),
     # ТАБ в списке: список долой, курсор - на соседней панели (C:)
-    S('hdd-tab', [(0, 'Return'), (150, 'Tab'), (60, 'Tab')], [(0, 'Диск  A'), (2, '║..          │')],
+    S('hdd-tab', [(0, 'Return'), (150, 'Tab'), (60, 'Tab')], [(0, 'A: '), (2, '║..          │')],
       absent=[(None, '0000│НГМД')], hdd=True, wait=60, c=False),
     # щелчок по соседней панели в списке - как ТАБ
     S('hdd-tabm', [(0, 'Return'), (150, 'm:100:100:0'), (0, 'm:100:100:1'), (0, 'm:100:100:0')],
       [(23, 'C>')], absent=[(None, '0000│НГМД')], hdd=True, wait=60, c=False),
     # номер дискеты набором в списке: цифры - в строке 23, ВК - сразу на диск
     # пустой дисковод B: без НЖМД - «Ошибка диска», строки «..» нет
-    S('drv-empty', [(0, '7'), (60, 'Left'), (30, 'Return')], [(8, 'Ошибка диска'), (0, 'Диск  B Файлов   0')],
+    S('drv-empty', [(0, '7'), (60, 'Left'), (30, 'Return')], [(8, 'Ошибка диска'), (0, 'B: 0 файлов,')],
       absent=[(2, '..')], wait=150),
     # неразмеченная дискета НЖМД на B: - «Ошибка диска», но и «..»: дискету сменить можно
     S('hdd-errup', [(0, '7'), (60, 'Left'), (30, 'Return')], [(2, '║..          │'), (8, 'Ошибка диска')],
@@ -882,7 +883,7 @@ SCEN = [
     S('hdd-numl', [(0, 'Return'), (150, '0'), (10, '3')], [(23, 'Номер дискеты - 03'), (None, '0000│НГМД')],
       hdd=True, c=False, wait=30),
     S('hdd-num', [(0, 'Return'), (150, '0'), (5, '0'), (5, '0'), (5, '3'), (5, 'Return')],
-      [(1, '0003'), (0, 'Диск  A'), (3, '║A        TXT')], hdd=True, c=False, wait=150),
+      [(1, '0003'), (0, 'A: '), (3, '║A        TXT')], hdd=True, c=False, wait=150),
     # ЗБ стирает цифру, «6» после первой - в номер (не метка), лишние - мимо
     S('hdd-numbs', [(0, 'Return'), (150, '0'), (5, '6'), (5, 'Backspace'), (5, '2'), (5, '1'), (5, '1'), (5, '1')],
       [(23, 'Номер дискеты - 0211')], hdd=True, c=False, wait=30),
@@ -891,7 +892,7 @@ SCEN = [
       absent=[(23, 'Номер')], hdd=True, c=False, wait=30),
     # одна дискета на двух буквах - обмен: B: 0002, потом на B: 0001 (она на A:) - A: получает 0002
     S('hdd-swap', [(0, '7'), (60, 'Left'), (30, 'Return'), (150, 'Return'), (200, '0'), (10, '2'), (10, 'Return'), (200, 'Return'),
-                   (200, '0'), (10, '1'), (10, 'Return')], [(1, '═ 0001 ПРОВЕРКА ══╗╔'), (1, '═ 0002 ══╗'), (0, 'Диск  B'), (0, 'Диск  A')],
+                   (200, '0'), (10, '1'), (10, 'Return')], [(1, '═ 0001 ПРОВЕРКА ══╗╔'), (1, '═ 0002 ══╗'), (0, 'B: '), (0, 'A: ')],
       hdd=True, wait=250),
     # СС+3: дискета 0001 с A: целиком на B: (0002): на B: - A.TXT и метка, B.COM нет
     S('dcopy', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '2'), (10, 'Return'),
@@ -911,7 +912,7 @@ SCEN = [
     # обратно: пустая дискета дисковода B: на 0001 - на A: файлов нет
     S('dcopy-mix2', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
                      (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
-      [(23, 'Дискета скопирована без системных дорожек'), (0, 'Диск  A Файлов   0')], hdd=True, c=False,
+      [(23, 'Дискета скопирована без системных дорожек'), (0, 'A: 0 файлов,')], hdd=True, c=False,
       bfdd='blank', wait=6000),
     # с платой: дискета 0001 через виртуальный дисковод ComboLite на пустую B:
     # целиком, со системными дорожками; B: = образ 0001 байт в байт
@@ -930,8 +931,19 @@ SCEN = [
                      (100, 'Return'), (400, 'Tab'), (100, '7'), (100, 'Left'), (60, 'Return'), (200, 'Return'),
                      (150, '0'), (5, '0'), (5, '0'), (5, '0'), (5, 'Return'), (200, 'Tab'), (60, ss('3')), (60, 'Y'),
                      (9000, 'Up'), (20, 'Return'), (300, 'Up'), (20, 'Up'), (20, 'Return')],
-      [(0, 'Диск  A Файлов   1'), (3, '║║B        COM'), (1, '╗╔══════════════════════════════ 0000 ══╗')],
+      [(0, 'A: 1 файл,'), (3, '║║B        COM'), (1, '╗╔══════════════════════════════ 0000 ══╗')],
       hdd=True, c=False, bfdd='blank', vfd=True, wait=300, os_=('t72',)),
+    # часы платы (запрос TIME раз в 2 с): «ЧЧ:ММ» в строке 0 справа, шапка правой - 34 знака
+    S('clock', [], [(0, ' 12:34'), (0, 'A: 1 файл, свободно 776K')], hdd=True, vfd=True, rtc='12:34:56', c=False),
+    S('clock-blit', [], [(0, ' 12:34'), (0, 'A: 1 файл, свободно 776K')], hdd=True, vfd=True, rtc='12:34:56',
+      c=False, fblit=True),
+    # плата не знает времени (VS_NOTIME) - угол пуст
+    S('clock-notime', [], [(0, 'A: 1 файл,')], absent=[(0, ':0')], hdd=True, vfd=True, rtc='none', c=False),
+    # платы нет - часов нет
+    S('clock-none', [], [(0, 'C: ')], absent=[(0, ':0')], c=False),
+    # часы на месте и после экрана системы (пробел, клавиша)
+    S('clock-sys', [(100, 'space'), (100, 'Return')], [(0, ' 12:34')], hdd=True, vfd=True, rtc='12:34:56',
+      c=False, wait=200),
     # СС+3 с панели C: - отказ без вопроса
     S('dcopy-c', [(0, ss('3'))], [(23, 'Копия дискеты: на панелях A: и B:')], absent=[(23, 'Y/N')]),
     # АР2 посреди копии - стоп, «Копия прервана»; N на вопрос - ничего
@@ -956,13 +968,13 @@ SCEN = [
     # копия на дискету НЖМД (A: = 0001, «..» в счёт не входит):
     # сверка дискет винчестера байт в байт (--fsck, «H1:»)
     S('hdd-cp', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
-      [(0, 'A Файлов   5')], files=SZ, hdd=True, strict=True, wait=900),
+      [(0, 'A: 5 файлов,')], files=SZ, hdd=True, strict=True, wait=900),
     S('hdd-bar', [(0, 'Escape')], [(24, '7Поиск'), (24, '9Файл')], absent=[(24, 'Запись'), (24, 'ПросК7'), (24, 'Hdd')], hdd=True),
     S('hdd-find', [(0, ss('7')), (60, 'A'), (20, 'Return')],
       [(23, 'Найдено 2'), (2, '0001│A       .TXT│ПРОВЕРКА'), (3, '0003│A       .TXT')], hdd=True, wait=200),
     # ВК на находке: панель C: уходит на A: с этой дискетой, курсор на файле
     S('hdd-find-go', [(0, ss('7')), (60, 'A'), (20, 'Return'), (200, 'Down'), (20, 'Return')],
-      [(0, 'Диск  A'), (1, '0003'), (2, '║..'), (3, '║A        TXT'), (23, 'A>')], hdd=True, wait=200),
+      [(0, 'A: '), (1, '0003'), (2, '║..'), (3, '║A        TXT'), (23, 'A>')], hdd=True, wait=200),
 ]
 
 
@@ -1087,6 +1099,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
     if sc.vfd:
         cmd += ['--combo', mksd(d, os.path.join(d, 'h.hdd'))]
+
     files = os.path.join(d, 'files')
     os.makedirs(files, exist_ok=True)
     for n, data in sc.files.items():
@@ -1096,6 +1109,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             data = open(os.path.join(FMDIR, n), 'rb').read()
         cmd += ['--file', '%s=%s' % (n, mkimg(files, n, data))]
     env = dict(os.environ, V06X_EDD_SAVE=os.path.join(d, 'e.saved'), V06X_EDD_SAVE2=os.path.join(d, 'd.saved'))
+    env['COMBOLITE_TIME'] = sc.rtc or '12:00:00'   # время платы постоянное: снимки не плавают
     env.update(sc.env)
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     if blit:

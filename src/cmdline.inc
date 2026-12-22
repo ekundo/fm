@@ -420,8 +420,7 @@ cln:    STA  NAMX
         STA  NAMP
         LDA  ACTIVE
         STA  DPAN
-        MVI  E,P_DRV
-        CALL PGET
+        CALL PGETD
         ADI  'A'
         CALL CLINS
         MVI  A,':'
@@ -528,8 +527,7 @@ cr3:    XRA  A
         STAX D
         LDA  ACTIVE
         STA  DPAN
-        MVI  E,P_DRV
-        CALL PGET
+        CALL PGETD
         STA  RUNDRV
         LXI  H,CMDBUF
         JMP  RUNCMD
@@ -607,8 +605,7 @@ ex5:    POP  H                  ; команда - с 4-го знака, с по
         SHLD EXCMD
         LDA  ACTIVE
         STA  DPAN
-        MVI  E,P_DRV
-        CALL PGET
+        CALL PGETD
         STA  RUNDRV
         LXI  D,CMDBUF
         MVI  C,CLMAX
@@ -699,8 +696,7 @@ EXNAME: PUSH H
         LDA  ACTIVE
         STA  DPAN
         PUSH D
-        MVI  E,P_DRV
-        CALL PGET
+        CALL PGETD
         POP  D
         ADI  'A'
         CALL EXPUT

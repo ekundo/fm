@@ -265,8 +265,7 @@ msmp5:    MOV  C,A
         INR  A
         MOV  C,A
         PUSH B
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         POP  B
         CMP  C                  ; ниже последнего файла - мимо
         JC   ms_mnone

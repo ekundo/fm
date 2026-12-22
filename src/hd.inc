@@ -149,8 +149,7 @@ tngmd:  .db  'НГМД'
 ; колонки 3..36). Только у A: и B: при НЖМД; дисковод - « 0000 НГМД », а с
 ; дискетой НЖМД в виртуальном НГМД платы - « 0000 Метка » (VFDN).
 ; Рамку DRAWPAN только что нарисовал целиком - добивать слева нечего.
-HDINFO: MVI  E,P_DRV
-        CALL PGET
+HDINFO: CALL PGETD
         CPI  2
         RNC
         MOV  E,A
@@ -160,8 +159,8 @@ HDINFO: MVI  E,P_DRV
         ORA  L
         PUSH H
         JNZ  hdi7
-        MVI  E,P_DRV            ; в виртуальном НГМД платы дискета НЖМД -
-        CALL PGET               ; « 0000 Её метка »
+        CALL PGETD              ; в виртуальном НГМД платы дискета НЖМД -
+                                ; « 0000 Её метка »
         LXI  H,VFDL
         CMP  M
         LHLD VFDN

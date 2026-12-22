@@ -46,6 +46,13 @@ PANPTR: PUSH PSW
         RET
 
 ; Поле E панели DPAN -> A.
+PGVP:   MVI  E,P_VIEW           ; Z - вид панели «P» (полный)
+        CALL PGET
+        CPI  'P'
+        RET
+PGETN:  MVI  E,P_N
+        JMP  PGET
+PGETD:  MVI  E,P_DRV
 PGET:   PUSH H
         PUSH D
         LDA  DPAN
@@ -209,9 +216,7 @@ tx1:    PUSH B
         MOV  B,A
         LXI  H,LBUF
         CALL ENTTXT
-        MVI  E,P_VIEW
-        CALL PGET
-        CPI  'P'
+        CALL PGVP
         JNZ  tx2
         LXI  H,LBUF+12
         MOV  A,B
@@ -270,9 +275,7 @@ mr1:    MVI  M,' '
         MVI  M,B_V
         INX  H
         MVI  M,0
-        MVI  E,P_VIEW
-        CALL PGET
-        CPI  'P'
+        CALL PGVP
         JZ   mrp
         MVI  A,B_VS             ; вид «K»: 3 колонки
         STA  LBUF+13
@@ -356,8 +359,7 @@ ROWENT: MVI  E,P_TOP
         LDA  PROW
         ADD  B
         MOV  B,A
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         SUI  1                  ; пусто - строк нет (DCR дал бы FFh)
         JC   re9
         CMP  B
@@ -451,9 +453,11 @@ ENTKB:  PUSH B
 
 ; HL - куда, DE - число (до 999): 3 знака, ведущие нули - пробелами (не
 ; больше двух, как CO 0E00). HL - за ними.
-NUM3:   PUSH B
-        XRA  A                  ; ещё ведущие нули
+NUMT:   MVI  A,80h              ; то же без ведущих нулей (не пробелами)
+        .db  0FEh               ; CPI - съедает XRA
+NUM3:   XRA  A                  ; ещё ведущие нули
         STA  NZERO
+        PUSH B
         LXI  B,100
         CALL ndig
         LXI  B,10
@@ -489,6 +493,7 @@ nd2:    MOV  A,E                ; вернуть лишний вычет
         ORA  A
         MVI  A,' '
         JZ   nd4
+        RM                      ; NUMT - ведущий ноль не пишется
         MVI  A,'0'
         JMP  nd4
 nd3:    PUSH PSW
@@ -500,66 +505,100 @@ nd4:    MOV  M,A
         RET
 NZERO:  .db  0
 
-; Шапка панели DPAN: « Диск UD Файлов NNNXXX  Свободно FFF Кб.»; у активной -
-; негатив.
+; Шапка панели DPAN: «UA: NNN файлов, свободно FFFK» (U - пользователь, если
+; не 0; спрятаны - «NNN+H»), у активной - негатив. Ширина - 40, у правой - 34:
+; справа в строке 0 - часы.
 DRAWHD1:
         CALL PCOL0
-        LXI  H,HDRT             ; шаблон - в LBUF
-        LXI  D,LBUF
-        MVI  B,41
-        CALL CPYB
-        MVI  E,P_USR            ; U: 0 - пробел, иначе 16-рично
+        LXI  H,LBUF
+        MVI  E,P_USR
         CALL PGET
         ORA  A
-        MVI  B,' '
         JZ   hd2
         CALL HEXD1
-        MOV  B,A
-hd2:    MOV  A,B
-        STA  LBUF+6
-        MVI  E,P_DRV
-        CALL PGET
+        MOV  M,A
+        INX  H
+hd2:    CALL PGETD
         ADI  'A'
-        STA  LBUF+7
-        MVI  E,P_N              ; файлов = строк - строк пользователей
-        CALL PGET
+        MOV  M,A
+        INX  H
+        MVI  M,':'
+        INX  H
+        MVI  M,' '
+        INX  H
+        CALL PGETN              ; файлов = строк - строк пользователей
         MOV  B,A
         MVI  E,P_NU
         CALL PGET
         CMA
         INR  A
         ADD  B
-        MOV  E,A
-        MVI  D,0
-        XRA  A
-        STA  NZERO
-        LXI  H,LBUF+16
-        CALL NUM3
+        MOV  C,A                ; C - число перед словом
+        STA  HDZ
+        CALL hdnum
         MVI  E,P_SHOW           ; спрятаны - «+N»
         CALL PGET
         ORA  A
         JNZ  hd3
         MVI  E,P_HID
         CALL PGET
-        MOV  E,A
-        MVI  D,0
-        XRA  A
-        STA  NZERO
-        LXI  H,LBUF+19
-        CALL NUM3
-        MVI  A,'+'
-        STA  LBUF+19
-hd3:    MVI  E,P_FREE
-        CALL PGET
+        ORA  A
+        JZ   hd3
+        MVI  M,'+'
+        INX  H
         MOV  C,A
+        CALL hdnum
+hd3:    LXI  D,TFIL             ; « файл» + окончание по C
+        CALL hdcpy
+        MOV  A,C
+hd5:    SUI  100
+        JNC  hd5
+        ADI  100                ; A = C mod 100
+        LXI  D,TFOV
+        CPI  11
+        JC   hd6
+        CPI  15
+        JC   hd8
+hd6:    SUI  10
+        JNC  hd6
+        ADI  10                 ; mod 10
+        ORA  A
+        JZ   hd8
+        CPI  5
+        JNC  hd8
+        LXI  D,TFA
+        DCR  A
+        JNZ  hd8
+        LXI  D,TFOV+2           ; 1 - без окончания
+hd8:    CALL hdcpy
+        LXI  D,TFREE
+        CALL hdcpy
         MVI  E,P_FREE+1
         CALL PGET
-        MOV  D,A
-        MOV  E,C
-        XRA  A
-        STA  NZERO
-        LXI  H,LBUF+33
-        CALL NUM3
+        MOV  B,A
+        MVI  E,P_FREE
+        CALL PGET
+        MOV  E,A
+        MOV  D,B
+        ORA  B                  ; HDZ: 0 - ни файлов, ни места
+        PUSH H
+        LXI  H,HDZ
+        ORA  M
+        MOV  M,A
+        POP  H
+        CALL NUMT
+        MVI  M,'K'
+        INX  H
+        LDA  PCOL               ; пробелы до ширины
+        ORA  A
+        MVI  A,(LBUF+40) & 0FFh
+        JZ   hd9
+        MVI  A,(LBUF+34) & 0FFh
+hd9:    MVI  M,' '
+        INX  H
+        CMP  L
+        JNZ  hd9
+        MVI  M,0
         LDA  ACTIVE
         MOV  B,A
         LDA  DPAN
@@ -574,21 +613,9 @@ hd4:    PUSH PSW
         LXI  H,LBUF
         POP  PSW
         CALL SC_PUTS
-        MVI  E,P_N              ; файлов нет (строки «..» и пользователей - не в
-        CALL PGET               ; счёт) и места нет - «Ошибка диска» в
-        MOV  B,A                ; строке 8, колонке 14 панели (CO 0F33)
-        MVI  E,P_NU
-        CALL PGET
-        CMP  B
-        RNZ
-        MVI  E,P_FREE
-        CALL PGET
-        ORA  A
-        RNZ
-        MVI  E,P_FREE+1
-        CALL PGET
-        ORA  A
-        RNZ
+        LDA  HDZ                ; файлов нет (строки «..» и пользователей - не
+        ORA  A                  ; в счёт) и места нет - «Ошибка диска» в
+        RNZ                     ; строке 8, колонке 14 панели (CO 0F33)
         LDA  PCOL
         ADI  14
         MOV  E,A
@@ -597,7 +624,23 @@ hd4:    PUSH PSW
         MVI  A,R_CURS
         JMP  SC_PUTS
 TDERR:  .db  'Ошибка диска',0
-HDRT:   .db  ' Диск ','  ',' Файлов ','      ','  Свободно ','   ',' Кб.',0
+HDZ:    .db  0
+TFIL:   .db  ' файл',0
+TFA:    .db  'а',0
+TFOV:   .db  'ов',0
+TFREE:  .db  ', свободно ',0
+; C -> HL без ведущих нулей.
+hdnum:  MOV  E,C
+        MVI  D,0
+        JMP  NUMT
+; Строка DE (до 0) -> HL.
+hdcpy:  LDAX D
+        ORA  A
+        RZ
+        MOV  M,A
+        INX  H
+        INX  D
+        JMP  hdcpy
 
 ; Нижняя рамка: отмеченные «NNN/MMM » негативом с колонки 29 панели, иначе ═.
 DRAWSEL:
@@ -608,8 +651,6 @@ DRAWSEL:
         JZ   dsl2
         MOV  E,A
         MVI  D,0
-        XRA  A
-        STA  NZERO
         LXI  H,LBUF
         CALL NUM3
         MVI  M,'/'
@@ -623,8 +664,6 @@ DRAWSEL:
         MOV  D,A
         MOV  E,C
         POP  H
-        XRA  A
-        STA  NZERO
         CALL NUM3
         MVI  M,' '
         INX  H
@@ -652,8 +691,7 @@ dsl3:   PUSH PSW
 HILITE: STA  HION
         CALL PANSET
         CALL PCOL0
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         ORA  A
         RZ                      ; пусто - курсора нет
         MVI  E,P_CUR
@@ -680,9 +718,7 @@ hl2:    ADI  2
         PUSH B
         CALL ENTTXT             ; 12 знаков
         POP  B
-        MVI  E,P_VIEW
-        CALL PGET
-        CPI  'P'
+        CALL PGVP
         MVI  A,1                ; колонка экрана: 1 + 13*C (K) или 1 + 20*C (P)
         JNZ  hl3
         MOV  A,C
@@ -703,9 +739,7 @@ hl4:    MOV  E,A
         ADD  E
         MOV  E,A
         PUSH D
-        MVI  E,P_VIEW           ; «P»: ещё « КБK»
-        CALL PGET
-        CPI  'P'
+        CALL PGVP               ; «P»: ещё « КБK»
         JNZ  hl5
         LXI  H,LBUF+12
         MOV  A,B
@@ -741,8 +775,7 @@ DRAWCMD:
         MOV  B,A
 dc1x:   MOV  A,B
         STA  LBUF
-        MVI  E,P_DRV
-        CALL PGET
+        CALL PGETD
         ADI  'A'
         STA  LBUF+1
         MVI  A,'>'
@@ -786,8 +819,7 @@ SETCUR: STA  NCUR
         CALL HILITE
         LDA  ACTIVE
         STA  DPAN
-        MVI  E,P_N
-        CALL PGET
+        CALL PGETN
         MOV  B,A
         LDA  NCUR
         CMP  B                  ; не дальше последней
@@ -812,9 +844,7 @@ sc3:    CPI  20
         INR  C
         JMP  sc3
 sc4:    INX  H                  ; P_TOP
-        MVI  E,P_VIEW
-        CALL PGET
-        CPI  'P'
+        CALL PGVP
         MVI  B,3                ; видно колонок
         JNZ  sc5
         MVI  B,2

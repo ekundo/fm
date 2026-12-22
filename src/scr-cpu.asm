@@ -32,6 +32,7 @@
         NOP
         JMP  C_TEXT
         JMP  C_PUTN
+        JMP  CLOCK
 
 C_INIT: LXI  H,0FFFFh
         SHLD PNOC
@@ -1229,4 +1230,6 @@ FMASK:  .db  0
 LMASK:  .db  0
 SMASK:  .db  0
 LINE:   .db  0
+        INCLUDE clock.inc
+
         END
