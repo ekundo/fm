@@ -1804,8 +1804,11 @@ dbios1: PUSH D
         POP  D
         PCHL
 
-; Строка 23: «Дорожка NN из MM».
-dprog:  CALL oclr
+; Строка 23: «Дорожка NN из MM». Поверх прежней (числа - по 3 знака), хвост
+; за текстом - пробелами: стирать строку целиком перед текстом - она мигает,
+; когда луч застаёт её пустой.
+dprog:  MVI  A,3
+        STA  ocx
         LXI  H,tctrk
         CALL oputs
         LHLD dtrk
@@ -1814,6 +1817,8 @@ dprog:  CALL oclr
         CALL oputs
         LHLD dntr
         CALL dnum
+        LDA  ocx
+        CALL oclrf
         JMP  SC_SHOW
 dnum:   XCHG
         LXI  H,urb

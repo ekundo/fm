@@ -73,6 +73,11 @@ om1:    MVI  A,3
         MVI  C,1
 om2:    PUSH B
         PUSH H
+        LXI  H,omcl-1           ; где пункт C начинается - для щелчка
+        MVI  B,0
+        DAD  B
+        LDA  ocx
+        MOV  M,A
         LDA  omsel
         CMP  C
         MVI  A,R_CMD
@@ -95,8 +100,15 @@ om3:    STA  omrol
         LDA  omn
         CMP  C
         JNZ  om2
+        LXI  H,omcl-1           ; конец последнего
+        DAD  B
+        LDA  ocx
+        MOV  M,A
         CALL SC_SHOW
-        CALL GETKEY
+        MVI  A,3                ; мышь: щелчок - сюда (FEh), а не ВК
+        CALL GETKM
+        CPI  0FEh
+        JZ   omclk
         CPI  0Dh
         JZ   om9
         CPI  1Ah
@@ -125,6 +137,35 @@ omlf:   LDA  omsel
 om8:    CALL oclr
         MVI  A,1Bh
         RET
+; Щелчок левой: по пункту в строке 23 - выбрать его, мимо - ничего.
+omclk:  LXI  H,MSHIT
+        MOV  A,M
+        ORA  A
+        JZ   om1
+        MVI  M,0
+        LHLD MSCELL             ; L - колонка, H - строка
+        MOV  A,H
+        CPI  ROWD
+        JNZ  om1
+        LXI  D,omcl
+        MVI  C,1
+omc1:   LDA  omn                ; C - пункт, [DE] - его начало
+        CMP  C
+        JZ   om1
+        LDAX D
+        INX  D
+        CMP  L
+        JZ   omc2               ; начало (пробел перед пунктом)
+        JNC  om1                ; левее
+        LDAX D                  ; до начала следующего
+        CMP  L
+        JZ   omc3
+        JNC  omc2
+omc3:   INR  C
+        JMP  omc1
+omc2:   MOV  A,C
+        STA  omsel
+        JMP  om9
 om9:    CALL oclr
         LDA  omsel
         RET
@@ -137,5 +178,6 @@ omtab:  .dw  0
 omn:    .db  0
 omsel:  .db  0
 omrol:  .db  0
+omcl:   .ds  12             ; колонки начала пунктов 1..omn-1 и конец
 tsp1:   .db  ' ',0
 

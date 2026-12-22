@@ -96,7 +96,8 @@ def main():
         subprocess.run([sys.executable, KDIMG, 'del', edd, n],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if a.os == 'rds':                   # RDS.COM занимает 14 КБ: место под большие файлы сценариев
-        for n in ('KOD.COM', 'HDIR.COM'):
+        # и под распаковку RDS.SYS (LONG - 42 КБ; FM.OVL на 2026-12-22 - 346 записей)
+        for n in ('KOD.COM', 'HDIR.COM', 'SAVEBAS.COM', 'SAVEDOS.COM', 'SID.COM'):
             subprocess.run([sys.executable, KDIMG, 'del', edd, n],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     name = os.path.splitext(os.path.basename(a.prog))[0].upper()

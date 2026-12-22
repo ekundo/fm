@@ -6,7 +6,8 @@
 ; номер (4 16-ричных), метка (24 знака, длиннее - «...»), файлов (3), занято
 ; (3 и «K»). Строка 0 - «0000 Дисковод». Страница - 20 строк. ↑↓ - курсор
 ; (за край - соседняя страница), ← → - страница, влево-вверх - в начало,
-; ВК - назначить на диск панели, «6» - метка, АР2 - назад. Винчестер -
+; ВК - назначить на диск панели, «1» - метка, «2» - привод, ТАБ - соседняя
+; панель, АР2 - назад. Винчестер -
 ; портами (hd.inc ядра), назначение - драйвером ОС (OS_HDS).
 
         INCLUDE ../out/core.sym
@@ -320,7 +321,7 @@ hs3:    LDA  ACTIVE             ; сразу - пустая панель: выб
 
 ; ---- УС+СС+7: номер вручную (CO hdask) ---------------------------------------
 ; ---- номер дискеты набором в списке --------------------------------------------
-; Первая 16-ричная цифра (кроме «5» - привод и «6» - метка) начинает номер в
+; Первая 16-ричная цифра (кроме цифр-команд: 1, 2, 5, 6, 7, 8) начинает номер в
 ; строке 23, дальше в него идут все цифры. Курсор за набором не ходит: ВК
 ; сразу ставит дискету на диск (затея владельца - быстро на знакомый номер),
 ; ЗБ стирает цифру, АР2 и прочие клавиши бросают набор. A - клавиша; CY -
@@ -333,9 +334,7 @@ hnum:   MOV  B,A
         ORA  A
         JNZ  hn1
         MOV  A,B
-        CPI  '5'
-        JZ   hnx
-        CPI  '6'
+        CALL hcmdk              ; цифра-команда списка - не в номер
         JZ   hnx
         CALL hhex
         JNC  hnadd
@@ -468,7 +467,7 @@ tnum:   .db  ' Номер дискеты - ',0
 ; ---- СС+7: список ------------------------------------------------------------
 hlist:  CALL hprep
         RC
-        XRA  A
+hlgo:   XRA  A
         STA  hmode
         PUSH H
         CALL CURHIDE
@@ -502,7 +501,7 @@ hl3:    MOV  A,L
         INR  A
         XCHG
         CALL hpage
-        CALL hvset              ; «5» - если на шине есть канал ComboLite
+        CALL hvset              ; «2» - если на шине есть канал ComboLite
         CALL hbar
 hloop:  CALL SC_SHOW
         CALL hfillk             ; дочитать строки, пока клавиш нет
@@ -526,14 +525,41 @@ hl5:    CALL hnum               ; набор номера - забрал кла�
         JZ   hhome
         CPI  0Dh
         JZ   hsel
-        CPI  '6'
+        CPI  '1'
         JZ   hlabel
-        CPI  '5'
+        CPI  '2'
         JZ   hmount
+        CPI  '5'
+        JZ   hcopy
+        CPI  '6'
+        JZ   hsrch
+        CPI  '8'
+        JZ   hclear
+        CPI  '7'
+        JZ   hnew
+        CPI  09h
+        JZ   htab
         CPI  1Bh
         JNZ  hloop
-        CALL oclr
-        LDA  ACTIVE             ; АР2: панель как была (CO 2DC3)
+hquit:  CALL oclr
+        LXI  H,hrel             ; дискету на букве переписали - каталоги
+        MOV  A,M                ; обеих панелей заново
+        ORA  A
+        JZ   hqr1
+        MVI  M,0
+        LDA  ACTIVE
+        XRI  1
+        PUSH PSW
+        CALL DIRLOAD
+        POP  PSW
+        PUSH PSW
+        CALL DRAWPAN
+        POP  PSW
+        STA  DPAN
+        CALL DRAWHD1
+        LDA  ACTIVE
+        CALL DIRLOAD
+hqr1:   LDA  ACTIVE             ; АР2: панель как была (CO 2DC3)
         PUSH PSW
         CALL DRAWPAN
         POP  PSW
@@ -541,6 +567,28 @@ hl5:    CALL hnum               ; набор номера - забрал кла�
         MVI  A,1
         CALL HILITE
         CALL DRAWBAR
+        JMP  SC_SHOW
+; ТАБ (и щелчок по соседней панели): список - долой, как АР2, и на соседнюю
+; панель, как ТАБ над панелями (ядро ktab).
+htab:   CALL hquit
+        LDA  ACTIVE
+        STA  DPAN
+        XRA  A
+        CALL HILITE
+        LDA  ACTIVE
+        XRI  1
+        STA  ACTIVE
+        XRA  A
+        STA  DPAN
+        CALL DRAWHD1
+        MVI  A,1
+        STA  DPAN
+        CALL DRAWHD1
+        LDA  ACTIVE
+        STA  DPAN
+        MVI  A,1
+        CALL HILITE
+        CALL DRAWCMD
         JMP  SC_SHOW
 
 ; Щелчок левой по строке: курсор - на неё; по той же строке ещё раз, пока
@@ -555,9 +603,9 @@ hmclk:  LXI  H,MSHIT
         MOV  B,A
         MOV  A,L
         SUB  B
-        JC   hloop
+        JC   hmoth
         CPI  40
-        JNC  hloop
+        JNC  hmoth
         MOV  A,H
         SUI  2
         CPI  NROWS
@@ -573,6 +621,11 @@ hmclk:  LXI  H,MSHIT
         LDA  MSDBL
         ORA  A
         JNZ  hsel
+hmoth:  MOV  A,H                ; мимо списка: по соседней панели - ТАБ
+        DCR  A
+        CPI  22
+        JC   htab
+        JMP  hloop
 hmc1:   MVI  A,MDBLN
         STA  MSDBL
         PUSH B
@@ -1073,31 +1126,53 @@ hd2:    INR  A
         RET
 
 ; Подсказка на время списка: вся строка вывороткой, на месте «6-Имя» -
-; «6-Метка» (CO lhint).
+; «1-Метка», «2-Подкл.» (CO lhint).
 hbar:   LXI  H,tbar
         LXI  D,1800h
         CALL BARDRW
-        LDA  hmode              ; у находок «6» нет
+        LDA  hmode              ; у находок «1» и «2» нет
         ORA  A
         RZ
-        LXI  D,1829h            ; у находок «6» и «5» - пустые голубые
+        LXI  D,1801h            ; у находок «1» и «2» - пустые голубые
         MVI  B,1
         MVI  C,6
         MVI  A,R_BAR
         CALL SC_FILL
-        LXI  D,1821h
+        LXI  D,1809h
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_BAR
+        CALL SC_FILL
+        LXI  D,1821h            ; и «5», «6»
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_BAR
+        CALL SC_FILL
+        LXI  D,1829h
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_BAR
+        CALL SC_FILL
+        LXI  D,1831h            ; и «7»
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_BAR
+        CALL SC_FILL
+        LXI  D,1839h            ; и «8»
         MVI  B,1
         MVI  C,6
         MVI  A,R_BAR
         JMP  SC_FILL
 ; Все десять клавиш, как BAR1 (NC): у неактивных - пустая голубая подпись.
-tbar:   .db  1,'1',2,'      '
-        .db  1,' 2',2,'      ',1,' 3',2,'      ',1,' 4',2,'      ',1,' 5',2
+tbar:   .db  1,'1',2,'Метка ',1,' 2',2
 tbar5:  .db  '      '
-        .db  1,' 6',2,'Метка ',1,' 7',2,'      ',1,' 8',2,'      '
+        .db  1,' 3',2,'      ',1,' 4',2,'      ',1,' 5',2,'Копия '
+        .db  1,' 6',2,'Поиск ',1,' 7',2
+tbar7:  .db  '      '
+        .db  1,' 8',2,'Очист.'
         .db  1,' 9',2,'      ',1,' 0',2,'      ',0
 
-; ---- «6»: метка (CO llabel) -----------------------------------------------------
+; ---- «1»: метка (CO llabel) -----------------------------------------------------
 hlabel: LDA  hmode
         ORA  A
         JNZ  hloop
@@ -1184,7 +1259,7 @@ hmode:  .db  0                  ; 0 - список дискет, 1 - наход�
 
         END
 
-; ---- «5»: дискету - в виртуальный дисковод ComboLite ------------------------
+; ---- «2»: дискету - в виртуальный дисковод ComboLite ------------------------
 ; Затея владельца (2026-12-19), у CO нет. Канал платы - UART 16550 на портах
 ; 28h-2Dh, кадры настроек (v06c-combolite fw/vchan.h, как SETUP.COM): FILE 1,
 ; N-1 - имя образа дискеты N в /fdd; STRSET 3 - его в виртуальный дисковод;
@@ -1196,10 +1271,19 @@ hvset:  CALL vcprb
         JZ   hvs1
         LXI  H,tblank
 hvs1:   STA  hvnone
+        PUSH PSW
         LXI  D,tbar5
         MVI  B,6
+        CALL hb0
+        POP  PSW
+        LXI  H,tnew             ; «7» - тоже только с платой
+        JZ   hvs2
+        LXI  H,tblank
+hvs2:   LXI  D,tbar7
+        MVI  B,6
         JMP  hb0
-tvfd:   .db  'Привод'
+tnew:   .db  'Новая '
+tvfd:   .db  'Подкл.'
 tblank: .db  '      '
 hvnone: .db  1
 
@@ -1238,6 +1322,10 @@ hmount: LDA  hmode
 hm4:    CALL vclet
         JC   hmerr
         CALL vcclos
+        LDA  OSKIND             ; T-72: буфер дисковода (1 КБ) - долой. Буква
+        DCR  A                  ; уже стояла на 0000 - без этого каталог шёл бы
+        CZ   0E203h             ; из буфера прежнего образа. E203 (L_IFHD):
+                                ; сброс на диск и «прошлый диск» = E2h
         CALL oclr
         LDA  hvno               ; та же дискета на другой букве - обмен
         MOV  L,A
@@ -1255,3 +1343,4 @@ tvwait: .db  ' ComboLite: привод...',0
 tverr:  .db  ' ComboLite не ответил или не принял образ',0
 
         INCLUDE vchan.inc
+        INCLUDE ovhcp.inc
