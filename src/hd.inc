@@ -142,10 +142,12 @@ hgl2:   MOV  A,M
 hgl8:   XRA  A
         RET
 HDSIG:  .db  'HDLB'
+tngmd:  .db  'НГМД'
 
 ; Номер дискеты и метка - в верхней рамке панели DPAN (co-src/hdinfo.asm):
 ; « NNNN Метка » вывороткой, прижато вправо к колонке 36 панели (полоса -
-; колонки 3..36). Только у A: и B:, на которых стоит дискета (не дисковод).
+; колонки 3..36). Только у A: и B: при НЖМД; дисковод - « 0000 НГМД », а с
+; дискетой НЖМД в виртуальном НГМД платы - « 0000 Метка » (VFDN).
 ; Рамку DRAWPAN только что нарисовал целиком - добивать слева нечего.
 HDINFO: MVI  E,P_DRV
         CALL PGET
@@ -154,12 +156,27 @@ HDINFO: MVI  E,P_DRV
         MOV  E,A
         CALL OS_HDG
         RC
+        MOV  A,H                ; 0000 - дисковод: « 0000 НГМД »
+        ORA  L
+        PUSH H
+        JNZ  hdi7
+        MVI  E,P_DRV            ; в виртуальном НГМД платы дискета НЖМД -
+        CALL PGET               ; « 0000 Её метка »
+        LXI  H,VFDL
+        CMP  M
+        LHLD VFDN
+        JNZ  hdi6
         MOV  A,H
         ORA  L
-        RZ
-        PUSH H
-        CALL HDGLAB
-        POP  H
+        JNZ  hdi7
+hdi6:   LXI  H,tngmd
+        LXI  D,HDBUF+4
+        MVI  B,4
+        CALL CPYB
+        MVI  A,4
+        JMP  hdi8
+hdi7:   CALL HDGLAB
+hdi8:   POP  H
         CPI  28                 ; метка - до 27 знаков, чтобы « NNNN метка »
         JC   hdi0               ; влезла в полосу 3..36 (CO hdinfo.asm rl3)
         MVI  A,27
@@ -180,12 +197,7 @@ hdi0:   STA  HDLEN
         JZ   hdi2
         MOV  B,A
         LXI  H,HDBUF+4
-hdi1:   MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  hdi1
+        CALL CPYB
         MVI  A,' '
         STAX D
         INX  D

@@ -1308,8 +1308,8 @@ dcbig:  CALL dvchk
 ; Дисковод и дискета НЖМД (оцифровка дискеты и запись образа): дискету НЖМД
 ; ставим в виртуальный дисковод ComboLite на её же букву (как «5» в списке
 ; дискет), на букве - 0000 «Дисковод», и дальше - как два дисковода: дорожки
-; через BIOS, весь образ .fdd со системными дорожками. В конце виртуальный
-; дисковод снимается, на букву - снова дискета НЖМД. Пока образ в дисководе,
+; через BIOS, весь образ .fdd со системными дорожками. В конце в виртуальный
+; дисковод - прежний образ на прежнюю букву, на букву - снова дискета НЖМД. Пока образ в дисководе,
 ; плата не даёт писать в него через винт, поэтому буфер ОС сбрасывается до
 ; монтирования (OS_HDS 0). Без платы - отказ. Виртуальный дисковод на другой
 ; букве - там образ, а не настоящая дискета: отказ.
@@ -1344,6 +1344,7 @@ dcv2:
         CALL vcopen
         CALL vcgetl
         JC   dcvno
+        STA  dvol               ; буква до копии - вернуть в конце
         ORA  A
         JZ   dcv3
         MOV  B,A
@@ -1351,7 +1352,8 @@ dcv2:
         INR  A
         CMP  B
         JNZ  dcvf               ; виртуальный дисковод занят - без него
-dcv3:   MVI  A,1
+dcv3:   CALL dvsav
+        MVI  A,1
         STA  dvon
         LDA  dvd                ; буфер ОС - на диск, на букве - дисковод
         MOV  E,A
@@ -1471,16 +1473,76 @@ dvfin:  LDA  dvon
         JZ   dfin
         XRA  A
         STA  dvon
-        CALL vcopen
-        XRA  A
+        CALL vcopen             ; в виртуальный НГМД - что было до копии
+        LDA  dvonl
+        ORA  A
+        JZ   dvf1
+        MOV  C,A
+        MVI  A,3                ; STRSET 3, прежнее имя образа
+        STA  hvq
+        LXI  H,dvonm
+        LXI  D,hvq+1
+        MOV  B,C
+dvf0:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  dvf0
+        MOV  B,C
+        INR  B
+        MVI  A,10h
+        CALL hvreq
+dvf1:   LDA  dvol               ; и прежняя буква (0 - снят)
         CALL vclet
         CALL vcclos
+        LHLD dvovn              ; рамка - как до копии
+        SHLD VFDN
+        LDA  dvovl
+        STA  VFDL
         LDA  dvd
         MOV  E,A
         LHLD dvn
         CALL OS_HDS
         JMP  dfin
 dcend:  JMP  oclr
+
+; Что в виртуальном НГМД до копии: имя образа (STRGET 3) -> dvonm, dvonl
+; (0 - не узнали, тогда имя не возвращаем), и что о нём знает рамка.
+dvsav:  LHLD VFDN
+        SHLD dvovn
+        LDA  VFDL
+        STA  dvovl
+        XRA  A
+        STA  dvonl
+        MVI  A,3
+        STA  hvq
+        MVI  A,0Fh
+        MVI  B,1
+        CALL hvreq
+        RC
+        LDA  hvrl               ; за статусом - имя
+        DCR  A
+        RM
+        RZ
+        CPI  32
+        RNC
+        STA  dvonl
+        MOV  B,A
+        LXI  H,hvr+1
+        LXI  D,dvonm
+dvs1:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  dvs1
+        RET
+dvol:   .db  0
+dvonl:  .db  0
+dvonm:  .ds  31
+dvovn:  .dw  0
+dvovl:  .db  0
 
 ; HL - дискета НЖМД на диске A (0 - дисковод).
 dhnum:  MOV  E,A

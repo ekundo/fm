@@ -737,27 +737,20 @@ STSAVE: LDA  STBUF+2            ; «вернёмся» и параметры - �
         XCHG
         LXI  H,PSTR
         MVI  B,2*PSZ
-        CALL stcpy
+        CALL CPYB
         LDA  PTK
         STAX D
         INX  D
         LXI  H,SETS
         MVI  B,SETSZ
-        CALL stcpy
+        CALL CPYB
         LXI  H,COLORS
         MVI  B,4
-        CALL stcpy
+        CALL CPYB
         LXI  H,STBUF
         LXI  D,STREC
         MVI  B,1
         JMP  SWWR
-stcpy:  MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  stcpy
-        RET
 
 ; Прочитать при старте. Записи нет - умолчания (ACTIVE, PSTR, SETS) как в
 ; CO.PRM поставки, цвета из них - ОС. Подпись есть - как CO из CO.PRM (14B5): активная
@@ -783,18 +776,18 @@ STLOAD: XRA  A
         LXI  H,STBUF+4          ; панели: первые 5 полей (P_DRV..P_VIEW)
         LXI  D,PSTR
         MVI  B,5
-        CALL stcpy
+        CALL CPYB
         LXI  H,STBUF+4+PSZ
         LXI  D,PSTR+PSZ
         MVI  B,5
-        CALL stcpy
+        CALL CPYB
         LXI  H,STBUF+4+2*PSZ+1
         LXI  D,SETS
         MVI  B,SETSZ
-        CALL stcpy
+        CALL CPYB
         LXI  D,COLORS
         MVI  B,4
-        CALL stcpy
+        CALL CPYB
         LDA  STBUF+2
         DCR  A
         JNZ  sl9
@@ -1134,11 +1127,11 @@ SCRSAV: CALL USER0
         LXI  H,SCRLDR           ; загрузчик и ФУБ - в конец WBUF: программа
         LXI  D,SCRLD            ; (до 255 записей) ляжет в 0100-807F
         MVI  B,SCRLDE-SCRLDR
-        CALL stcpy
+        CALL CPYB
         LXI  H,FCBSCR
         LXI  D,SFCB
         MVI  B,36
-        CALL stcpy
+        CALL CPYB
         MVI  A,41               ; стенду: 41 - заставка
         STA  PHASE
         MVI  A,1                ; FM потом вернётся, как после команды
@@ -1482,12 +1475,7 @@ oo2:    LDAX D
         LXI  H,WBUF             ; каталог модулей - себе: WBUF уйдёт под дело
         LXI  D,OVDIR
         MVI  B,128
-oo3:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  oo3
+        CALL CPYB
         XRA  A                  ; карта блоков: только на C:, D: (квазидиски)
         STA  OVDIRF
         LDA  FCBO               ; C: или D:
@@ -1844,12 +1832,7 @@ mf0:    MVI  M,0
         POP  H                  ; поиск: то же имя, любой экстент
         LXI  D,FCBQ
         MVI  B,12
-sm2:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  sm2
+        CALL CPYB
         MVI  A,'?'
         STAX D
         LXI  D,FCBQ
@@ -1894,12 +1877,7 @@ sm3:    CALL BDOS
         LXI  B,16
         DAD  B
         MVI  B,16
-sm6:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  sm6
+        CALL CPYB
 sm4:    LXI  D,FCBQ
         MVI  C,18
         JMP  sm3

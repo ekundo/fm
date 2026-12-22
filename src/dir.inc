@@ -292,22 +292,12 @@ de5:    LDA  DCNT               ; новый
         XCHG
         LHLD DNAME
         MVI  B,8
-de6:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  de6
+        CALL CPYB
         MVI  A,' '              ; метки нет
         STAX D
         INX  D
         MVI  B,3
-de6b:   MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  de6b
+        CALL CPYB
         XRA  A
         STAX D                  ; КБ
         INX  D

@@ -31,7 +31,8 @@ NROWS   EQU  20
 ; дискеты - обратно на A: и B: (CO hdinit0, каждый старт).
 ; Подписи второго набора, которым нужно устройство: без дисководов и дискет
 ; НЖМД (A:, B:) - «3» (копия дискеты) пустая, без НЖМД - «7» (поиск на нём).
-hboot:  CALL hwprb
+hboot:  CALL hvfget
+        CALL hwprb
         LDA  DRVAB
         CPI  'Y'
         LXI  D,BAR2S3
@@ -1293,6 +1294,55 @@ hvs1:   STA  hvnone
 hvs2:   LXI  D,tbar7
         MVI  B,6
         JMP  hb0
+; Что в виртуальном НГМД платы (на старте): STRGET 3 - имя образа, его
+; «NNNN_Метка.fdd» - номер дискеты НЖМД. -> VFDN, VFDL. Нет платы, дисковод
+; не на букве или имя не такое - VFDN = 0.
+hvfget: LXI  H,0
+        SHLD VFDN
+        CALL vcprb
+        RNZ
+        CALL vcopen
+        CALL vcgetl
+        JC   hvf9
+        JZ   hvf9
+        DCR  A
+        STA  VFDL
+        MVI  A,3
+        STA  hvq
+        MVI  A,0Fh
+        MVI  B,1
+        CALL hvreq
+        JC   hvf9
+        LDA  hvrl               ; статус и хоть 4 знака
+        CPI  5
+        JC   hvf9
+        LXI  H,hvr+1
+        LXI  D,0
+        MVI  B,4
+hvf1:   MOV  A,M                ; 16-ричная цифра
+        SUI  '0'
+        JC   hvf9
+        CPI  10
+        JC   hvf2
+        SUI  'A'-'0'-10
+        CPI  10
+        JC   hvf9
+        CPI  16
+        JNC  hvf9
+hvf2:   XCHG
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        ORA  L
+        MOV  L,A
+        XCHG
+        INX  H
+        DCR  B
+        JNZ  hvf1
+        XCHG
+        SHLD VFDN
+hvf9:   JMP  vcclos
 tnew:   .db  'Новая '
 tvfd:   .db  'Подкл.'
 tblank: .db  '      '
@@ -1338,13 +1388,29 @@ hm4:    CALL vclet
         CZ   0E203h             ; из буфера прежнего образа. E203 (L_IFHD):
                                 ; сброс на диск и «прошлый диск» = E2h
         CALL oclr
+        LDA  hdisk              ; что теперь в виртуальном НГМД - для рамки
+        STA  VFDL
         LDA  hvno               ; та же дискета на другой букве - обмен
         MOV  L,A
         MVI  H,0
+        SHLD VFDN
         SHLD hwn
         CALL hswap
         LXI  H,0                ; на букве - дисковод
-        JMP  hset
+        CALL hset
+        LXI  H,tvok0            ; итог - после панели, до клавиши (MSG23)
+        LDA  hvno
+        ORA  A
+        JZ   hm5
+        LXI  H,tvok1            ; « Дискета NNNN подключена к НГМД»
+        CALL oputs
+        LDA  hvno
+        MOV  L,A
+        MVI  H,0
+        CALL hputn
+        LXI  H,tvok2
+hm5:    CALL oputs
+        JMP  SC_SHOW
 hmerr:  CALL vcclos
         CALL oclr
         LXI  H,tverr
@@ -1352,6 +1418,9 @@ hmerr:  CALL vcclos
         JMP  hloop
 tvwait: .db  ' Подключение образа...',0
 tverr:  .db  ' Не удалось подключить образ к НГМД',0
+tvok0:  .db  ' Подключен физический НГМД',0
+tvok1:  .db  ' Дискета ',0
+tvok2:  .db  ' подключена к НГМД',0
 
         INCLUDE vchan.inc
         INCLUDE ovhcp.inc

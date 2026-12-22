@@ -507,12 +507,7 @@ DRAWHD1:
         LXI  H,HDRT             ; шаблон - в LBUF
         LXI  D,LBUF
         MVI  B,41
-hd1:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  hd1
+        CALL CPYB
         MVI  E,P_USR            ; U: 0 - пробел, иначе 16-рично
         CALL PGET
         ORA  A

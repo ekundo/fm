@@ -568,6 +568,18 @@ oc1a:   LHLD orec               ; ФУБ источника
         CALL BDOS
         CPI  0FFh
         JZ   oc1x               ; каталог полон - молча, как CO
+        LDA  osusr              ; размер источника в записях - для процента
+        CALL ouser              ; (ф. 35 ищет файл у текущего пользователя)
+        LXI  D,ofcbs
+        MVI  C,35
+        CALL BDOS
+        LHLD ofcbs+33
+        SHLD ototal
+        LXI  H,0
+        SHLD odone
+        CALL oprog
+        LDA  odusr
+        CALL ouser
         CALL ofinit
 oc1r:   LDA  ofr                ; источник на КД - читать напрямую
         ORA  A
@@ -596,7 +608,9 @@ oc1r1:  PUSH B
 oc1r2:  STA  oreof              ; 0 - ещё есть, 1 - конец, прочее - ошибка
         MOV  A,B
         STA  onrec
-oc1wb:  LDA  ofw                ; приёмник на КД - писать напрямую
+oc1wb:  LDA  onrec              ; сколько записей в этом заходе - для процента
+        STA  onlast
+        LDA  ofw                ; приёмник на КД - писать напрямую
         ORA  A
         JZ   oc1wc
         CALL fwrite
@@ -622,7 +636,15 @@ oc1w:   LDA  onrec
         LXI  D,128
         DAD  D
         JMP  oc1w
-oc1w9:  LDA  oreof
+oc1w9:  LHLD odone              ; записано - процент
+        LDA  onlast
+        ADD  L
+        MOV  L,A
+        JNC  oc1w8
+        INR  H
+oc1w8:  SHLD odone
+        CALL oprog
+        LDA  oreof
         ORA  A
         JZ   oc1r
         CPI  1
@@ -668,6 +690,87 @@ oc1c:   LXI  D,ofcbd            ; закрыть
         CALL BDOS
 oc1x:   LXI  D,0080h
         JMP  odma
+; « NNN%» за шапкой (колонка 31): сколько файла уже записано. Печатается
+; только число - строка не мигает.
+oprog:  LHLD ototal
+        XCHG
+        LHLD odone
+        MOV  A,E                ; сделано не больше размера
+        SUB  L
+        MOV  A,D
+        SBB  H
+        JNC  opg1
+        MOV  H,D
+        MOV  L,E
+opg1:   MOV  A,D                ; размер - до 255 записей (оба пополам):
+        ORA  A                  ; сделанное * 100 - в 16 разрядах
+        JZ   opg2
+        RAR
+        MOV  D,A
+        MOV  A,E
+        RAR
+        MOV  E,A
+        MOV  A,H
+        ORA  A
+        RAR
+        MOV  H,A
+        MOV  A,L
+        RAR
+        MOV  L,A
+        JMP  opg1
+opg2:   MOV  C,E                ; C - делитель
+        MOV  A,C
+        ORA  A
+        MVI  A,100              ; пустой файл - сразу 100
+        JZ   opg5
+        DAD  H                  ; HL * 100 = * 64 + * 32 + * 4
+        DAD  H
+        PUSH H
+        DAD  H
+        DAD  H
+        DAD  H
+        PUSH H
+        DAD  H
+        POP  D
+        DAD  D
+        POP  D
+        DAD  D
+        MVI  B,0
+        XRA  A                  ; A - частное
+opg3:   PUSH PSW
+        MOV  A,L
+        SUB  C
+        MOV  E,A
+        MOV  A,H
+        SBB  B
+        JC   opg4
+        MOV  H,A
+        MOV  L,E
+        POP  PSW
+        INR  A
+        JMP  opg3
+opg4:   POP  PSW
+opg5:   MOV  E,A
+        MVI  D,0
+        PUSH D
+        MVI  A,31
+        STA  ocx
+        LXI  H,tsp1
+        CALL oputs
+        POP  D
+        LXI  H,opgb
+        CALL NUM3
+        MVI  M,'%'
+        INX  H
+        MVI  M,0
+        LXI  H,opgb
+        CALL oputs
+        JMP  SC_SHOW
+opgb:   .ds  5
+ototal: .dw  0
+odone:  .dw  0
+onlast: .db  0
+
 ; Z - приёмник СС+5 (onew на oddrv, odusr) - сам источник.
 osame:  LXI  H,osdrv
         LDA  oddrv
@@ -829,7 +932,7 @@ fdel:   CALL ocango
         RNZ
         CALL CURHIDE
         LXI  H,mdel
-        LXI  D,0402h            ; 4 строки, выбран «Выйти»
+        LXI  D,0402h            ; 4 строки, выбран «Отмена»
         CALL omenu
         CPI  1
         JZ   fd1
@@ -913,7 +1016,7 @@ oremap:  XRA  A
         CALL OVOPEN
         JMP  SWINIT
 tbak:   .db  'BAK'
-mdel:   .db  0,'Удалять',0,'Выйти',0,'Удалить "BAK"',0
+mdel:   .db  0,'Удалить',0,'Отмена',0,'Удалить "BAK"',0
 
 ; Один файл (CO 1527): защищённый или системный - спросить, одним вопросом
 ; «Удалить файл ИМЯ.ТИП (защищен, системный)? (Y/N)».
