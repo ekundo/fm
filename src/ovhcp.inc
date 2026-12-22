@@ -12,7 +12,7 @@
 ; ещё раз и дискета назначается на ту же букву заново (ОС перечитывает
 ; каталог), а каталоги панелей FM перечитывает при выходе из списка (hrel).
 
-HCHUNK  EQU  20                 ; секторов за раз: FBUF..A000h (ROWBUF цел)
+HCHUNK  EQU  12                 ; секторов за раз: FBUF 8800h..A000h (ROWBUF цел; за A000h - кольцо блиттера)
 
 ; A - клавиша: Z - цифра-команда списка (не начинает набор номера).
 hcmdk:  CPI  '1'
@@ -262,13 +262,16 @@ hcp2:   PUSH H
 hcp3:   XCHG
         SHLD hwn
         CALL oclr
-        LXI  H,tcp3
+        LXI  H,tcp3             ; « Копировать 0002 на 0005? Исходные
+        CALL oputs              ; данные на 0005 будут потеряны (Y/N) »
+        LHLD hcsrc
+        CALL hputn
+        LXI  H,tcp9
         CALL oputs
         CALL hputw
         LXI  H,tcp4
         CALL oputs
-        LHLD hcsrc
-        CALL hputn
+        CALL hputw
         LXI  H,tcp5
         CALL oputs
         CALL oyn
@@ -363,8 +366,39 @@ hcnext: LXI  D,512
         POP  H
         DCR  C
         RET
-; Строка 23: « Копия 0001 -> 0003: осталось 1570».
-hcprog: PUSH H
+; Строка 23: « Копия 0001 на 0003: готово 37%». HL - сколько секторов осталось.
+hcprog: XCHG                    ; процент = (1570 - осталось) * 10 / 157
+        LXI  H,1570
+        MOV  A,L
+        SUB  E
+        MOV  L,A
+        MOV  A,H
+        SBB  D
+        MOV  H,A
+        DAD  H
+        MOV  B,H
+        MOV  C,L
+        DAD  H
+        DAD  H
+        DAD  B
+        XCHG                    ; DE - сделано * 10
+        LXI  H,0
+        MVI  A,0FFh
+hpc1:   INR  A
+        CPI  100
+        JZ   hpc2
+        LXI  B,157
+        DAD  B
+        MOV  C,A
+        MOV  A,E
+        SUB  L
+        MOV  A,D
+        SBB  H
+        MOV  A,C
+        JNC  hpc1
+hpc2:   MOV  L,A
+        MVI  H,0
+        PUSH H
         CALL oclr
         LXI  H,tcp8
         CALL oputs
@@ -376,9 +410,20 @@ hcprog: PUSH H
         LXI  H,tcp10
         CALL oputs
         POP  H
-        LXI  D,hnbuf
         CALL hdec4
-        LXI  H,hnbuf
+        LXI  H,hnbuf-1
+hpc3:   INX  H                  ; без ведущих нулей
+        MOV  A,M
+        CPI  '0'
+        JNZ  hpc4
+        INX  H
+        MOV  A,M
+        DCX  H
+        ORA  A
+        JNZ  hpc3
+hpc4:
+        CALL oputs
+        LXI  H,tcp11
         CALL oputs
         JMP  SC_SHOW
 ; Строка приёмника на странице - заново (метка и каталог), если она видна.
@@ -467,7 +512,7 @@ hputn:  LXI  D,hnbuf
         STAX D
         LXI  H,hnbuf
         JMP  oputs
-; HL десятичным (до 9999) -> DE, ведущие нули - пробелы, с нулём в конце.
+; HL десятичным (до 9999) -> hnbuf, четыре цифры с ведущими нулями, с нулём в конце.
 hdec4:  LXI  D,hnbuf
         LXI  B,-1000
         CALL hdd1
@@ -504,25 +549,26 @@ hccnt:  .db  0
 hrel:   .db  0
 hnbuf:  .ds  6
 tclr1:  .db  ' Очистить дискету ',0
-tclr2:  .db  '? Все файлы на ней пропадут (Y/N) ',0
+tclr2:  .db  '? Все данные на ней будут потеряны (Y/N) ',0
 tclr3:  .db  ' Дискета ',0
 tclr4:  .db  ' очищена',0
 tcp1:   .db  ' Копия дискеты ',0
 tcp2:   .db  ' на дискету: ',0
-tcp3:   .db  ' Дискета ',0
-tcp4:   .db  ' станет копией ',0
-tcp5:   .db  ', все на ней пропадет (Y/N) ',0
+tcp3:   .db  ' Копировать ',0
+tcp4:   .db  '? Исходные данные на ',0
+tcp5:   .db  ' будут потеряны (Y/N) ',0
 tcp6:   .db  ' Дискета скопирована',0
 tcp7:   .db  ' Копия прервана: дискета-приемник испорчена',0
 tcp8:   .db  ' Копия ',0
 tcp9:   .db  ' на ',0
-tcp10:  .db  ': осталось ',0
+tcp10:  .db  ': готово ',0
+tcp11:  .db  '%',0
 tcpbad: .db  ' Нет такой дискеты',0
-tcerr:  .db  ' Ошибка винчестера',0
+tcerr:  .db  ' Ошибка НЖМД',0
 tnw1:   .db  ' Метка новой дискеты - ',0
-tnw2:   .db  ' ComboLite: новая дискета...',0
+tnw2:   .db  ' Создание новой дискеты...',0
 tnw3:   .db  ' Новая дискета ',0
-tnwop:  .db  ' ComboLite: прошивка не умеет новые дискеты, обновите',0
-tnwbsy: .db  ' ComboLite занята картой, повторите',0
-tnwful: .db  ' ComboLite: дискет уже 1023',0
-tnwio:  .db  ' ComboLite: на карте нет места',0
+tnwop:  .db  ' Новые дискеты не поддерживаются, обновите прошивку',0
+tnwbsy: .db  ' НЖМД занят, повторите',0
+tnwful: .db  ' Дискет уже 1023, больше нельзя',0
+tnwio:  .db  ' Нет места для новой дискеты',0

@@ -134,8 +134,6 @@ M_T72   EQU  1                  ; драйвер ОС T-72
 M_RDS   EQU  2                  ; драйвер ОС RDS
 M_CPU   EQU  3                  ; экран: процессор
 M_BLIT  EQU  4                  ; экран: блиттер ComboLite
-M_OVT1  EQU  8                  ; пробная накладка 1
-M_OVT2  EQU  9                  ; пробная накладка 2
 M_FILE  EQU  10                 ; файловые операции (ovfile.asm)
 M_VIEW  EQU  11                 ; просмотр и кодировка (ovview.asm)
 M_SET   EQU  12                 ; настройки «9» (ovset.asm)

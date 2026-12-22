@@ -188,27 +188,10 @@ odbuf:  .ds  128
 oreplace:
         STA  orusr
         PUSH D
-        LXI  H,treal
         CALL oqname
         POP  D
         RNZ
-        LDA  oattr
-        ANI  1
-        JZ   orp2
-        PUSH D
-        LXI  H,trro
-        CALL oqname
-        POP  D
-        RNZ
-orp2:   LDA  oattr
-        ANI  2
-        JZ   orp3
-        PUSH D
-        LXI  H,trsys
-        CALL oqname
-        POP  D
-        RNZ
-orp3:   LDA  orusr
+        LDA  orusr
         PUSH D
         CALL ouser
         POP  D
@@ -221,41 +204,78 @@ orp3:   LDA  orusr
         XRA  A
         RET
 orusr:  .db  0
-; В колонке 30: «ИМЯ8 ТИП» + HL + « Заменять? (Y/N)», ответ. DE - ФУБ. Z - Y.
-oqname: PUSH H
-        PUSH D
-        MVI  A,30
-        CALL oclrf
-        POP  H
+; Во всю строку: «Файл ИМЯ.ТИП уже есть (защищен, системный). Заменить?
+; (Y/N)», признаки - из oattr. DE - ФУБ. Z - Y. Потом строка - чистая, а при
+; копии - снова шапка (ohon).
+oqname: XCHG                    ; имя ФУБ - вывод DE портит
         INX  H
-        LXI  D,oqbuf
-        MVI  B,8
-        CALL ocpy
-        MVI  A,' '
-        STAX D
-        INX  D
-        MVI  B,3
-        CALL ocpy
-        XRA  A
-        STAX D
-        LXI  H,oqbuf
+        PUSH H
+        CALL oclr
+        LXI  H,treal1
         CALL oputs
         POP  H
+        CALL onmput
+        LXI  H,treal
         CALL oputs
+        LDA  oattr
+        CALL oatput
         LXI  H,trepl
         CALL oputs
         CALL SC_SHOW
         CALL oyn
         PUSH PSW
-        MVI  A,30
-        CALL oclrf
+        CALL oclr
+        LDA  ohon
+        ORA  A
+        CNZ  ohead
         POP  PSW
         RET
+; Имя из 11 знаков (HL) - «ИМЯ.ТИП» без пробелов и признаков.
+onmput: LXI  D,oqbuf
+        MVI  B,8
+        CALL onm1
+        MOV  A,M
+        ANI  7Fh
+        CPI  ' '
+        JZ   onm0
+        MVI  A,'.'
+        STAX D
+        INX  D
+onm0:   MVI  B,3
+        CALL onm1
+        XRA  A
+        STAX D
+        LXI  H,oqbuf
+        JMP  oputs
+onm1:   MOV  A,M
+        ANI  7Fh
+        INX  H
+        CPI  ' '
+        JZ   onm2
+        STAX D
+        INX  D
+onm2:   DCR  B
+        JNZ  onm1
+        RET
+; Признаки A (разряд 0 - защищен, 1 - системный): « (защищен, системный)».
+oatput: ANI  3
+        RZ
+        DCR  A
+        LXI  H,tatr1
+        JZ   oputs
+        DCR  A
+        LXI  H,tatr2
+        JZ   oputs
+        LXI  H,tatr3
+        JMP  oputs
+ohon:   .db  0
 oqbuf:  .ds  14
-treal:  .db  ' уже есть.',0
-trro:   .db  ' Защищен ',0
-trsys:  .db  ' Системный',0
-trepl:  .db  ' Заменять? (Y/N) ',0
+treal1: .db  ' Файл ',0
+treal:  .db  ' уже есть',0
+trepl:  .db  '. Заменить? (Y/N) ',0
+tatr1:  .db  ' (защищен)',0
+tatr2:  .db  ' (системный)',0
+tatr3:  .db  ' (защищен, системный)',0
 
 
 ; ==== перечитать панели ===========================================================
@@ -381,6 +401,7 @@ ocur:   .db  0
 ; Шапка: «Копируется NNN-й файл X:=>Y:» (CO 10A5).
 ohead:  MVI  A,3
         STA  ocx
+        STA  ohon
         LXI  H,tcop1
         CALL oputs
         CALL ocount
@@ -700,7 +721,7 @@ ov8:    LXI  H,tbad
         CALL GETKEY
         JMP  oclr
 
-ofull:  MVI  A,3                ; «Диск полный» (CO 17CF): приёмник - долой
+ofull:  MVI  A,3                ; «Диск заполнен» (CO 17CF): приёмник - долой
         STA  ocx
         LXI  H,tfull
         CALL oputs
@@ -713,7 +734,7 @@ ofull:  MVI  A,3                ; «Диск полный» (CO 17CF): приё�
         CALL GETKEY
         JMP  oc1x
 tbad:   .db  ' - Файл не читается',0
-tfull:  .db  'Диск полный',0
+tfull:  .db  'Диск заполнен',0
 orec:   .dw  0
 oreof:  .db  0
 onrec:  .db  0
@@ -767,7 +788,9 @@ orn0:   LDAX D
         DCR  B
         JNZ  orn0
         RET
-orn1:   LXI  H,onew             ; новое занято?
+orn1:   XRA  A                  ; шапки копии нет
+        STA  ohon
+        LXI  H,onew             ; новое занято?
         LXI  D,ofcbd
         LDA  osdrv
         MVI  B,0
@@ -892,29 +915,24 @@ oremap:  XRA  A
 tbak:   .db  'BAK'
 mdel:   .db  0,'Удалять',0,'Выйти',0,'Удалить "BAK"',0
 
-; Один файл (CO 1527): R/O и SYS - спросить.
+; Один файл (CO 1527): защищённый или системный - спросить, одним вопросом
+; «Удалить файл ИМЯ.ТИП (защищен, системный)? (Y/N)».
 odel1:  SHLD orec
         CALL orecnm
         LHLD orec
         LXI  D,9
         DAD  D
-        MOV  A,M
-        ORA  A
-        JP   odl2
-        LXI  H,tdf
-        SHLD odpre
-        LXI  H,tdro
-        CALL odlq
-        RNZ
-odl2:   LHLD orec
-        LXI  D,10
-        DAD  D
-        MOV  A,M
-        ORA  A
-        JP   odl3
-        LXI  H,tdfs             ; имя - в пробелах (CO 157B 0D13)
-        SHLD odpre
-        LXI  H,tdsys
+        MOV  A,M                ; R/O - разряд 7 типа[0] -> разряд 0
+        RLC
+        ANI  1
+        MOV  B,A
+        INX  H
+        MOV  A,M                ; SYS - разряд 7 типа[1] -> разряд 1
+        RLC
+        RLC
+        ANI  2
+        ORA  B
+        JZ   odl3
         CALL odlq
         RNZ
 odl3:   LXI  H,orname
@@ -930,29 +948,16 @@ odl3:   LXI  H,orname
         LXI  D,ofcbs
         MVI  C,19
         JMP  BDOS
-; odpre + ИМЯ11 (без признаков, CO 1542/1570) + HL + «  Удалять? (Y/N) »,
-; ответ. Z - да.
-odlq:   PUSH H
+; «Удалить файл ИМЯ.ТИП» + признаки A + «? (Y/N)», ответ. Z - да.
+odlq:   PUSH PSW
         CALL oclr
         CALL CURHIDE
-        LHLD odpre
+        LXI  H,tdf
         CALL oputs
         LXI  H,orname
-        LXI  D,oqbuf
-        MVI  B,11
-odq1:   MOV  A,M
-        ANI  7Fh
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  odq1
-        XRA  A
-        STAX D
-        LXI  H,oqbuf
-        CALL oputs
-        POP  H
-        CALL oputs
+        CALL onmput
+        POP  PSW
+        CALL oatput
         LXI  H,tdq
         CALL oputs
         CALL SC_SHOW
@@ -962,12 +967,8 @@ odq1:   MOV  A,M
         CALL CURHIDE
         POP  PSW
         RET
-odpre:  .dw  0
-tdf:    .db  ' Файл ',0
-tdfs:   .db  ' Файл  ',0
-tdro:   .db  '  Защищен  ',0
-tdsys:  .db  '  Системный',0
-tdq:    .db  '  Удалять? (Y/N) ',0
+tdf:    .db  ' Удалить файл ',0
+tdq:    .db  '? (Y/N) ',0
 
 ; ==== СС+2 атрибуты (CO 23FE, 0C2F) ================================================
 fattr:  CALL ocango
@@ -1073,6 +1074,8 @@ fn1:    CALL oexpand
         LDA  osusr
         CALL oexist
         JZ   fn2
+        XRA  A                  ; шапки копии нет
+        STA  ohon
         LXI  D,ofcbd
         LDA  osusr
         CALL oreplace

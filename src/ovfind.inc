@@ -22,7 +22,7 @@ hfind:  MVI  E,0
         CALL oclr               ; НЖМД нет
         LXI  H,tnohd
         JMP  oputs
-tnohd:  .db  ' Винчестера нет',0
+tnohd:  .db  ' НЖМД не обнаружен',0
 hfi0:   XCHG
         SHLD hmax
         CALL hgmax
@@ -449,7 +449,7 @@ hpmax:  .db  '0000, АР2 - стоп',0
 tfm1:   .db  ' Найдено ',0
 tfm2:   .db  ' файл(ов) на ',0
 tfm3:   .db  ' дискете(ах)',0
-tfm4:   .db  ', дальше не уместилось',0
+tfm4:   .db  ', список неполный',0
 hmbuf:  .ds  80
 hdtmp:  .ds  3
 hfmax:  .dw  0

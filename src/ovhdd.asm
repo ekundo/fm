@@ -977,7 +977,7 @@ hmk7:   INX  D                  ; DE - колонка 30: файлы
         MVI  A,'K'
         STAX D
         RET
-tdrv:   .db  'Дисковод',0
+tdrv:   .db  'НГМД',0
 
 ; Каталог дискеты hno: hnf - файлов (нулевой экстент), hnu - занятых
 ; блоков (ненулевые 16-битные ссылки). NZ - не прочитался.
@@ -1339,8 +1339,8 @@ hmerr:  CALL vcclos
         LXI  H,tverr
         CALL oputs
         JMP  hloop
-tvwait: .db  ' ComboLite: привод...',0
-tverr:  .db  ' ComboLite не ответил или не принял образ',0
+tvwait: .db  ' Подключение образа...',0
+tverr:  .db  ' Не удалось подключить образ к НГМД',0
 
         INCLUDE vchan.inc
         INCLUDE ovhcp.inc
