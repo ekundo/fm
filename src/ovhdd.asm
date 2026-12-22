@@ -509,7 +509,18 @@ hloop:  CALL SC_SHOW
         JNZ  hl5
         MVI  A,3
         CALL GETKM
-hl5:    CALL hnum               ; набор номера - забрал клавишу
+hl5:    MOV  B,A                ; сообщение в строке 23 - долой первой же
+        LDA  hnn                ; клавишей, сама клавиша - как обычно (кроме
+        ORA  A                  ; набора номера: его строку рисует hnum)
+        JNZ  hl5c
+        LDA  MSG23
+        ORA  A
+        JZ   hl5c
+        PUSH B
+        CALL oclr
+        POP  B
+hl5c:   MOV  A,B
+hl5a:   CALL hnum               ; набор номера - забрал клавишу
         JC   hloop
         CPI  0FEh
         JZ   hmclk

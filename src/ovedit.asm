@@ -76,9 +76,8 @@ eed2:   CALL CURREC             ; файл под курсором; строка
         ORA  A
         LXI  H,mro
         JM   emsgx
-        LXI  D,esf
         MVI  C,15
-        CALL BDOS
+        CALL ebsf
         CPI  0FFh
         RZ
         CALL essz0
@@ -92,12 +91,10 @@ eed2:   CALL CURREC             ; файл под курсором; строка
         MVI  B,24
         CALL ezero
         CALL USER0
-        LXI  D,eef
         MVI  C,19
-        CALL BDOS
-        LXI  D,eef
+        CALL ebef
         MVI  C,22
-        CALL BDOS
+        CALL ebef
         CALL USERBK
         INR  A
         LXI  H,mdir
@@ -217,17 +214,24 @@ el1:    CALL edraw
         JMP  eins
 
 ; ==== клавиши =======================================================================
-; F5 - hex (своё у FM): правки - сначала записать (Y), иначе остаёмся. Место
-; курсора в файле (eln*CHK + egs-W0) - в HXA+1, hex откроет файл на нём.
+; F5 - hex (своё у FM). Правки: Y - записать, N - выбросить (hex - на файле
+; с диска), АР2 - остаёмся. Место курсора в файле (eln*CHK + egs-W0) - в
+; HXA+1, hex откроет файл на нём.
 khex:   LDA  emod
         ORA  A
         JZ   khx1
         LXI  H,mhsav
         CALL emsg
-        CALL oyn
+        CALL oyn                ; A - клавиша, Z - Y
+        PUSH PSW
         MVI  A,1
         STA  emsgf
-        RNZ
+        POP  PSW
+        JZ   khx1
+        CPI  1Bh
+        RZ
+        XRA  A
+        STA  emod
 khx1:   CALL eblen
         CALL tpos
         LXI  H,ta
@@ -247,9 +251,7 @@ ejump:  CALL ebal
         CALL eblen
         CALL tpos
         LXI  H,HXA+1
-        LXI  D,tb
-        MVI  B,3
-        CALL ecpy
+        CALL ecptb
         LXI  H,tb
         LXI  D,ta
         CALL n3sub              ; tb = место - курсор
@@ -792,9 +794,7 @@ kev:    LDA  eseof
         LXI  D,edd
         CALL n3add
         LXI  H,eend             ; кусков: eln + окна + (eend - P')/CHK
-        LXI  D,tc
-        MVI  B,3
-        CALL ecpy
+        CALL ecptc
         LXI  H,tc
         LXI  D,ta
         CALL n3sub
@@ -874,9 +874,7 @@ kw2:    LHLD eslf               ; строка - 0Ah исходного и пр�
 kw4:    LXI  H,0                ; X = eln*CHK; X + CHK <= eend - ссылкой
         CALL tpos
         LXI  H,ta
-        LXI  D,tb
-        MVI  B,3
-        CALL ecpy
+        CALL ecptb
         LXI  H,tb+1
         MOV  A,M
         ADI  CHK/256
@@ -897,16 +895,12 @@ kw4:    LXI  H,0                ; X = eln*CHK; X + CHK <= eend - ссылкой
         INR  M
         JMP  kw4
 kw5:    LXI  H,eend             ; окно - [X, eend) исходного с X - edd
-        LXI  D,tc
-        MVI  B,3
-        CALL ecpy
+        CALL ecptc
         LXI  H,tc
         LXI  D,ta
         CALL n3sub
         LXI  H,ta
-        LXI  D,tb
-        MVI  B,3
-        CALL ecpy
+        CALL ecptb
         LXI  H,tb
         LXI  D,edd
         CALL n3sub
@@ -1530,9 +1524,8 @@ rs1:    PUSH B
         SHLD esf+33
         XRA  A
         STA  esf+35
-        LXI  D,esf
         MVI  C,33
-        CALL BDOS
+        CALL ebsf
         ORA  A
         JNZ  rs8
         LHLD esrec
@@ -1770,17 +1763,13 @@ rf1:    STA  ij
         JC   rf2
         LXI  D,6
         DAD  D
-        LXI  D,tb
-        MVI  B,3
-        CALL ecpy
+        CALL ecptb
         LDA  ij
         INR  A
         JMP  rf1
 rf2:    PUSH H                  ; lo < ta+CHK - задевает
         LXI  H,ta
-        LXI  D,tc
-        MVI  B,3
-        CALL ecpy
+        CALL ecptc
         LXI  H,tc+1
         MOV  A,M
         ADI  CHK/256
@@ -1794,16 +1783,12 @@ rf2:    PUSH H                  ; lo < ta+CHK - задевает
         CALL n3cmp
         RC
 rf3:    LXI  H,ta               ; tb = ta - сдвиг
-        LXI  D,tc
-        MVI  B,3
-        CALL ecpy
+        CALL ecptc
         LXI  H,tc
         LXI  D,tb
         CALL n3sub
         LXI  H,tc
-        LXI  D,tb
-        MVI  B,3
-        CALL ecpy
+        CALL ecptb
         ORA  A
         RET
 ; ta = eln*CHK + HL.
@@ -2052,9 +2037,7 @@ im1:    STA  ik
         CMP  M
         JNC  im3
         CALL irec
-        LXI  D,tc
-        MVI  B,3
-        CALL ecpy
+        CALL ecptc
         LDA  ik
         CALL irec
         INX  H
@@ -2068,9 +2051,7 @@ im1:    STA  ik
         CALL n3cmp
         JNC  im2
         LXI  H,tc
-        LXI  D,tb
-        MVI  B,3
-        CALL ecpy
+        CALL ecptb
         LDA  ik
         STA  ibest
 im2:    LDA  ik
@@ -2282,9 +2263,8 @@ esrd:   MVI  C,26
         SHLD esf+33
         XRA  A
         STA  esf+35
-        LXI  D,esf
         MVI  C,33
-        CALL BDOS
+        CALL ebsf
         LHLD esr
         INX  H
         SHLD esr
@@ -2450,9 +2430,8 @@ essz0:  LDA  esf+15
         MVI  H,0
         SHLD essz
         RET
-ez1:    LXI  D,esf
-        MVI  C,35
-        CALL BDOS
+ez1:    MVI  C,35
+        CALL ebsf
         LHLD esf+33
         SHLD essz
         RET
@@ -2481,12 +2460,10 @@ esave:  LDA  esf                ; дискета защищена - не пис�
         LXI  H,eofc+12
         MVI  B,24
         CALL ezero
-        LXI  D,eofc
         MVI  C,19
-        CALL BDOS
-        LXI  D,eofc
+        CALL ebofc
         MVI  C,22
-        CALL BDOS
+        CALL ebofc
         INR  A
         LXI  H,mdir
         JZ   emsg
@@ -2539,9 +2516,8 @@ esv6:   PUSH H
         SHLD esf+33
         XRA  A
         STA  esf+35
-        LXI  D,esf
         MVI  C,33
-        CALL BDOS
+        CALL ebsf
         ORA  A
         JNZ  esv7
         LXI  H,ebuf
@@ -2565,9 +2541,8 @@ esv9:   LDA  eoidx
         MVI  A,1Ah
         CALL eputb
         JMP  esv9
-esv10:  LXI  D,eofc
-        MVI  C,16
-        CALL BDOS
+esv10:  MVI  C,16
+        CALL ebofc
         INR  A
         JNZ  esv11
         INR  A
@@ -2575,16 +2550,14 @@ esv10:  LXI  D,eofc
 esv11:  LDA  eoerr
         ORA  A
         JZ   esv12
-        LXI  D,eofc             ; не вышло - новый долой, правка дальше
-        MVI  C,19
-        CALL BDOS
+        MVI  C,19             ; не вышло - новый долой, правка дальше
+        CALL ebofc
         LXI  H,mfull2
         JMP  emsg
 esv12:  XRA  A                  ; старый - стереть
         STA  esf+12
-        LXI  D,esf
         MVI  C,19
-        CALL BDOS
+        CALL ebsf
         LXI  H,esf+1            ; ИМЯ.$$$ -> ИМЯ.ТИП
         LXI  D,eofc+17
         MVI  B,11
@@ -2592,16 +2565,17 @@ esv12:  XRA  A                  ; старый - стереть
         XRA  A
         STA  eofc+12
         STA  eofc+16
-        LXI  D,eofc
         MVI  C,23
-        CALL BDOS
+        CALL ebofc
         LXI  H,eattr            ; признаки - как были
         LXI  D,esf+1
         MVI  B,11
         CALL ecpy
-        LXI  D,esf
         MVI  C,30
-        CALL BDOS
+        CALL ebsf
+        CALL edel               ; FM.EDT не нужен: в списке его быть не должно
+        CALL CURGET
+        PUSH PSW
         LDA  ACTIVE             ; каталог панели - заново; другой - тоже, если
         CALL DIRLOAD            ; там тот же диск и пользователь
         LDA  ACTIVE
@@ -2624,7 +2598,8 @@ esv12:  XRA  A                  ; старый - стереть
         LDA  ACTIVE
         XRI  1
         CALL DIRLOAD
-esv13:
+esv13:  POP  PSW                ; курсор - на прежнее место: файлы те же
+        CALL SETCUR
         POP  H                  ; мимо eloop
         JMP  eexit
 ; Кусок стопки HL[C] - в новый файл.
@@ -2691,9 +2666,8 @@ eflush: XRA  A
         LXI  D,eobuf
         MVI  C,26
         CALL BDOS
-        LXI  D,eofc
         MVI  C,21
-        CALL BDOS
+        CALL ebofc
         ORA  A
         RZ
         STA  eoerr
@@ -2702,16 +2676,7 @@ eflush: XRA  A
 ; Выход: FM.EDT - долой, экран - панелям.
 eexit:  LXI  H,0FFFFh
         SHLD PNOC
-        CALL USER0
-        LXI  D,eef
-        MVI  C,16
-        CALL BDOS
-        XRA  A
-        STA  eef+12
-        LXI  D,eef
-        MVI  C,19
-        CALL BDOS
-        CALL USERBK
+        CALL edel
         LXI  D,0080h
         MVI  C,26
         CALL BDOS
@@ -3203,6 +3168,29 @@ emsgx:  CALL emsg
         CALL DRAWCMD
         JMP  SC_SHOW
 
+; FM.EDT - долой (дом FM, пользователь 0).
+edel:   CALL USER0
+        MVI  C,16
+        CALL ebef
+        XRA  A
+        STA  eef+12
+        MVI  C,19
+        CALL ebef
+        JMP  USERBK
+; Частые вызовы - короче.
+ebsf:   LXI  D,esf
+        JMP  BDOS
+ebofc:  LXI  D,eofc
+        JMP  BDOS
+ebef:   LXI  D,eef
+        JMP  BDOS
+ecptb:  LXI  D,tb
+        MVI  B,3
+        JMP  ecpy
+ecptc:  LXI  D,tc
+        MVI  B,3
+        JMP  ecpy
+
         INCLUDE ovwp.inc
         INCLUDE ovbar.inc
 
@@ -3242,7 +3230,7 @@ mfull:  .db  'FM.EDT: нет места на рабочем диске',0
 mfull2: .db  'Нет места - файл не записан',0
 msav:   .db  'Запись...',0
 mquit:  .db  'Правки не записаны. Выйти? (Y/N) ',0
-mhsav:  .db  'Правки не записаны. Записать? (Y/N) ',0
+mhsav:  .db  'Правки не записаны. Записать? (Y - да, N - нет, АР2 - отмена) ',0
 thd:    .db  ' Правка  '
 thnm:   .db  'C:XXXXXXXX.XXX'
         .db  '                           '

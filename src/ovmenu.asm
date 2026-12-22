@@ -55,8 +55,11 @@ mmenu:  XRA  A                  ; главное меню FM.MNU
         CALL mopen
         JC   mnf
         CALL mdraw
-mkey:   CALL GETKEY
-        CPI  '0'
+mkey:   MVI  A,3                ; щелчок - сюда (FEh, место - MSCELL)
+        CALL GETKM
+        CPI  0FEh
+        JZ   mmclk
+mkey1:  CPI  '0'
         JZ   mback
         CPI  1Bh
         JZ   mback
@@ -85,6 +88,34 @@ mk1:    MOV  A,M
         DCR  B
         JNZ  mk1
         JMP  mkey
+
+; Щелчок по пункту - как его клавиша; мимо пунктов - ничего.
+mmclk:  LXI  H,MSHIT
+        MOV  A,M
+        ORA  A
+        JZ   mkey               ; «Ч» с клавиатуры
+        MVI  M,0
+        LHLD MSCELL             ; L - колонка, H - строка
+        LDA  PCOL
+        MOV  B,A
+        MOV  A,L
+        SUB  B
+        DCR  A
+        CPI  38
+        JNC  mkey
+        LDA  mrow               ; пункты - строки 2..mrow-1
+        DCR  A
+        CMP  H
+        JC   mkey
+        MOV  A,H
+        SUI  2
+        JC   mkey
+        MOV  E,A
+        MVI  D,0
+        LXI  H,mrowk
+        DAD  D
+        MOV  A,M
+        JMP  mkey1
 
 mnf:    LXI  H,mfcb+1           ; «Файл FM      ?MNU не найден»
         MVI  A,03h
@@ -472,11 +503,12 @@ mdraw:  CALL mother
         MVI  C,40
         MVI  A,R_NORM
         CALL SC_FILL
-        LDA  PCOL
+        LDA  PCOL               ; внутри рамки панели (своё у FM: CO пишет
+        INR  A                  ; поверх рамки от края до края)
         MOV  E,A
         MVI  D,2
         MVI  B,20
-        MVI  C,40
+        MVI  C,38
         MVI  A,R_NORM
         CALL SC_FILL
         LDA  PCOL               ; CO 39D3: ТАБ (колонка 8) и 4 пробела -
@@ -508,15 +540,23 @@ md1:    CALL mgetl
         LDA  MLINE+1
         CPI  ')'
         JNZ  md1
-        LDA  mrow               ; пункт: не дальше 40 знаков (CO 3A01) и
-        CPI  22                 ; строки 21 - дальше рамка
+        LDA  mrow               ; пункт: не дальше 38 знаков (у CO 40, 3A01)
+        CPI  22                 ; и строки 21 - дальше рамка
         JNC  md2
         MOV  D,A
         INR  A
         STA  mrow
+        SUI  3                  ; клавиша строки - для мыши
+        MOV  C,A
+        MVI  B,0
+        LXI  H,mrowk
+        DAD  B
+        LDA  MLINE
+        MOV  M,A
         XRA  A
-        STA  MLINE+40
+        STA  MLINE+38
         LDA  PCOL
+        INR  A
         MOV  E,A
         LXI  H,MLINE
         MVI  A,R_NORM
@@ -770,6 +810,7 @@ mptr:   .dw  0
 mtp:    .dw  0
 mend:   .dw  0
 mrow:   .db  0
+mrowk:  .ds  20                 ; клавиши пунктов по строкам 2..21
 mname:  .ds  16
 mcnt:   .db  0
 mkeyc:  .db  0

@@ -262,8 +262,8 @@ hcp2:   PUSH H
 hcp3:   XCHG
         SHLD hwn
         CALL oclr
-        LXI  H,tcp3             ; « Копировать 0002 на 0005? Исходные
-        CALL oputs              ; данные на 0005 будут потеряны (Y/N) »
+        LXI  H,tcp3             ; « Копировать 0002 на 0005? Данные на
+        CALL oputs              ; 0005 будут потеряны (Y/N) »
         LHLD hcsrc
         CALL hputn
         LXI  H,tcp9
@@ -279,6 +279,10 @@ hcp3:   XCHG
         CALL hpre
         LXI  H,0
         SHLD hcoff
+        XRA  A
+        STA  hpcol
+        DCR  A
+        STA  hplast
 hcp4:   LHLD hcoff              ; осталось секторов
         XCHG
         LXI  H,1570
@@ -396,10 +400,18 @@ hpc1:   INR  A
         SBB  H
         MOV  A,C
         JNC  hpc1
-hpc2:   MOV  L,A
+hpc2:   LXI  H,hplast           ; тот же процент - не трогать
+        CMP  M
+        RZ
+        MOV  M,A
+        MOV  L,A
         MVI  H,0
         PUSH H
-        CALL oclr
+        LDA  hpcol              ; потом - только число: перепечатанный текст
+        ORA  A                  ; мигает, когда луч застает его на полпути
+        JNZ  hpc0
+        MVI  A,3                ; первый раз - поверх прежней, без стирания
+        STA  ocx
         LXI  H,tcp8
         CALL oputs
         LHLD hcsrc
@@ -409,6 +421,9 @@ hpc2:   MOV  L,A
         CALL hputw
         LXI  H,tcp10
         CALL oputs
+        LDA  ocx
+        STA  hpcol
+hpc0:   STA  ocx
         POP  H
         CALL hdec4
         LXI  H,hnbuf-1
@@ -425,6 +440,8 @@ hpc4:
         CALL oputs
         LXI  H,tcp11
         CALL oputs
+        LDA  ocx                ; хвост прежнего текста - пробелами
+        CALL oclrf
         JMP  SC_SHOW
 ; Строка приёмника на странице - заново (метка и каталог), если она видна.
 hcrow:  LHLD hwn
@@ -440,7 +457,9 @@ hcrow:  LHLD hwn
         CPI  NROWS
         RNC
         STA  hrow
-        JMP  hmkrow
+        CALL hmkrow             ; собрать и показать: курсор - на источнике
+        MVI  B,R_NORM
+        JMP  hdrow
 
 ; HL - дискета под курсором; 0000, находки, пустая строка - назад в hloop.
 hcmd0:  LDA  hmode
@@ -555,7 +574,7 @@ tclr4:  .db  ' очищена',0
 tcp1:   .db  ' Копия дискеты ',0
 tcp2:   .db  ' на дискету: ',0
 tcp3:   .db  ' Копировать ',0
-tcp4:   .db  '? Исходные данные на ',0
+tcp4:   .db  '? Данные на ',0
 tcp5:   .db  ' будут потеряны (Y/N) ',0
 tcp6:   .db  ' Дискета скопирована',0
 tcp7:   .db  ' Копия прервана: дискета-приемник испорчена',0
@@ -563,6 +582,8 @@ tcp8:   .db  ' Копия ',0
 tcp9:   .db  ' на ',0
 tcp10:  .db  ': готово ',0
 tcp11:  .db  '%',0
+hpcol:  .db  0
+hplast: .db  0FFh
 tcpbad: .db  ' Нет такой дискеты',0
 tcerr:  .db  ' Ошибка НЖМД',0
 tnw1:   .db  ' Метка новой дискеты - ',0

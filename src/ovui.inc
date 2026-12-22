@@ -6,15 +6,35 @@
 opos:   STA  ocx
         RET
 oputs:  MVI  A,R_CMD
-oputr:  PUSH H                  ; HL - строка, A - роль; ocx - за ней
-        PUSH PSW
+oputr:  PUSH H
+        MOV  B,A                ; B - роль
         MVI  A,1                ; первую клавишу на панели - стереть его
         STA  MSG23
-        LDA  ocx
-        MOV  E,A
+        LDA  ocx                ; дальше колонки 73 - индикатор раскладки:
+        MOV  E,A                ; хвост за ней не печатать (нулём на время)
+        MVI  A,74
+        SUB  E
+        JNC  opc1
+        XRA  A
+opc1:   MOV  C,A                ; C - сколько знаков влезает
+        PUSH H
+opc2:   MOV  A,M
+        ORA  A
+        JZ   opc3
+        DCR  C
+        JM   opc3
+        INX  H
+        JMP  opc2
+opc3:   MOV  A,M
+        MVI  M,0
+        XTHL                    ; HL - строка, в стеке - место отреза
+        PUSH PSW
         MVI  D,ROWD
-        POP  PSW
+        MOV  A,B
         CALL SC_PUTS
+        POP  PSW
+        POP  H
+        MOV  M,A
         POP  H
 op1:    MOV  A,M
         ORA  A

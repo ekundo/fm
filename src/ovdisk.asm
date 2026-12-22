@@ -1263,7 +1263,9 @@ dc2b:
         JNZ  dc2a
         CALL dask
         JNZ  dcend
-dc2a:        LXI  H,0
+dc2a:   XRA  A
+        STA  dpfl
+        LXI  H,0
         SHLD dtrk
 dc3:    CALL dprog
         CALL OS_KEY             ; АР2 - стоп
@@ -1406,6 +1408,8 @@ dcf:    LDA  dvd
         SHLD dk
         LXI  H,8
         SHLD dtrk
+        XRA  A
+        STA  dpfl
 dcf1:   CALL dprog
         CALL OS_KEY
         CPI  1Bh
@@ -1509,6 +1513,8 @@ dca1:   LXI  H,(DCNT+DCHNK-1)/DCHNK
         LXI  H,0
         SHLD dtrk
         SHLD dk
+        XRA  A
+        STA  dpfl
 dca2:   CALL dprog
         CALL OS_KEY
         CPI  1Bh
@@ -1804,10 +1810,20 @@ dbios1: PUSH D
         POP  D
         PCHL
 
-; Строка 23: «Дорожка NN из MM». Поверх прежней (числа - по 3 знака), хвост
-; за текстом - пробелами: стирать строку целиком перед текстом - она мигает,
-; когда луч застаёт её пустой.
-dprog:  MVI  A,3
+; Строка 23: « Копия NNN из MMM». Первый раз - вся поверх прежней, хвост -
+; пробелами; потом - только номер (по 3 знака): перепечатанный текст мигает,
+; когда луч застаёт его на полпути. dpfl - 0 перед циклом копии.
+dprog:  LDA  dpfl
+        ORA  A
+        JZ   dpg1
+        MVI  A,10               ; за « Копия »
+        STA  ocx
+        LHLD dtrk
+        CALL dnum
+        JMP  SC_SHOW
+dpg1:   INR  A
+        STA  dpfl
+        MVI  A,3
         STA  ocx
         LXI  H,tctrk
         CALL oputs
@@ -1820,6 +1836,7 @@ dprog:  MVI  A,3
         LDA  ocx
         CALL oclrf
         JMP  SC_SHOW
+dpfl:   .db  0
 dnum:   XCHG
         LXI  H,urb
         CALL NUM3
