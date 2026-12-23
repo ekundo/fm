@@ -177,6 +177,12 @@ vv4:    STAX D
         ORA  A
         JNZ  vpfile
 vstart: CALL CURHIDE
+        LXI  H,vhsd             ; копии шапки нет - выведется вся
+        MVI  B,80
+vst9:   MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  vst9
         LDA  vedf               ; экран панелей - в подкачку, на выходе - оттуда
         ORA  A                  ; (hex-правка: после неё - правка или панели
         CZ   SCKEEP             ; заново)
@@ -1517,26 +1523,114 @@ vhead:  LXI  H,vhnum
         CALL vblank
         LXI  H,thead
 ; Шапка: левая часть (заголовок, имя) и правая HL с колонки 50.
-vhput:  PUSH H
+; Шапка - только изменившиеся знаки (копия строки 0 - vhsd), сразу за
+; лучом: драйвер заливает фон куска, потом рисует знаки, и вся строка из 80
+; знаков рисуется дольше кадра - луч застаёт её пустой. Левая часть - vhdl
+; (колонки 0..49), правая - HL (50..79).
+vhput:  SHLD vhr2
+        MVI  A,0FFh
+        STA  vfc
+        LXI  H,vhdl
+        MVI  E,0
+        CALL vcmp
+        LHLD vhr2
+        MVI  E,50
+        CALL vcmp
+        LDA  vfc
+        INR  A
+        RZ
         CALL HSYNC
         LXI  H,vhdl
-        LXI  D,0000h
+        MVI  E,0
+        MVI  B,50
+        CALL vout
+        LHLD vhr2
+        MVI  E,50
+        MVI  B,80
+; Колонки vfc..vlc куска HL (колонки E..B-1) - на экран, если там есть.
+vout:   LDA  vlc
+        CMP  B
+        JC   vo1
+        MOV  A,B
+        DCR  A
+vo1:    MOV  C,A                ; последняя
+        LDA  vfc
+        CMP  E
+        JNC  vo2
+        MOV  A,E
+vo2:    CMP  C
+        JZ   vo3
+        RNC
+vo3:    STA  volo
+        SUB  E
+        MOV  E,A
+        MVI  D,0
+        DAD  D                  ; HL - первый знак
+        LDA  volo
+        MOV  B,A
+        MOV  A,C
+        SUB  B
+        INR  A
+        MOV  E,A
+        PUSH H
+        DAD  D                  ; за последним - 0 на время вывода
+        MOV  A,M
+        MVI  M,0
+        POP  D
+        PUSH H
+        PUSH PSW
+        XCHG
+        LDA  volo
+        MOV  E,A
+        MVI  D,0
         MVI  A,R_HACT
         CALL SC_PUTS
+        POP  PSW
         POP  H
-        LXI  D,0032h
-        MVI  A,R_HACT
-        JMP  SC_PUTS
-; Шапку без блиттера - сразу за лучом: драйвер заливает фон строки, потом
-; рисует знаки, и луч посреди этого показывал пустую шапку (мигание). Кадровое
-; прерывание - за 7680 тактов до строки 0 экрана, строка - 192 такта: ждём ~10000
-; тактов (шапка - 10 строк), и до следующего прохода луча (~58000) она готова.
+        MOV  M,A
+        RET
+; Кусок HL с колонки E - с копией vhsd, копию - обновить; отличия - в vfc
+; (первая колонка, FFh - нет) и vlc (последняя).
+vcmp:   MOV  C,E
+        MVI  D,0
+        PUSH H
+        LXI  H,vhsd
+        DAD  D
+        XCHG
+        POP  H
+vc1:    MOV  A,M
+        ORA  A
+        RZ
+        XCHG
+        CMP  M
+        MOV  M,A
+        XCHG
+        JZ   vc2
+        MOV  A,C
+        STA  vlc
+        LDA  vfc
+        INR  A
+        JNZ  vc2
+        MOV  A,C
+        STA  vfc
+vc2:    INX  H
+        INX  D
+        INR  C
+        JMP  vc1
+vhr2:   .dw  0
+vfc:    .db  0
+vlc:    .db  0
+volo:   .db  0
+vhsd:   .ds  80
+; Кадровое прерывание - за 7680 тактов до строки 0 экрана, строка - 192
+; такта: ждём ~13000 (шапка - 10 строк), и до следующего прохода луча кусок
+; шапки готов.
 HSYNC:  LDA  SCKIND
         DCR  A
         RNZ
         EI
         HLT
-        LXI  B,420              ; 24 такта на круг
+        LXI  B,420              ; 32 такта на круг
 hsy1:   DCX  B
         MOV  A,B
         ORA  C

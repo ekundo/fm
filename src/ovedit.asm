@@ -26,7 +26,7 @@ ROWD    EQU  23
 
 esh     EQU  WBUFEND-ERW*80     ; копия экрана - в конце рабочего буфера
 W0      EQU  WBUF
-W1      EQU  esh
+W1      EQU  ESCR               ; за буфером - модуль M_ESCR, затем копия экрана
 ERW     EQU  22                 ; строк текста на экране: 1..22
 CHK     EQU  2048               ; кусок обмена с FM.EDT
 KEEP    EQU  2048               ; столько держать по сторонам курсора: окно
@@ -37,7 +37,16 @@ NI      EQU  8                  ; областей правок
 
 eedit:  XRA  A                  ; не из hex
         STA  HXA
-eed2:   CALL CURREC             ; файл под курсором; строка пользователя - нет
+eed2:   MVI  A,M_ESCR           ; сдвиг строк - модуль в хвосте буфера
+        CALL OVLOAD
+        JNZ  OVBAD
+        LXI  H,HSHD             ; копии шапки нет - выведется вся
+        MVI  B,80
+eed3:   MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  eed3
+        CALL CURREC             ; файл под курсором; строка пользователя - нет
         RZ
         PUSH H
         LXI  D,E_USR
@@ -367,7 +376,12 @@ epair3: STA  epair
         MVI  A,3
         STA  erd
         RET
-esmrk2: CALL esmark
+esmrk2: CALL esmark             ; экран вниз: заново - строки 0 и 1
+        XRA  A
+epair4: STA  epair
+        MVI  A,4
+        STA  erd
+        RET
 crup:   LDA  ecrow              ; строка курсора на экране - выше
         ORA  A
         JZ   crx
@@ -390,7 +404,9 @@ kdown:  XRA  A
         STA  ecrow
         DCR  A
         JMP  epair3
-esmrk1: CALL esmark
+esmrk1: CALL esmark             ; экран вверх: заново - строки 20 и 21
+        MVI  A,ERW-2
+        JMP  epair4
 crdn:   LDA  ecrow
         CPI  ERW-1
         JNC  crx
@@ -611,19 +627,14 @@ esmark: MOV  A,B
         MOV  A,C
         STA  escf
         RET
-; Видеопамять - как в просмотре: планы C0 и A0, байты 1..30, строка текста t
-; - линии FFh-10(t+1) и 9 ниже. Копия экрана сдвигается так же, поэтому
-; заново выводятся только изменившиеся строки. Только у процессорного
-; драйвера: у блиттера свой экран.
+; Копия экрана (esh) сдвигается так же, как экран, поэтому заново
+; выводятся только изменившиеся строки. Экран сдвигает модуль M_ESCR.
 escroll: LXI H,escd
         MOV  A,M
         MVI  M,0
         ORA  A
         RZ
         STA  esdir
-        LDA  SCKIND
-        CPI  1
-        RNZ
         LDA  escf
         MOV  C,A
         MVI  A,ERW-1
@@ -631,11 +642,7 @@ escroll: LXI H,escd
         RZ
         RC
         MOV  B,A                ; n = 21-f строк
-        ADD  A
-        ADD  A
-        ADD  B
-        STA  escp               ; пар линий - 5n
-        MOV  A,B
+        PUSH B
         CALL m80
         SHLD escn
         LDA  esdir
@@ -655,17 +662,6 @@ escroll: LXI H,escd
         MOV  C,L
         POP  H
         CALL emvdn
-        LDA  escf               ; линии: с верха строки f (FFh-10(f+1)),
-        INR  A                  ; откуда - на 10 ниже
-        MOV  C,A
-        ADD  A
-        ADD  A
-        ADD  C
-        ADD  A
-        CMA
-        MOV  L,A
-        SUI  10
-        MOV  E,A
         JMP  sq3
 sq2:    LHLD escn               ; копия: строки f..20 -> f+1..21, с конца
         MOV  B,H
@@ -673,65 +669,9 @@ sq2:    LHLD escn               ; копия: строки f..20 -> f+1..21, с 
         LXI  H,esh+80*(ERW-1)
         LXI  D,esh+80*ERW
         CALL emvup
-        MVI  L,1Ah              ; линии: с низа строки 21, откуда - на 10 выше
-        MVI  E,24h
-sq3:    MOV  A,L
-        STA  esl0
-        MOV  A,E
-        STA  ese0
-        CALL SC_DONE            ; убрать указатель мыши
-        MVI  C,1
-        MVI  B,30
-sq4:    PUSH B
-        MVI  A,0C0h
-        ADD  C
-        CALL sqcol
-        POP  B
-        PUSH B
-        MVI  A,0A0h
-        ADD  C
-        CALL sqcol
-        POP  B
-        INR  C
-        DCR  B
-        JNZ  sq4
-        RET
-; Столбец байтов A (страница плана). Под окном КД - экран: прерывания
-; закрыты на столбец.
-sqcol:  MOV  H,A
-        MOV  D,A
-        CALL OS_WOFF
-        LDA  esl0
-        MOV  L,A
-        LDA  ese0
-        MOV  E,A
-        LDA  escp
-        MOV  B,A
+sq3:    POP  B
         LDA  esdir
-        CPI  1
-        JNZ  sq6
-sq5:    LDAX D
-        MOV  M,A
-        DCR  L
-        DCR  E
-        LDAX D
-        MOV  M,A
-        DCR  L
-        DCR  E
-        DCR  B
-        JNZ  sq5
-        JMP  OS_WON
-sq6:    LDAX D
-        MOV  M,A
-        INR  L
-        INR  E
-        LDAX D
-        MOV  M,A
-        INR  L
-        INR  E
-        DCR  B
-        JNZ  sq6
-        JMP  OS_WON
+        JMP  ESCR
 ; HL = A * 80.
 m80:    MOV  L,A
         MVI  H,0
@@ -2676,6 +2616,7 @@ eflush: XRA  A
 ; Выход: FM.EDT - долой, экран - панелям.
 eexit:  LXI  H,0FFFFh
         SHLD PNOC
+        CALL ESCR+3             ; сдвиг экрана - снова FFh
         CALL edel
         LXI  D,0080h
         MVI  C,26
@@ -2757,15 +2698,20 @@ ed0:    CALL ecls
         LDA  erd
         CPI  2
         JZ   edf
-        JNC  edp                ; 3 - строки epair и epair+1
+        JNC  edp                ; 3 - строки epair и epair+1, 4 - сдвиг и они
         XRA  A                  ; экран не выводится - и сдвига не было
         STA  escd
         CALL erl
         LDA  ecrow
         CALL eprow
         JMP  ecur
-edp:    XRA  A
+edp:    CPI  4
+        JZ   edp0
+        XRA  A
         STA  escd
+edp0:   PUSH H
+        CALL escroll
+        POP  H
         LDA  epair
         MOV  B,A
         LDA  ecrow
@@ -3055,21 +3001,61 @@ ehd1:   LXI  D,thcl
         JZ   ehd2
         MVI  A,'*'
 ehd2:   STA  thmd
-        CALL HSYNC
+; Шапка - только изменившиеся знаки (от первого отличия от HSHD до
+; последнего), сразу за лучом: драйвер заливает фон куска, потом рисует знаки,
+; и вся строка из 80 знаков рисуется дольше кадра - луч застаёт её пустой.
         LXI  H,thd
-        LXI  D,0000h
+        LXI  D,HSHD
+        LXI  B,0
+hdf1:   MOV  A,M
+        ORA  A
+        JZ   hdf3
+        XCHG
+        CMP  M
+        MOV  M,A
+        XCHG
+        JZ   hdf2
+        SHLD hdlst              ; последний отличный
+        MOV  A,B
+        ORA  C
+        JNZ  hdf2
+        MOV  B,H                ; первый
+        MOV  C,L
+hdf2:   INX  H
+        INX  D
+        JMP  hdf1
+hdf3:   MOV  A,B
+        ORA  C
+        RZ
+        LHLD hdlst
+        INX  H
+        MOV  A,M
+        PUSH H
+        PUSH PSW
+        MVI  M,0
+        MOV  A,C                ; колонка = первый - thd
+        SUI  thd & 0FFh
+        MOV  E,A
+        MVI  D,0
+        PUSH B
+        CALL HSYNC
+        POP  H
         MVI  A,R_HACT
-        JMP  SC_PUTS
-; Шапку без блиттера - сразу за лучом: драйвер заливает фон строки, потом
-; рисует знаки, и луч посреди этого показывал пустую шапку (мигание). Кадровое
-; прерывание - за 7680 тактов до строки 0 экрана, строка - 192 такта: ждём ~10000
-; тактов (шапка - 10 строк), и до следующего прохода луча (~58000) она готова.
+        CALL SC_PUTS
+        POP  PSW
+        POP  H
+        MOV  M,A
+        RET
+hdlst:  .dw  0
+; Кадровое прерывание - за 7680 тактов до строки 0 экрана, строка - 192
+; такта: ждём ~13000 (шапка - 10 строк), и до следующего прохода луча кусок
+; шапки готов.
 HSYNC:  LDA  SCKIND
         DCR  A
         RNZ
         EI
         HLT
-        LXI  B,420              ; 24 такта на круг
+        LXI  B,420              ; 32 такта на круг
 hsy1:   DCX  B
         MOV  A,B
         ORA  C
@@ -3277,10 +3263,7 @@ epair:  .db  0                  ; erd = 3: первая из двух строк
 escd:   .db  0                  ; сдвиг экрана: 1 - вверх, 2 - вниз
 escf:   .db  0
 esdir:  .db  0
-escp:   .db  0
 escn:   .dw  0
-esl0:   .db  0
-ese0:   .db  0
 efull:  .db  0                  ; FM.EDT: места на диске нет
 emaxs:  .db  0                  ; FM.EDT: ячейки ниже - уже записаны
 

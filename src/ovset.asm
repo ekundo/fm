@@ -393,6 +393,12 @@ finst:  LDA  ARGH
         LXI  D,mins             ; холодный запуск - баннер, как у CO (версия, автор)
         MVI  C,9
         CALL BDOS
+        LDA  ARGH               ; ход установки: копирование с FM.ZGR идёт
+        ADI  '@'                ; секунд 20, без вывода похоже на зависание
+        STA  minsd
+        LXI  D,minsh
+        MVI  C,9
+        CALL BDOS
         CALL USER0
         CALL ifmt
         LXI  H,iname
@@ -550,6 +556,23 @@ ic0:    LXI  D,ifs
         CALL BDOS
         INR  A
         RZ                      ; нет такого - пропустить
+        LXI  H,ifs+1            ; «  ИМЯ.ТИП», дальше - точка на каждые 12 КБ
+        MVI  B,11
+        MVI  E,' '
+        CALL ichr
+        CALL ichr
+ic01:   MOV  A,B
+        CPI  3
+        MVI  E,'.'
+        CZ   ichr
+        MOV  A,M
+        ANI  7Fh
+        MOV  E,A
+        CPI  ' '
+        CNZ  ichr
+        INX  H
+        DCR  B
+        JNZ  ic01
         LXI  D,ifd
         MVI  C,19
         CALL BDOS
@@ -591,12 +614,30 @@ ic5:    CALL idma
         CALL inext
         DCR  B
         JNZ  ic5
+        MVI  E,'.'
+        CALL ichr
         LDA  ieof
         ORA  A
         JZ   ic2
-ic6:    LXI  D,ifd
+ic6:    MVI  E,13
+        CALL ichr
+        MVI  E,10
+        CALL ichr
+        LXI  D,ifd
         MVI  C,16
         JMP  BDOS
+; Знак E - на консоль. Регистры целы.
+ichr:   PUSH H
+        PUSH B
+        PUSH D
+        PUSH PSW
+        MVI  C,2
+        CALL BDOS
+        POP  PSW
+        POP  D
+        POP  B
+        POP  H
+        RET
 ; ДМА = HL; B, HL - на стек (их снимает зовущий после ф. 20/21).
 idma:   POP  D
         PUSH B
@@ -685,6 +726,8 @@ mins:   .db  13,10,'File Manager 0.9-beta',13,10
         .db  'Е. Кундо, 2026',13,10,13,10
         .db  'Бета: программа новая. Прежде чем работать',13,10
         .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'
+minsh:  .db  'Установка FM на '
+minsd:  .db  'C:',13,10,'$'
 mfull:  .db  'FM: нет места, установка не выполнена',13,10,'$'
 mnofm:  .db  'FM: диск '
 mnofd:  .db  'C: не размечен (каталог из нулей), FM не ставится',13,10,'$'

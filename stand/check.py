@@ -79,7 +79,7 @@ def hexmany(b, n):
 
 
 FILL = {'t72': bytes(24 * 1024), 'rds': bytes(20 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
-FILL2 = {'t72': bytes(62 * 1024)}                          # на C: меньше двух ячеек FM.EDT (2 КБ)
+FILL2 = {'t72': bytes(61 * 1024)}                          # на C: меньше двух ячеек FM.EDT (2 КБ)
 
 
 class S:
@@ -233,6 +233,16 @@ SCEN = [
     S('edit-enter', [(0, '4'), (150, 'Down'), (20, 'Down'), (20, 'Return'), (20, 'F2'), (200, '3')],
       [(1, '001 The'), (2, '002 The'), (4, '003 The')], absent=[(3, 'The')], files={'A.TXT': LINES},
       out={'C:0:A.TXT': b'\r\n'.join(LINES.split(b'\r\n')[:2] + [b''] + LINES.split(b'\r\n')[2:])}, wait=150),
+    # курсор ниже последней строки - экран вверх (портом 3 без блиттера,
+    # COPY с ним): строки, шапка, подвал на местах; назад - вниз
+    S('edit-scroll', [(0, '4'), (150, 'Down')] + [(12, 'Down')] * 24,
+      [(0, 'Строка    26'), (1, '005 The'), (21, '025 The'), (22, '026 The'), (24, 'F1')],
+      junk=True, files={'A.TXT': LINES}, wait=160),
+    S('edit-scroll-up', [(0, '4'), (150, 'Down')] + [(12, 'Down')] * 24 + [(12, 'Up')] * 25,
+      [(0, 'Строка     1'), (1, '001 The'), (22, '022 The'), (24, 'F1')],
+      junk=True, files={'A.TXT': LINES}, wait=160),
+    S('edit-scroll-esc', [(0, '4'), (150, 'Down')] + [(12, 'Down')] * 24 + [(20, 'Escape')],
+      [(0, 'C: '), (22, '╚═══'), (24, '1Помощь')], files={'A.TXT': LINES}, wait=100),
     S('edit-join', [(0, '4'), (150, 'Down'), (20, 'Backspace')],
       [(0, 'Строка     1  Колонка  44  *'), (1, 'lazy dog002 The quick'), (2, '003 The')],
       files={'A.TXT': LINES}, wait=60),
@@ -453,7 +463,7 @@ SCEN = [
       [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
       c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150, c_home=True),
     # «FM D:» с C:, где FM уже стоит, - копия на D:
-    S('install-cd', [(300, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
+    S('install-cd', [(450, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       SWP')], c=False, kd2=True, args='D:', wait=150),
     # «FM /N» с платой: блиттер есть, но FM рисует процессором (снимок телевизора)
     S('noblit', [], [(0, 'C: '), (0, 'A: '), (24, '1Помощь')], c=False, args='/N', vblit=True),

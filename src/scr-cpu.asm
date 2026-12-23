@@ -40,6 +40,7 @@ C_INIT: LXI  H,0FFFFh
         MVI  E,1Fh              ; ставим сами: на Векторе после прокрутки
         CALL BDOS               ; T-72 его при очистке не сбрасывает
         MVI  A,0FFh
+        STA  SCRV
         JMP  OS_SSCR
 
 C_SHOW: RET
@@ -1098,13 +1099,8 @@ PXOR:   PUSH H
         XRI  1
         STA  PVIS
         LHLD PCELL              ; L - колонка, H - строка
-        MOV  A,H                ; линия верха: 0FFh - 10*строка
-        ADD  A
-        MOV  B,A
-        ADD  A
-        ADD  A
-        ADD  B
-        CMA
+        MOV  A,H                ; линия верха: SCRV - 10*строка
+        CALL LNR
         MOV  B,A
         MOV  A,L                ; p0 = 3*колонка + 8
         ADD  A
@@ -1178,15 +1174,21 @@ ROLINV: PUSH H
         POP  H
         RET
 
-; LINE = 0FFh - 10 * ROW.
+; LINE = SCRV - 10 * ROW.
 LINE0:  LDA  ROW
-        ADD  A
+        CALL LNR
+        STA  LINE
+        RET
+; A = SCRV - 10 * A: линия верха строки экрана A (SCRV - сдвиг экрана,
+; FFh; редактор прокручивает экран портом 3 и сдвигает его). HL цел.
+LNR:    ADD  A
         MOV  B,A
         ADD  A
         ADD  A
         ADD  B
-        CMA
-        STA  LINE
+        MOV  B,A
+        LDA  SCRV
+        SUB  B
         RET
 
 ; Колонки байтов и маски краёв для колонок COL0..COL1: BCA - первая, NB -

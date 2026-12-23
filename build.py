@@ -38,6 +38,7 @@ MODULES = [
     (15, 'ovkeys.asm', 0x4000, 0x2000),
     (16, 'ovedit.asm', 0x4000, 0x2000),
     (17, 'ovdisk.asm', 0x4000, 0x2000),
+    (18, 'edscr.asm', 0x95C0, 0x280),
 ]
 
 
@@ -70,7 +71,12 @@ def main():
     mods = []
     for num, src, addr, room in MODULES:
         out = os.path.join(OUT, os.path.splitext(src)[0] + '.bin')
-        asm(src, out)
+        asm(src, out, sym=os.path.join(OUT, 'scr-blit.sym') if src == 'scr-blit.asm' else None)
+        if src == 'scr-blit.asm':
+            # модулю edscr - только входы кольца (прочие имена - те же, что в core.sym)
+            ls = open(os.path.join(OUT, 'scr-blit.sym')).read().splitlines()
+            open(os.path.join(OUT, 'blit.sym'), 'w').write(
+                '\n'.join(l for l in ls if l.split()[0] in ('RPUT', 'PUBL')) + '\n')
         b = open(out, 'rb').read()
         if len(b) > room:
             sys.exit('%s: %d байт, а места %d' % (src, len(b), room))
