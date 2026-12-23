@@ -238,6 +238,10 @@ clk:    STA  LASTK
 
 clesc:  CALL CLCLR
         JMP  MAIN
+mnclr:  PUSH PSW                ; сообщение долой, клавиша - дальше
+        CALL CLCLR
+        POP  PSW
+        RET
 clbs:   LDA  CLLEN              ; один знак - вся строка долой (CO 07F4)
         CPI  2
         JC   clesc

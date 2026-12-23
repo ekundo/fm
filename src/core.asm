@@ -199,11 +199,11 @@ MAIN:   LDA  CLACT          ; набирается строка - клавиши
         STA  CLACT
 mn0:    CALL PKEY
         STA  LASTK
-        LXI  H,MSG23            ; сообщение в строке 23: клавиша его только
-        MOV  B,M                ; стирает и пропадает, как ошибки CO (0D44,
-        INR  B                  ; затем 0FE0); признак снимает CLCLR
-        DCR  B
-        JNZ  clesc
+        LXI  H,MSG23            ; сообщение в строке 23: клавиша его стирает
+        MOV  B,M                ; и делает своё (у CO 0D44 она только
+        INR  B                  ; стирает - лишнее нажатие); признак снимает
+        DCR  B                  ; CLCLR
+        CNZ  mnclr
         MOV  B,A
         LDA  BARSET
         CPI  2
