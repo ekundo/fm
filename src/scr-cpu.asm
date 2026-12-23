@@ -20,8 +20,10 @@
         JMP  C_INIT
         JMP  C_PUTS
         JMP  C_FILL
-        JMP  C_SHOW
-        JMP  C_DONE
+        RET                     ; SC_SHOW: рисуем сразу
+        NOP
+        NOP
+        JMP  PHIDE              ; SC_DONE
         JMP  C_SYS
         RET                     ; SC_BLNK: цвета - ядро через OS_COLR
         NOP
@@ -43,8 +45,6 @@ C_INIT: LXI  H,0FFFFh
         STA  SCRV
         JMP  OS_SSCR
 
-C_SHOW: RET
-C_DONE: JMP  PHIDE
 
 ; Экран системы: процессор рисует в той же видеопамяти, ядро вернёт его из
 ; подкачки само.
@@ -61,7 +61,7 @@ C_SYS:  CALL PHIDE
 ; T-72 F931).
 C_TEXT: MVI  B,1                ; только знаки, по чистому фону
         STA  CPROL
-        MVI  A,1
+        MOV  A,B
         JMP  cpm
 C_PUTS: MVI  B,1
 C_PUTN: STA  CPROL              ; B - строк экрана
@@ -961,10 +961,7 @@ fp4:    CALL FILLC              ; середина, строк много
 fp3:    LDA  LMASK
 ; NLIN линий столбца H с L: точки по маске A - фон C с рамками (DE),
 ; остальные - как были. Регистры, кроме A, целы.
-RMWV:   INR  A                  ; маска FFh (край панели - целый байт):
-        JZ   FILLC              ; просто заливка
-        DCR  A
-        PUSH B
+RMWV:   PUSH B
         PUSH D
         CMA
         MOV  B,A
@@ -993,8 +990,16 @@ rv1:    MOV  A,M                ; линий - чётно (10 на строку)
         POP  B
         RET
 ; Столбец H с линии L вниз, NROWS строк: фон C с рамками (DE) - PUSH-ами
-; (прерывания запрещены). Регистры целы.
-FILLC:  LDAX D
+; (прерывания запрещены). Регистры целы. Строки через линию 0 (экран сдвинут
+; портом 3: линии ..., 1, 0, FFh, ...) - по одной (RMWV, маска FFh): SP
+; шагнул бы из линии 0 в линию FFh соседнего столбца.
+FILLC:  LDA  NLIN               ; линий - 2 * NLIN; через 0 - если их больше L+1
+        ADD  A
+        DCR  A
+        CMP  L                  ; (ровно до линии 0 - тоже по одной)
+        MVI  A,0FFh
+        JNC  RMWV
+        LDAX D
         XRA  C
         PUSH B
         PUSH D

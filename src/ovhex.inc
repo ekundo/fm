@@ -9,7 +9,7 @@
 
 DSTO    EQU  WBUF+400h          ; запись: номер (2 байта), 128 байт
 DREC    EQU  130
-DMAX    EQU  (WBUFEND-DSTO)/DREC
+DMAX    EQU  (ESCR-DSTO)/DREC     ; до модуля сдвига строк (M_ESCR)
 
 xinit:  MVI  A,1
         STA  vhex
@@ -130,19 +130,19 @@ xt3:    CALL xset
         LDA  vxn
         XRI  1
         STA  vxn
-        JNZ  xupd               ; к младшей - тот же байт
+        JNZ  xmovb              ; к младшей - тот же байт
         MVI  C,1
         CALL xadd
-        JNC  xupd
+        JNC  xmovb
         MVI  A,1                ; конец файла - остаёмся на младшей
         STA  vxn
-        JMP  xupd
+        JMP  xmovb
 xt5:    CALL xset
         RC
         CALL xbeg
         MVI  C,1
         CALL xadd
-        JMP  xupd
+        JMP  xmovb
 
 ; ---- курсор -----------------------------------------------------------------
 ; ←→: в hex - по тетрадам, в знаках - по байтам; ↑↓ - по строке.
@@ -183,11 +183,11 @@ xlf1:   MVI  C,1
 xdn:    CALL xbeg
         MVI  C,16
         CALL xadd
-        JMP  xupd
+        JMP  xmove
 xup:    CALL xbeg
         MVI  C,16
         CALL xsub
-        JMP  xupd
+        JMP  xmove
 xtab:   CALL xbeg
         LDA  vxs
         XRI  1
@@ -311,7 +311,7 @@ xc6:    MOV  B,A
         STA  vxs
         MOV  A,E
         STA  vxn
-        JMP  xupd
+        JMP  xmove
 ; Найденное поиском, место «Адреса» (HL - запись, A - байт) - и курсор.
 xseta:  PUSH PSW
         LDA  vedf
@@ -477,14 +477,20 @@ xf1:    PUSH B
         DCR  C
         JNZ  xf1
         JMP  vdraw
-; Ход без правки: в той же строке - только две клетки, прежняя (обычной) и
+; Ход, прежнее и новое место в окне: только клетки - прежняя (обычной) и
 ; новая (негативом). Строка целиком не успевает за кадр и мигает под лучом.
+; После правки (xmovb) прежний байт - заново весь: обе тетрады и знак.
+xmovb:  MVI  A,1
+        STA  xedt
 xmove:  CALL xrowc
-        JC   xupd
-        LXI  H,xod
-        CMP  M
-        JNZ  xupd
-        LHLD vxr                ; новое место - в стек, прежнее - на время
+        JC   xmv9
+        LDA  xod
+        INR  A
+        JNZ  xmv0
+xmv9:   XRA  A
+        STA  xedt
+        JMP  xupd
+xmv0:   LHLD vxr                ; новое место - в стек, прежнее - на время
         PUSH H
         LHLD vxb
         PUSH H
@@ -496,7 +502,22 @@ xmove:  CALL xrowc
         SHLD vxb
         LDA  xos
         STA  vxs
+        LDA  xedt
+        ORA  A
+        JZ   xmv1
+        XRA  A                  ; после правки: тетрады и знак
+        STA  xedt
+        STA  vxs
+        STA  vxn
         MVI  A,R_NORM
+        CALL xmk
+        MVI  A,1
+        STA  vxn
+        MVI  A,R_NORM
+        CALL xmk
+        MVI  A,1
+        STA  vxs
+xmv1:   MVI  A,R_NORM
         CALL xmk
         POP  PSW
         STA  vxs
@@ -874,6 +895,7 @@ vxn:    .db  0                  ; тетрада: 0 - старшая
 vxs:    .db  0                  ; 0 - hex, 1 - знаки
 vdn:    .db  0                  ; записей в хранилище
 xod:    .db  0
+xedt:   .db  0
 xor:    .dw  0                  ; курсор до хода: vxr, vxb и vxn, vxs
 xob:    .dw  0
 xos:    .db  0
