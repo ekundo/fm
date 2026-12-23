@@ -97,8 +97,7 @@ msmr1a: MOV  L,B
         MOV  H,C
         SHLD msmxy
         STA  MACT
-        LDA  IDLPAN
-        CALL IDL0
+        CALL IDL0               ; мышь двигали - простой заново
 msmr2:    MOV  A,B                ; колонка: (X-8)/3, 0..79
         SUI  8
         JNC  msmr3

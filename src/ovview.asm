@@ -240,16 +240,12 @@ vst1:   LXI  H,0                ; всё - с начала
         CALL vdraw
 ; ---- клавиши (CO 2F64) -----------------------------------------------------------
 vloop:  CALL SC_SHOW
-        MVI  A,2                ; пока ждём - можно заставку
-        STA  IDLNX
         MVI  A,3                ; мышь: левая - подпись нижней строки (в
         CALL GETKM              ; тексте - ничего), правая - АР2
         CPI  0FEh
         CZ   vmbar
         LXI  H,vloop
         PUSH H
-        CPI  0FDh
-        JZ   vsav
         CPI  04h                ; F5 - текст / hex
         JZ   khex
         MOV  B,A
@@ -360,7 +356,18 @@ ku1:    MOV  A,H
         ORA  L
         JNZ  ku2
         INX  H
-ku2:    SHLD vtop
+ku2:    JMP  vtset
+; Верх окна - строка HL; та же - ничего не рисовать (↑ на первой странице).
+vtset:  XCHG
+        LHLD vtop
+        MOV  A,L
+        CMP  E
+        JNZ  vts1
+        MOV  A,H
+        CMP  D
+        RZ
+vts1:   XCHG
+        SHLD vtop
         JMP  vdraw
 krt:    LDA  vhs                ; →, ←: сдвиг по 16, по кругу 0..240
         ADI  16
@@ -372,8 +379,7 @@ klf:    LDA  vhs
         JMP  vdraw
 ; ↖: в начало текста (на весь экран просмотр и так).
 kwide:  LXI  H,1
-        SHLD vtop
-        JMP  vdraw
+        JMP  vtset
 ; Ф2: кодировка, затем перерисовать. В просмотре пятый пункт - «7 бит»
 ; (старший разряд долой, был СС+3 «Просм7» у CO; включён - пункт «8 бит»):
 ; строки другие - просмотр с начала.
@@ -583,20 +589,6 @@ vexit:  POP  H                  ; мимо vloop
         CALL ESCR+3             ; сдвиг экрана - снова FFh
         JMP  SCBACK
 
-; После заставки (GETKM -> 0FDh): модуль сдвига строк - заново (заставка
-; легла на его место), экран - весь.
-vsav:   MVI  A,M_ESCR
-        CALL OVLOAD
-        JNZ  OVBAD
-        LXI  H,vhsd             ; копии шапки нет - выведется вся
-        MVI  B,80
-vsv1:   MVI  M,0
-        INX  H
-        DCR  B
-        JNZ  vsv1
-        CALL oclr23
-        CALL vbar
-        JMP  vdraw
 
 ; ==== печать (CO 2F91, 31DC, 3099, 30E9, 30D5, 31F1) ============================
 ; Режим - меню в строке 23 (CO 3690): 1 - как есть, 2 - в набор 8, 3 -
@@ -947,29 +939,100 @@ hkeys:  MOV  B,A
         CPI  02h
         JZ   kf3
         RET
-hwide:  LXI  H,0                ; ↖: в начало
+hwide:  CALL hsv                ; ↖: в начало
+        LXI  H,0
         SHLD vhr
         XRA  A
         STA  vhb
-        JMP  vdraw
-hup1:   CALL hup
-        JMP  vdraw
-hdn1:   CALL hdn
-        JMP  vdraw
-hpgd:   MVI  C,VROWS-1
+        JMP  hpg9
+; Ф1, Ф4 в hex - на строку сдвигом экрана (vscrl), новая строка - одна.
+hup1:   CALL hsv
+        CALL hup
+        CALL hchg
+        RZ
+        MVI  A,2
+        CALL vscrl
+        XRA  A
+        JMP  hone
+hdn1:   CALL hsv
+        CALL hdn
+        CALL hchg
+        RZ
+        MVI  A,1
+        CALL vscrl
+        MVI  A,VROWS-1
+hone:   PUSH PSW                ; строка A окна; байты - как есть (как hdraw)
+        LDA  vmask
+        STA  hsvm
+        MVI  A,0FFh
+        STA  vmask
+        POP  PSW
+        CALL hrowa
+        LDA  hsvm
+        STA  vmask
+        JMP  hhdr
+; Строка A окна - заново (hbpl байт в строке).
+hrowa:  PUSH PSW
+        CALL hbpl
+        MOV  B,A
+        POP  PSW
+        MOV  C,A
+        ADI  VROW0
+        STA  vrow
+        LHLD vhr
+        LDA  vhb
+hra1:   DCR  C
+        JM   hra2
+        ADD  B
+        CPI  128
+        JC   hra1
+        SUI  128
+        INX  H
+        JMP  hra1
+hra2:   CALL vsetp
+        JMP  hrow
+hsv:    LHLD vhr
+        SHLD hsvr
+        LDA  vhb
+        STA  hsvb
+        RET
+; Z - верх окна не сдвинулся.
+hchg:   LHLD vhr
+        XCHG
+        LHLD hsvr
+        MOV  A,L
+        XRA  E
+        MOV  B,A
+        MOV  A,H
+        XRA  D
+        ORA  B
+        MOV  B,A
+        LDA  vhb
+        LXI  H,hsvb
+        XRA  M
+        ORA  B
+        RET
+hsvr:   .dw  0
+hsvb:   .db  0
+hsvm:   .db  0
+hpgd:   CALL hsv                ; на краю файла окно то же - не рисовать
+        MVI  C,VROWS-1
 hpd1:   PUSH B
         CALL hdn
         POP  B
         DCR  C
         JNZ  hpd1
+hpg9:   CALL hchg
+        RZ
         JMP  vdraw
-hpgu:   MVI  C,VROWS-1
+hpgu:   CALL hsv
+        MVI  C,VROWS-1
 hpu1:   PUSH B
         CALL hup
         POP  B
         DCR  C
         JNZ  hpu1
-        JMP  vdraw
+        JMP  hpg9
 ; Верх - на строку вниз, пока следующая строка в файле.
 hdn:    CALL hbpl
         LXI  H,vhb

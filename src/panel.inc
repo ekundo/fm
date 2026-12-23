@@ -824,10 +824,6 @@ SAVSD:  .dw  0ACE1h             ; затравка случайных чисел
 SETCUR: STA  NCUR
         LDA  ACTIVE
         STA  DPAN
-        XRA  A                  ; старый - снять
-        CALL HILITE
-        LDA  ACTIVE
-        STA  DPAN
         CALL PGETN
         MOV  B,A
         LDA  NCUR
@@ -839,6 +835,11 @@ sc1:    ORA  A
         JNZ  sc2
         MVI  A,1
 sc2:    STA  NCUR
+        CALL CSYNC              ; клетки курсора - по лучу
+        XRA  A                  ; старый - снять
+        CALL HILITE
+        LDA  ACTIVE
+        STA  DPAN
         LDA  DPAN
         CALL PANPTR
         LXI  D,P_CUR
@@ -876,3 +877,58 @@ sc7:    CALL PANSET
 sc8:    MVI  A,1
         JMP  HILITE
 NCUR:   .db  0
+; Клетки курсора - прежняя и новая - рисуются одна за другой (каждая - около
+; четверти кадра) после одного ожидания луча. Строки рядом (до 12) - луч
+; ниже нижней, обе готовы до его возврата. Далеко (переход в другую колонку)
+; - луч ниже верхней: верхняя - за ним, нижняя - до него.
+CSYNC:  MVI  E,P_CUR
+        CALL PGET
+        CALL crow
+        MOV  C,A
+        LDA  NCUR
+        CALL crow
+        CMP  C                  ; A - нижняя, C - верхняя
+        JNC  cs1
+        MOV  B,A
+        MOV  A,C
+        MOV  C,B
+cs1:    MOV  D,A
+        SUB  C
+        CPI  13
+        JC   RSYNC
+        MOV  D,C
+        JMP  RSYNC
+; Курсор A (с 1) - строка экрана: 2 + (A - 1) mod 20.
+crow:   DCR  A
+crw1:   CPI  20
+        JC   crw2
+        SUI  20
+        JMP  crw1
+crw2:   ADI  2
+        RET
+; Клетка в строке экрана D - сразу за лучом (без блиттера): драйвер заливает
+; фон клетки, потом рисует знаки, и клетка курсора (12 знаков) рисуется около
+; полукадра - луч застаёт её пустой. Ждём кадровое прерывание и ещё 60*D+10
+; кругов по 32 такта (строка - 1920 тактов; обработчик T-72 после HLT - около
+; 10000, подобрано на стенде): луч уже ниже строки D и вернётся к ней через
+; кадр.
+RSYNC:  LDA  SCKIND
+        DCR  A
+        RNZ
+        PUSH D
+        EI
+        HLT
+        LXI  H,10
+        LXI  B,60
+rsy0:   DCR  D
+        JM   rsy1
+        DAD  B
+        JMP  rsy0
+rsy1:   MOV  B,H
+        MOV  C,L
+rsy2:   DCX  B
+        MOV  A,B
+        ORA  C
+        JNZ  rsy2
+        POP  D
+        RET

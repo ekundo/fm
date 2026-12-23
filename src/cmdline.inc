@@ -279,8 +279,7 @@ clmv:   CALL CURSHOW
         JMP  MAIN
 
 ; Ждать клавишу в строке: мигать курсором; KMOD - порт 1 на миг клавиши.
-CLKEY:  XRA  A
-        CALL IDL0
+CLKEY:  CALL IDL0
         MVI  A,2
         CALL MPMODE
 clk1:   IN   01h

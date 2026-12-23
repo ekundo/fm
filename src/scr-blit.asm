@@ -38,8 +38,11 @@ B_PTR:  ORA  A
         JZ   bpt1
         MOV  A,B
         STA  RING+7
-        MOV  A,C
-        STA  RING+8
+        MOV  A,C                ; стрелка - 10 строк вниз от острия: ниже Y 9
+        CPI  9                  ; хвост ушёл бы через край наверх экрана;
+        JNC  bpt0               ; острие и так в нижней строке (24)
+        MVI  A,9
+bpt0:   STA  RING+8
         LDA  RING+13
         ANI  0FEh
         STA  RING+13

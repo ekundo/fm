@@ -912,8 +912,7 @@ EXIT:   XRA  A                  ; состояние - в подкачку (CO �
 ; Клавиша над панелями: пока ждём - следим за СС (порт 1, разряд 5, 0 -
 ; нажата), как CO 04C1: нажали - подсказка второго набора, отпустили -
 ; первого (если её переключила СС, а не АР2). KMOD - порт 1 на миг клавиши.
-PKEY:   MVI  A,1                ; над панелями: можно заставку (CO A800)
-        CALL IDL0
+PKEY:   CALL IDL0               ; простой - с нуля (CO A800)
         MVI  A,1
         CALL MPMODE
 pk0:    IN   01h
@@ -999,10 +998,7 @@ BARSET: .db  1
 
 GETKEY: XRA  A
 GETKM:  PUSH PSW                ; A - режим мыши (3 - список дискет)
-        LDA  IDLNX              ; IDLNX = 2 (ставит правка и просмотр перед
-        CALL IDL0               ; вызовом) - можно заставку; тогда после неё
-        XRA  A                  ; - 0FDh: экран и хвост WBUF (M_ESCR) - заново
-        STA  IDLNX
+        CALL IDL0
         POP  PSW
         CALL MPMODE
 gk1:    CALL OS_KEY
@@ -1011,24 +1007,19 @@ gk1:    CALL OS_KEY
         EI
         HLT
         CALL IDLE
-        JC   gk2
         CALL MPOLL
         CPI  0FFh
         RNZ
         JMP  gk1
-gk2:    MVI  A,0FDh
-        RET
 
 ; ==== гашение экрана (CO 04C1-0536, 0498) =======================================
 ; Простой считается в кадрах: шаг «Паузы» - IDLSTP кадров (CO считает
 ; оборотами опроса; на стенде без мыши шаг - около 470 кадров, 9,4 с). Пауза
-; 0 - не гасить. Срок вышел: над панелями (IDLPAN = 1), в правке и просмотре
-; (2) - заставка (накладка M_SAV); в прочих ожиданиях (0) и если заставка не
-; вышла - палитра в чёрный до клавиши. Клавиша съедается, отсчёт - заново.
-; Выход: CY - была заставка при IDLPAN = 2 (экран перерисует вызвавший).
+; 0 - не гасить. Срок вышел - заставка (накладка M_SAV) в любом ожидании;
+; не вышла - палитра в чёрный до клавиши. Клавиша съедается, отсчёт -
+; заново.
 IDLSTP  EQU  470
-IDL0:   STA  IDLPAN
-        LXI  H,0
+IDL0:   LXI  H,0
         SHLD IDLCNT
         LDA  PAUSE
         STA  IDLU
@@ -1051,23 +1042,9 @@ IDLE:   LDA  PAUSE
         RNZ
         LDA  PAUSE
         MOV  M,A
-        LDA  IDLPAN
-        ORA  A
-        JZ   idl9
         CALL SAVER
-        JC   idl9
-        PUSH PSW
-        LDA  IDLPAN
-        DCR  A
-        JNZ  idl8
-        POP  PSW                ; над панелями: NZ - экран чистый
-        CNZ  REDRAW
-        ORA  A
-        RET
-idl8:   POP  PSW
-        STC
-        RET
-idl9:   CALL BLANK
+        RNC
+        CALL BLANK
         ORA  A
         RET
 
@@ -1127,26 +1104,36 @@ BLKON:  MVI  A,1
         EI
         HLT
         RET
-IDLPAN: .db  0
-IDLNX:  .db  0
 IDLU:   .db  0
 IDLCNT: .dw  0
 
 ; «0» - «Монит» (CO 0498): заставка или чёрный экран сразу.
 kmon:   CALL SAVER
-        JC   kmon1
-        CNZ  REDRAW
-        JMP  MAIN
-kmon1:  CALL BLANK
+        CC   BLANK
         JMP  MAIN
 
-; Заставка - накладка M_SAV в хвосте WBUF (на месте M_ESCR). CY - нет её;
-; иначе - как у неё (ovsav.asm): Z - экран цел, NZ - перерисовать.
-SAVER:  MVI  A,M_SAV
+; Заставка - накладка M_SAV в хвосте WBUF (ESCR). Его - в подкачку и после
+; обратно, экран заставка бережёт сама: где бы ни ждали клавишу, всё как
+; было. CY - нет её (нет прямой подкачки, нет накладки).
+SAVER:  LDA  SWDIR
+        ORA  A
+        STC
+        RZ
+        CALL svt
+        CALL SWWR
+        MVI  A,M_SAV
         CALL OVLOAD
         STC
-        RNZ
-        JMP  ESCR
+        CZ   ESCR
+        PUSH PSW
+        CALL svt                ; хвост - обратно (и M_ESCR правки и просмотра)
+        CALL SWRD
+        POP  PSW
+        RET
+svt:    LXI  H,ESCR
+        LXI  D,SAVREC
+        MVI  B,SAVRN
+        RET
 
 ; ==== экран =====================================================================
 ; Экран панелей - в подкачку (записи 128-255) перед просмотром и помощью;
@@ -1628,9 +1615,12 @@ OVBAD:  CALL SC_DONE
 ; ==== подкачка: C:FM.SWP (пользователь 0) =====================================
 ; Записи 0-127 - снимок экрана системы (A000-DFFF под окном, 16 КБ).
 ; Пока - обмен через БДОС, записями по номеру (ф. 33, 34).
-SWREC   EQU  272                ; 34 КБ: 0-127 - экран системы, 128-255 -
+SWREC   EQU  288                ; 36 КБ: 0-127 - экран системы, 128-255 -
                                 ; свой экран, 256 - состояние (STREC),
-                                ; 257-264 - история команд (HREC)
+                                ; 257-264 - история команд (HREC),
+                                ; 272-283 - хвост WBUF на время заставки
+SAVREC  EQU  272
+SAVRN   EQU  12                 ; ESCR..ESCR+5FFh: накладка M_SAV и звёзды
 SWNB    EQU  SWREC/8            ; блоков по 1 КБ
 STREC   EQU  256                ; состояние: первая запись последнего блока
 
@@ -1656,17 +1646,26 @@ sw0:    XRA  A
         CALL BDOS
         INR  A
         JZ   sw0n
-        LXI  D,FCBS             ; есть: короче нужного (старой сборки) - заново
-        MVI  C,35
-        CALL BDOS
+        LXI  D,FCBS             ; есть: короче нужного (старой сборки) -
+        MVI  C,35               ; дописать записями (что по DMA - всё
+        CALL BDOS               ; равно), состояние и история - целы
         LHLD FCBS+33
+swx:    PUSH H
         LXI  D,-SWREC
         DAD  D
-        JC   sw9
+        POP  H
+        JC   sw3
+        SHLD FCBS+33
+        XRA  A
+        STA  FCBS+35
         LXI  D,FCBS
-        CALL FCBCLR
-        MVI  C,19
+        MVI  C,34
         CALL BDOS
+        ORA  A
+        JNZ  swbad
+        LHLD FCBS+33
+        INX  H
+        JMP  swx
 sw0n:   LXI  D,FCBS             ; нет - сделать
         CALL FCBCLR
         MVI  C,22
@@ -1694,7 +1693,7 @@ sw2:    PUSH H
         MOV  A,H
         ORA  L
         JNZ  sw2
-        LXI  D,FCBS
+sw3:    LXI  D,FCBS
         MVI  C,16
         CALL BDOS
         ; Признак «системный» не ставим: T-72 в такой файл писать не даёт

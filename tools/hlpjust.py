@@ -66,7 +66,8 @@ def justify(words, width, line_no):
         return ' '.join(words)
     extra = width - sum(map(len, words)) - (len(words) - 1)
     base, rest = divmod(extra, len(ok))
-    wide = ok[:rest] if line_no % 2 == 0 else ok[len(ok) - rest:]
+    # лишние пробелы - вразброс по всей строке, а не кучей с одного края
+    wide = [ok[int((k + 0.5) * len(ok) / rest)] for k in range(rest)] if rest else []
     s = words[0]
     for i, w in enumerate(words[1:]):
         s += ' ' * (1 + (base + (i in wide) if i in ok else 0)) + w

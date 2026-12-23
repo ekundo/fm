@@ -153,16 +153,16 @@ xrt:    CALL xbeg
         LDA  vxn
         XRI  1
         STA  vxn
-        JNZ  xupd
+        JNZ  xmove
         MVI  C,1
         CALL xadd
-        JNC  xupd
+        JNC  xmove
         MVI  A,1
         STA  vxn
-        JMP  xupd
+        JMP  xmove
 xrt1:   MVI  C,1
         CALL xadd
-        JMP  xupd
+        JMP  xmove
 xlf:    CALL xbeg
         LDA  vxs
         ORA  A
@@ -170,16 +170,16 @@ xlf:    CALL xbeg
         LDA  vxn
         XRI  1
         STA  vxn
-        JZ   xupd
+        JZ   xmove
         MVI  C,1
         CALL xsub
-        JNC  xupd
+        JNC  xmove
         XRA  A
         STA  vxn
-        JMP  xupd
+        JMP  xmove
 xlf1:   MVI  C,1
         CALL xsub
-        JMP  xupd
+        JMP  xmove
 xdn:    CALL xbeg
         MVI  C,16
         CALL xadd
@@ -194,7 +194,7 @@ xtab:   CALL xbeg
         STA  vxs
         XRA  A
         STA  vxn
-        JMP  xupd
+        JMP  xmove
 xhome:  LXI  H,0
         SHLD vxr
         XRA  A
@@ -367,7 +367,13 @@ xs1:    STA  vxb
 
 ; ---- вывод ------------------------------------------------------------------
 ; До хода: строка курсора в окне - в xod (вне окна - FFh).
-xbeg:   CALL xrowc
+xbeg:   LHLD vxr                ; место курсора - для xmove
+        SHLD xor
+        LHLD vxb                ; vxb, vxn
+        SHLD xob
+        LDA  vxs
+        STA  xos
+        CALL xrowc
         JNC  xb1
         MVI  A,0FFh
 xb1:    STA  xod
@@ -429,7 +435,34 @@ xu1:    POP  PSW
         CALL xrow
         CALL xmark
         JMP  hhdr
-xfull:  MOV  A,H
+xfull:  MOV  A,H                ; на строку ниже окна - сдвиг вверх
+        ORA  A
+        JNZ  xfu
+        MOV  A,L
+        CPI  VROWS
+        JNZ  xfo
+        CALL hdn
+        MVI  A,1
+        CALL vscrl
+        LDA  xod                ; прежняя строка курсора (уже выше на одну)
+        DCR  A
+        CP   xrow
+        MVI  A,VROWS-1
+        JMP  xu1+1
+xfu:    MOV  A,H                ; на строку выше - сдвиг вниз
+        ANA  L
+        INR  A
+        JNZ  xfo
+        CALL hup
+        MVI  A,2
+        CALL vscrl
+        LDA  xod
+        CPI  VROWS-1
+        INR  A
+        CC   xrow
+        XRA  A
+        JMP  xu1+1
+xfo:    MOV  A,H
         ORA  A
         PUSH PSW
         LHLD vxr
@@ -444,6 +477,35 @@ xf1:    PUSH B
         DCR  C
         JNZ  xf1
         JMP  vdraw
+; Ход без правки: в той же строке - только две клетки, прежняя (обычной) и
+; новая (негативом). Строка целиком не успевает за кадр и мигает под лучом.
+xmove:  CALL xrowc
+        JC   xupd
+        LXI  H,xod
+        CMP  M
+        JNZ  xupd
+        LHLD vxr                ; новое место - в стек, прежнее - на время
+        PUSH H
+        LHLD vxb
+        PUSH H
+        LDA  vxs
+        PUSH PSW
+        LHLD xor
+        SHLD vxr
+        LHLD xob
+        SHLD vxb
+        LDA  xos
+        STA  vxs
+        MVI  A,R_NORM
+        CALL xmk
+        POP  PSW
+        STA  vxs
+        POP  H
+        SHLD vxb
+        POP  H
+        SHLD vxr
+        CALL xmark
+        JMP  hhdr
 ; Строка A окна - заново.
 xrow:   MOV  C,A
         ADI  VROW0
@@ -462,7 +524,9 @@ xr2:    CALL vsetp
         JMP  hrow
 ; Курсор - негативом: тетрада в hex или знак; указатель мыши его не прячет
 ; (PNOC).
-xmark:  LHLD vsize
+xmark:  MVI  A,R_CURS
+xmk:    STA  xmrol              ; A - роль
+        LHLD vsize
         XCHG
         LHLD vxr
         CALL vcmp16
@@ -518,10 +582,11 @@ xm3:    MOV  E,A
         SHLD PNOC
         XCHG
         LXI  H,xmch
-        MVI  A,R_CURS
+        LDA  xmrol
         JMP  SC_PUTS
 xmch:   .db  0,0
 xmrow:  .db  0
+xmrol:  .db  0
 
 ; ---- байты ------------------------------------------------------------------
 ; Байт под курсором.
@@ -809,5 +874,8 @@ vxn:    .db  0                  ; тетрада: 0 - старшая
 vxs:    .db  0                  ; 0 - hex, 1 - знаки
 vdn:    .db  0                  ; записей в хранилище
 xod:    .db  0
+xor:    .dw  0                  ; курсор до хода: vxr, vxb и vxn, vxs
+xob:    .dw  0
+xos:    .db  0
 xmsgf:  .db  0
 xval:   .db  0

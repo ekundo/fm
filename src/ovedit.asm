@@ -155,8 +155,6 @@ el1:    CALL edraw
         INR  A
         STA  erd
         STA  ewset
-        MVI  A,2                ; пока ждём - можно заставку
-        STA  IDLNX
         MVI  A,4                ; мышь: левая - курсор в клетку щелчка (по
                                 ; подписи - её клавиша), правая -
         CALL GETKM              ; ничего, колесо - стрелки
@@ -164,8 +162,6 @@ el1:    CALL edraw
         CZ   ebar
         LXI  H,eloop
         PUSH H
-        CPI  0FDh
-        JZ   esav
         CPI  0FEh
         JZ   kclick
         CPI  1Bh
@@ -2672,13 +2668,6 @@ ecl1:   LXI  D,W0
         INX  H
         RET
 
-; После заставки (GETKM -> 0FDh): модуль сдвига строк - заново (заставка
-; легла на его место), экран - весь.
-esav:   MVI  A,M_ESCR
-        CALL OVLOAD
-        JNZ  OVBAD
-        MVI  A,2
-        STA  erd
 ; Копии шапки (HSHD) и экрана (esh) - «ничего не выведено» (они подряд, в
 ; хвосте WBUF), строки 23 и 24.
 ezall:  LXI  H,HSHD
