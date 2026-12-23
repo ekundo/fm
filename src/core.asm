@@ -131,13 +131,12 @@ sth2:   LXI  H,ARGH
         LXI  D,MNOOVL
         JNZ  FAIL
         JMP  stin
-st0:    LDA  FCBO               ; дом - где нашлась FM.OVL: там и FM.SWP, FM.SCR
+st0:    LDA  FCBO               ; дом - где нашлась FM.OVL: там и FM.SWP
         STA  HOME
         STA  WHOME+2            ; метка дома - следующему запуску (окно КД уже WIN:
         LXI  H,'M'*256+'F'      ; OVOPEN звала БДОС)
         SHLD WHOME
         STA  FCBS
-        STA  FCBSCR
         LDA  OSKIND             ; драйвер ОС
         ADI  M_T72-1
         CALL OVLOAD
@@ -751,6 +750,9 @@ STSAVE: LDA  STBUF+2            ; «вернёмся» и параметры - �
         LXI  H,COLORS
         MVI  B,4
         CALL CPYB
+        LXI  H,SAVMK
+        MVI  B,3
+        CALL CPYB
         LXI  H,STBUF
         LXI  D,STREC
         MVI  B,1
@@ -792,7 +794,13 @@ STLOAD: XRA  A
         LXI  D,COLORS
         MVI  B,4
         CALL CPYB
-        LDA  STBUF+2
+        MOV  A,M                ; цвета заставки - если записаны
+        CPI  'Z'
+        JNZ  sl8
+        LXI  D,SAVMK
+        MVI  B,3
+        CALL CPYB
+sl8:    LDA  STBUF+2
         DCR  A
         JNZ  sl9
         STA  STBUF+2            ; признак - долой (A = 0)
@@ -904,7 +912,7 @@ EXIT:   XRA  A                  ; состояние - в подкачку (CO �
 ; Клавиша над панелями: пока ждём - следим за СС (порт 1, разряд 5, 0 -
 ; нажата), как CO 04C1: нажали - подсказка второго набора, отпустили -
 ; первого (если её переключила СС, а не АР2). KMOD - порт 1 на миг клавиши.
-PKEY:   MVI  A,1                ; над панелями: можно FM.SCR (CO A800)
+PKEY:   MVI  A,1                ; над панелями: можно заставку (CO A800)
         CALL IDL0
         MVI  A,1
         CALL MPMODE
@@ -991,8 +999,10 @@ BARSET: .db  1
 
 GETKEY: XRA  A
 GETKM:  PUSH PSW                ; A - режим мыши (3 - список дискет)
-        XRA  A
-        CALL IDL0
+        LDA  IDLNX              ; IDLNX = 2 (ставит правка и просмотр перед
+        CALL IDL0               ; вызовом) - можно заставку; тогда после неё
+        XRA  A                  ; - 0FDh: экран и хвост WBUF (M_ESCR) - заново
+        STA  IDLNX
         POP  PSW
         CALL MPMODE
 gk1:    CALL OS_KEY
@@ -1001,17 +1011,21 @@ gk1:    CALL OS_KEY
         EI
         HLT
         CALL IDLE
+        JC   gk2
         CALL MPOLL
         CPI  0FFh
         RNZ
         JMP  gk1
+gk2:    MVI  A,0FDh
+        RET
 
 ; ==== гашение экрана (CO 04C1-0536, 0498) =======================================
 ; Простой считается в кадрах: шаг «Паузы» - IDLSTP кадров (CO считает
 ; оборотами опроса; на стенде без мыши шаг - около 470 кадров, 9,4 с). Пауза
-; 0 - не гасить. Срок вышел: над панелями (IDLPAN = 1) - заставка C:FM.SCR,
-; если есть; иначе (и в прочих ожиданиях) палитра - в чёрный до клавиши,
-; клавиша съедается, отсчёт - заново.
+; 0 - не гасить. Срок вышел: над панелями (IDLPAN = 1), в правке и просмотре
+; (2) - заставка (накладка M_SAV); в прочих ожиданиях (0) и если заставка не
+; вышла - палитра в чёрный до клавиши. Клавиша съедается, отсчёт - заново.
+; Выход: CY - была заставка при IDLPAN = 2 (экран перерисует вызвавший).
 IDLSTP  EQU  470
 IDL0:   STA  IDLPAN
         LXI  H,0
@@ -1032,12 +1046,31 @@ IDLE:   LDA  PAUSE
         SHLD IDLCNT
         LXI  H,IDLU
         DCR  M
+        STC
+        CMC
         RNZ
         LDA  PAUSE
         MOV  M,A
         LDA  IDLPAN
         ORA  A
-        CNZ  SCRSAV             ; заставка: не вернётся, если нашлась
+        JZ   idl9
+        CALL SAVER
+        JC   idl9
+        PUSH PSW
+        LDA  IDLPAN
+        DCR  A
+        JNZ  idl8
+        POP  PSW                ; над панелями: NZ - экран чистый
+        CNZ  REDRAW
+        ORA  A
+        RET
+idl8:   POP  PSW
+        STC
+        RET
+idl9:   CALL BLANK
+        ORA  A
+        RET
+
 ; Экран - в чёрный до клавиши (CO 04A6, 050E).
 BLANK:  MVI  A,42               ; стенду: 42 - погашен, 43 - снова
         STA  PHASE
@@ -1095,94 +1128,25 @@ BLKON:  MVI  A,1
         HLT
         RET
 IDLPAN: .db  0
+IDLNX:  .db  0
 IDLU:   .db  0
 IDLCNT: .dw  0
 
 ; «0» - «Монит» (CO 0498): заставка или чёрный экран сразу.
-kmon:   CALL SCRSAV
-        CALL BLANK
+kmon:   CALL SAVER
+        JC   kmon1
+        CNZ  REDRAW
+        JMP  MAIN
+kmon1:  CALL BLANK
         JMP  MAIN
 
-; Заставка C:FM.SCR (CO SCRGO 2422): программа как .COM, грузится с 0100 и
-; запускается; выход из неё - JMP 0 или RET, дальше ОС запускает FM заново
-; (как после команды). Нет файла или он больше 255 записей - возврат.
-SCRSAV: CALL USER0
-        LXI  H,FCBSCR           ; открыть на C: с перехватом ошибки диска: T-72,
-        SHLD FFCB               ; не найдя файла, ищет и на A: - без дисковода
-        MVI  A,2                ; там ошибка диска поверх экрана
-        CALL ffone
-        JC   USERBK
-        LXI  D,FCBSCR
-        MVI  C,35
-        CALL BDOS
-        LXI  H,FCBSCR+34        ; записей больше 255 - нет
-        MOV  A,M
-        INX  H
-        ORA  M
-        JNZ  USERBK
-        LDA  FCBSCR+33
-        ORA  A
-        JZ   USERBK
-        LXI  H,FCBSCR+33        ; читать - с начала
-        MVI  M,0
-        INX  H
-        MVI  M,0
-        LXI  H,FCBSCR+32
-        MVI  M,0
-        LXI  H,SCRLDR           ; загрузчик и ФУБ - в конец WBUF: программа
-        LXI  D,SCRLD            ; (до 255 записей) ляжет в 0100-807F
-        MVI  B,SCRLDE-SCRLDR
-        CALL CPYB
-        LXI  H,FCBSCR
-        LXI  D,SFCB
-        MVI  B,36
-        CALL CPYB
-        MVI  A,41               ; стенду: 41 - заставка
-        STA  PHASE
-        MVI  A,1                ; FM потом вернётся, как после команды
-        STA  STBUF+2
-        CALL STSAVE
-        CALL SC_DONE
-        CALL OS_DONE
-        MVI  C,2
-        MVI  E,1Fh
-        CALL BDOS
-        MVI  B,2                ; ОС: после программы - C:FM, команды нет
-        CALL OS_RUN
-        JMP  SCRLD
-FCBSCR: .db  3,'FM      SCR'
-        .ds  24
-
-; Загрузчик заставки (CO scrld.asm): записи - с 0100, буфер - 0080, на
-; стеке 0000 (выход RET - тёплый старт), вход - 0100.
-SCRLDR:
-        PHASE WBUF+2F00h
-SCRLD:  LXI  H,0100h
-sld1:   PUSH H
-        XCHG
-        MVI  C,26
-        CALL BDOSR
-        LXI  D,SFCB
-        MVI  C,20
-        CALL BDOSR
-        POP  H
-        ORA  A
-        JNZ  sld2
-        LXI  D,128
-        DAD  D
-        JMP  sld1
-sld2:   LXI  D,0080h
-        MVI  C,26
-        CALL BDOSR
-        XRA  A
-        STA  0080h
-        LXI  SP,WBUF+3000h
-        LXI  H,0
-        PUSH H
-        JMP  0100h
-SFCB:   .ds  36
-        DEPHASE
-SCRLDE:
+; Заставка - накладка M_SAV в хвосте WBUF (на месте M_ESCR). CY - нет её;
+; иначе - как у неё (ovsav.asm): Z - экран цел, NZ - перерисовать.
+SAVER:  MVI  A,M_SAV
+        CALL OVLOAD
+        STC
+        RNZ
+        JMP  ESCR
 
 ; ==== экран =====================================================================
 ; Экран панелей - в подкачку (записи 128-255) перед просмотром и помощью;
@@ -1373,7 +1337,7 @@ dpsel:  JMP  0
 ; Параметры (хвост строки ПКК в 0080h, ПКК дала их заглавными):
 ;   FM [C:|D:] [/N]
 ; C: или D: (двоеточие можно опустить) - дом FM (ARGH = 3 или 4): там FM.OVL,
-; FM.SWP, FM.SCR; FM нет там - ставится туда. /N - без блиттера ComboLite
+; FM.SWP; FM нет там - ставится туда. /N - без блиттера ComboLite
 ; (ARGN = 1). Непонятное - подсказка и выход.
 ARGS:   LXI  H,0080h
         MOV  B,M

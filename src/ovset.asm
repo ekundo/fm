@@ -358,6 +358,10 @@ tscrc:  .dw  COLBG
         .db  'Фон',0
         .dw  COLFG
         .db  'Символы',0
+        .dw  SAVFG              ; заставка (ovsav.asm): звёзды
+        .db  'Звезды',0
+        .dw  SAVBG              ; и небо
+        .db  'Небо',0
         .dw  PAUSE
         .db  'Пауза',0
         .dw  0
@@ -369,6 +373,10 @@ tscrb:  .dw  COLORS+3            ; подложка панелей
         .db  'Символы',0
         .dw  COLORS              ; фон экрана вне панелей и бордюр, знаки курсора
         .db  'Фон',0
+        .dw  SAVFG
+        .db  'Звезды',0
+        .dw  SAVBG
+        .db  'Небо',0
         .dw  PAUSE
         .db  'Пауза',0
         .dw  0
@@ -377,12 +385,12 @@ snf:    .db  0
 sfld:   .db  3
 srol:   .db  0
 sbuf:   .ds  16
-scl:    .ds  8                  ; начала полей и конец последнего
+scl:    .ds  10                 ; начала полей и конец последнего
 
 ; ---- установка FM ------------------------------------------------------------
 ; FM.OVL этой сборки нашёлся на диске FCBO, а дом FM - ARGH (3 - C:, 4 -
 ; D:). Скопировать оттуда туда FM.COM, FM.OVL, FM.HLP (пользователь 0; чего
-; нет - пропустить) и FM.MNU, FM.EXT, FM.SCR - только если их там ещё нет
+; нет - пропустить) и FM.MNU, FM.EXT - только если их там ещё нет
 ; (свои меню и привязки владельца не затирать). Потом - файлы из списка
 ; FM.ZGR там же, где FM.OVL (как CO.ZGR у CO): редакторы, утилиты. Открыть
 ; FM.OVL дома заново. Экрана ещё нет - сообщения через БДОС. Z - норма;
@@ -402,11 +410,11 @@ finst:  LDA  ARGH
         CALL USER0
         CALL ifmt
         LXI  H,iname
-        MVI  B,6
+        MVI  B,5
 fi1:    PUSH B
         PUSH H
-        MOV  A,B                ; последние три - только если нет
-        CPI  4
+        MOV  A,B                ; последние два - только если нет
+        CPI  3
         SBB  A
         STA  ikeep
         CALL icopy
@@ -719,7 +727,7 @@ izfull: LHLD isp                ; файл списка не влез: его д
         CALL BDOS
         JMP  iz9
 iname:  .db  'FM      COM','FM      OVL','FM      HLP'
-        .db  'FM      MNU','FM      EXT','FM      SCR'
+        .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
 mins:   .db  13,10,'File Manager 0.9-beta',13,10

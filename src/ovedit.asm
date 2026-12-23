@@ -39,13 +39,7 @@ eedit:  XRA  A                  ; не из hex
         STA  HXA
 eed2:   MVI  A,M_ESCR           ; сдвиг строк - модуль в хвосте буфера
         CALL OVLOAD
-        JNZ  OVBAD
-        LXI  H,HSHD             ; копии шапки нет - выведется вся
-        MVI  B,80
-eed3:   MVI  M,0
-        INX  H
-        DCR  B
-        JNZ  eed3
+        JNZ  OVBAD              ; копии шапки и экрана - заново в ezall
         CALL CURREC             ; файл под курсором; строка пользователя - нет
         RZ
         PUSH H
@@ -142,19 +136,7 @@ eed3:   MVI  M,0
         MVI  A,1
         STA  ewset
         CALL emkhd
-        LXI  H,esh              ; копия экрана - «ничего не выведено»
-        LXI  B,ERW*80
-ei0:    MVI  M,0
-        INX  H
-        DCX  B
-        MOV  A,B
-        ORA  C
-        JNZ  ei0
-        CALL CURHIDE
-        CALL erow23
-        LXI  H,tebar
-        LXI  D,1800h
-        CALL BARDRW
+        CALL ezall
         LDA  HXA                ; из hex - курсор на его место
         ORA  A
         CNZ  ejump
@@ -173,6 +155,8 @@ el1:    CALL edraw
         INR  A
         STA  erd
         STA  ewset
+        MVI  A,2                ; пока ждём - можно заставку
+        STA  IDLNX
         MVI  A,4                ; мышь: левая - курсор в клетку щелчка (по
                                 ; подписи - её клавиша), правая -
         CALL GETKM              ; ничего, колесо - стрелки
@@ -180,6 +164,8 @@ el1:    CALL edraw
         CZ   ebar
         LXI  H,eloop
         PUSH H
+        CPI  0FDh
+        JZ   esav
         CPI  0FEh
         JZ   kclick
         CPI  1Bh
@@ -2685,6 +2671,29 @@ ecl1:   LXI  D,W0
         JNZ  ecl1
         INX  H
         RET
+
+; После заставки (GETKM -> 0FDh): модуль сдвига строк - заново (заставка
+; легла на его место), экран - весь.
+esav:   MVI  A,M_ESCR
+        CALL OVLOAD
+        JNZ  OVBAD
+        MVI  A,2
+        STA  erd
+; Копии шапки (HSHD) и экрана (esh) - «ничего не выведено» (они подряд, в
+; хвосте WBUF), строки 23 и 24.
+ezall:  LXI  H,HSHD
+        LXI  B,WBUFEND-HSHD
+ei0:    MVI  M,0
+        INX  H
+        DCX  B
+        MOV  A,B
+        ORA  C
+        JNZ  ei0
+        CALL CURHIDE
+        CALL erow23
+        LXI  H,tebar
+        LXI  D,1800h
+        JMP  BARDRW
 
 ; Перерисовка: erd = 2 - всё, 1 - строка курсора; шапка - всегда.
 edraw:  CALL ehead

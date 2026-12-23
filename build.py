@@ -23,7 +23,7 @@ ASM = os.path.join(FM, 'tools', 'asm8080.py')
 # от 10) собираются после ядра и видят его имена: out/core.sym (имена ядра с
 # заглавной буквы строками EQU). Свои метки у накладок - со строчной буквы.
 # поставка: что FM ставит себе в дом (ovset.asm, finst) и что идёт на дискету
-DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT', 'FM.SCR']
+DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT']
 
 MODULES = [
     (1, 'os-t72.asm', 0x3440, 0x2C0),
@@ -39,6 +39,7 @@ MODULES = [
     (16, 'ovedit.asm', 0x4000, 0x2000),
     (17, 'ovdisk.asm', 0x4000, 0x2000),
     (18, 'edscr.asm', 0x9400, 0x470),
+    (19, 'ovsav.asm', 0x9400, 0x470),
 ]
 
 
@@ -96,9 +97,6 @@ def main():
         t = open(os.path.join(FM, 'doc', n + '.txt'), encoding='utf-8').read()
         t = t.replace('\n', '\r\n').encode('koi8-r') + b'\x1a'
         open(os.path.join(OUT, n), 'wb').write(t + b'\x1a' * (-len(t) % 128))
-    # заставка: звёздное небо (scr/stars.asm), FM запускает её как C:FM.SCR
-    asm(os.path.join('..', 'scr', 'stars.asm'), os.path.join(OUT, 'stars.bin'))
-    shutil.copy(os.path.join(OUT, 'stars.bin'), os.path.join(OUT, 'FM.SCR'))
     # дискета поставки: все файлы FM на дискете 800 КБ. Загрузочная: на
     # системных дорожках - T-72 hx (дисководы, НЖМД, два квазидиска; с
     # таблицей оборудования FFC9, без неё FM не видит НЖМД), описатель - с

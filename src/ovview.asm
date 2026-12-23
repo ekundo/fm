@@ -240,12 +240,16 @@ vst1:   LXI  H,0                ; всё - с начала
         CALL vdraw
 ; ---- клавиши (CO 2F64) -----------------------------------------------------------
 vloop:  CALL SC_SHOW
+        MVI  A,2                ; пока ждём - можно заставку
+        STA  IDLNX
         MVI  A,3                ; мышь: левая - подпись нижней строки (в
         CALL GETKM              ; тексте - ничего), правая - АР2
         CPI  0FEh
         CZ   vmbar
         LXI  H,vloop
         PUSH H
+        CPI  0FDh
+        JZ   vsav
         CPI  04h                ; F5 - текст / hex
         JZ   khex
         MOV  B,A
@@ -578,6 +582,21 @@ vexit:  POP  H                  ; мимо vloop
         CALL oclrv
         CALL ESCR+3             ; сдвиг экрана - снова FFh
         JMP  SCBACK
+
+; После заставки (GETKM -> 0FDh): модуль сдвига строк - заново (заставка
+; легла на его место), экран - весь.
+vsav:   MVI  A,M_ESCR
+        CALL OVLOAD
+        JNZ  OVBAD
+        LXI  H,vhsd             ; копии шапки нет - выведется вся
+        MVI  B,80
+vsv1:   MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  vsv1
+        CALL oclr23
+        CALL vbar
+        JMP  vdraw
 
 ; ==== печать (CO 2F91, 31DC, 3099, 30E9, 30D5, 31F1) ============================
 ; Режим - меню в строке 23 (CO 3690): 1 - как есть, 2 - в набор 8, 3 -
