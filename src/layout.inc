@@ -69,6 +69,13 @@ R_BAR   EQU  5                  ; нижняя строка подсказки
 R_MSG   EQU  6                  ; сообщение, вопрос
 R_CMD   EQU  7                  ; командная строка
 R_CLK   EQU  10                 ; часы (за COLORS: 015E-0160)
+CLDAT   EQU  0161h              ; данные часов в ядре, до KOI866 (0180h)
+cltx    EQU  CLDAT              ; 11 байт в канал
+clfr    EQU  CLDAT+11
+clrb    EQU  CLDAT+12           ; 7 байт ответа
+clkh     EQU  CLDAT+19
+clkm     EQU  CLDAT+20
+cltxt   EQU  CLDAT+23           ; ' 00:00',0 - до 017Fh
 
 ; ---- драйвер ОС: таблица входов в начале OSDRV -------------------------------
 OS_INIT EQU  OSDRV+0            ; подготовить (запомнить, что потом вернуть)

@@ -820,11 +820,15 @@ hfillk: LDA  hfill
         MOV  B,A
         INR  A
         STA  hfill              ; hmkrow смотрит, что уже дочитано
-        MOV  A,B
-        CPI  NROWS
+        MOV  A,B                ; рисуется только дочитанное: метка - с
+        MVI  C,5                ; колонки 5, каталог - с 30 (файлы, занято);
+        CPI  NROWS              ; номер и метку не трогаем - не мигают
         JC   hfk0
         SUI  NROWS
+        MVI  C,30
 hfk0:   STA  hrow
+        MOV  A,C
+        STA  hdco
         CALL hmkrow
         LDA  hcur               ; ролью курсора, если он на ней
         DCR  A
@@ -834,21 +838,30 @@ hfk0:   STA  hrow
         MVI  B,R_NORM
         JNZ  hfk1
         MVI  B,R_CURS
-hfk1:   CALL hdrow
+hfk1:   LDA  hdco
+        CALL hdrowc
         CALL SC_SHOW
         JMP  hfillk
 
-; Строка hrow - ролью B.
-hdrow:  LDA  hrow
+; Строка hrow - ролью B; hdrowc - с колонки A строки.
+hdrow:  XRA  A
+hdrowc: STA  hdco
+        LDA  hrow
         CALL hraddr
+        LDA  hdco
+        MOV  E,A
+        MVI  D,0
+        DAD  D
         LDA  hrow
         ADI  2
         MOV  D,A
         LDA  PCOL
         INR  A
+        ADD  E
         MOV  E,A
         MOV  A,B
         JMP  SC_PUTS
+hdco:   .db  0
 hplain: LDA  hcur
         DCR  A
         STA  hrow

@@ -15,9 +15,9 @@ CLOCK:  LXI  H,clfr
         RNZ
         CALL clask
         LXI  H,cltxt+1
-        LDA  clh
+        LDA  clkh
         CALL cl2d
-        LDA  clm
+        LDA  clkm
         CALL cl2d
         LXI  D,74               ; строка 0, колонка 74
         LXI  H,cltxt
@@ -101,10 +101,4 @@ clw1:   IN   2Dh
         RET
 clw2:   IN   28h                ; для clrx - байт; для места - не важно
         RET
-cltx:   .db  'AT*CL',13,0A5h,0E1h,19h,0,0FAh
-clfr:   .db  1                  ; кадров до запроса
-clrb:   .db  0,0,0,0,0,0,0      ; номер, код, длина, статус, год, месяц, число
-clh:    .db  0
-clm:    .db  0
-        .db  0,0                ; секунды, день недели
-cltxt:  .db  ' 00:00',0
+; данные часов - в ядре (CLDAT, layout.inc): драйверу экрана место дорого
