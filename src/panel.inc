@@ -589,6 +589,8 @@ hd8:    CALL hdcpy
         CALL NUMT
         MVI  M,'K'
         INX  H
+        LXI  D,TFRE2            ; « свободно»
+        CALL hdcpy
         LDA  PCOL               ; пробелы до ширины
         ORA  A
         MVI  A,(LBUF+40) & 0FFh
@@ -628,7 +630,8 @@ HDZ:    .db  0
 TFIL:   .db  ' файл',0
 TFA:    .db  'а',0
 TFOV:   .db  'ов',0
-TFREE:  .db  ', свободно ',0
+TFREE:  .db  ', ',0
+TFRE2:  .db  ' свободно',0
 ; C -> HL без ведущих нулей.
 hdnum:  MOV  E,C
         MVI  D,0

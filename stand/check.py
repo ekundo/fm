@@ -563,7 +563,7 @@ SCEN = [
     S('menu-frame', [(0, '2')], [(2, '║G) Графика'), (21, '║                                      ║')],
       files={'FM.MNU': MNU2}, wait=150),
     S('menu-mouse', [(0, '2'), (150, 'm:265:230:0'), (0, 'm:265:230:1'), (0, 'm:265:230:0')],
-      [(0, 'Меню / ГРАФИКА'), (2, 'P) Просмотр картинок')], files={'FM.MNU': MNU2}, wait=150),
+      [(0, 'Меню / ГРАФИКА'), (2, 'Просмотр картинок')], files={'FM.MNU': MNU2}, wait=150),  # «P)» под стрелкой блиттера
     S('menu-sec', [(0, '2'), (150, 'G')], [(0, 'Меню / ГРАФИКА'), (2, 'P) Просмотр картинок'), (3, 'V) Еще глубже')],
       absent=[(None, 'S) Файлом')], files={'FM.MNU': ('G) Графика\r\n>ГРАФИКА\r\nS) Файлом\r\n>SUB\r\nN) Нет\r\n>NOPE\r\n0) Возврат\r\n'
            '[ГРАФИКА]\r\nP) Просмотр картинок\r\nX:PICVIEW !.!\r\nV) Еще глубже\r\n>ВНУТРИ\r\n0) Назад\r\n'
@@ -712,11 +712,11 @@ SCEN = [
     # из чужих блоков, --fsck); копии нет. Текст ОС ложится на панели - junk
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 7 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, ', свободно ')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
+      [(None, 'K свободно')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:30000]}, junk=True,
       os_=('t72',), wait=150, c_home=True, noblit=True),
     S('ovl-del', [(0, 'Down')] + [(10, 'Down')] * 9 + [(30, '8'), (60, 'Left'), (40, 'Return'), (300, 'Home'),
                   (30, ss('5')), (60, 'X'), (10, 'Return'), (60, 'C'), (40, 'Return'), (250, '3'), (150, 'Escape')],
-      [(None, ', свободно ')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
+      [(None, 'K свободно')], absent=[(None, 'X        TXT')], files={'A.TXT': LONG[:20000]}, junk=True,
       os_=('rds',), wait=150, c_home=True, noblit=True),
     # копия на границах размеров: C: -> D: (прямо, стеком), C: -> A: (БДОС),
     # A: -> C:, D: -> C:; каждая копия - байт в байт (--fsck)
@@ -964,8 +964,8 @@ SCEN = [
       [(0, 'A: 1 файл,'), (3, '║║B        COM'), (1, '╗╔══════════════════════════════ 0000 ══╗')],
       hdd=True, c=False, bfdd='blank', vfd=True, wait=300, os_=('t72',)),
     # часы платы (запрос TIME раз в 2 с): «ЧЧ:ММ» в строке 0 справа, шапка правой - 34 знака
-    S('clock', [], [(0, ' 12:34'), (0, 'A: 1 файл, свободно 776K')], hdd=True, vfd=True, rtc='12:34:56', c=False),
-    S('clock-blit', [], [(0, ' 12:34'), (0, 'A: 1 файл, свободно 776K')], hdd=True, vfd=True, rtc='12:34:56',
+    S('clock', [], [(0, ' 12:34'), (0, 'A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56', c=False),
+    S('clock-blit', [], [(0, ' 12:34'), (0, 'A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56',
       c=False, fblit=True),
     # плата не знает времени (VS_NOTIME) - угол пуст
     S('clock-notime', [], [(0, 'A: 1 файл,')], absent=[(0, ':0')], hdd=True, vfd=True, rtc='none', c=False),

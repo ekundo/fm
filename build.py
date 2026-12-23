@@ -18,6 +18,8 @@ FM = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(FM, 'src')
 OUT = os.path.join(FM, 'out')
 ASM = os.path.join(FM, 'tools', 'asm8080.py')
+sys.path.insert(0, os.path.join(FM, 'tools'))
+import hlpjust                  # noqa: E402
 
 # номер, исходник, место (адрес загрузки) и сколько там байт. Накладки (номер
 # от 10) собираются после ядра и видят его имена: out/core.sym (имена ядра с
@@ -95,6 +97,8 @@ def main():
     # текстовые файлы поставки: UTF-8 в doc/ -> КОИ-8, ВК ПС, 1Ah до записи
     for n in ('FM.HLP', 'FM.MNU', 'FM.EXT', 'FM.ZGR'):
         t = open(os.path.join(FM, 'doc', n + '.txt'), encoding='utf-8').read()
+        if n == 'FM.HLP':               # абзацы - по обоим краям (tools/hlpjust.py)
+            t = hlpjust.run(t)
         t = t.replace('\n', '\r\n').encode('koi8-r') + b'\x1a'
         open(os.path.join(OUT, n), 'wb').write(t + b'\x1a' * (-len(t) % 128))
     # дискета поставки: все файлы FM на дискете 800 КБ. Загрузочная: на

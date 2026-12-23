@@ -157,6 +157,8 @@ ss0:    SHLD stab
         MOV  A,C
         STA  snf
         STA  sfld               ; выбрано последнее - «Пауза», как у CO
+        MVI  A,1                ; в первый раз - все поля
+        STA  sall
 ss1:    MVI  A,3
         STA  ocx
         MVI  C,1
@@ -212,10 +214,27 @@ ss4:    MOV  A,M
         DAD  B
         LDA  ocx
         MOV  M,A
-        LXI  H,sbuf
+        LDA  sall               ; потом - только прежнее и новое выбранное:
+        ORA  A                  ; вся строка не успевает за кадр, и луч
+        JNZ  ss2d               ; застаёт нетронутые поля недорисованными
+        LDA  sfld
+        CMP  C
+        JZ   ss2d
+        LDA  sold
+        CMP  C
+        JZ   ss2d
+        XCHG                    ; HL - конец подписи: колонку - за поле
+        MOV  A,L
+        SUI  sbuf & 0FFh
+        MOV  B,A
+        LDA  ocx
+        ADD  B
+        STA  ocx
+        JMP  ss2e
+ss2d:   LXI  H,sbuf
         LDA  srol
         CALL oputr
-        POP  B
+ss2e:   POP  B
         INR  C
         LDA  snf
         CMP  C
@@ -225,6 +244,10 @@ ss4:    MOV  A,M
         DAD  B
         LDA  ocx
         MOV  M,A
+        XRA  A
+        STA  sall
+        LDA  sfld
+        STA  sold
         LDA  SCKIND             ; цвета - сразу
         CPI  2
         JNZ  ssc
@@ -384,6 +407,8 @@ stab:   .dw  0
 snf:    .db  0
 sfld:   .db  3
 srol:   .db  0
+sall:   .db  0
+sold:   .db  0
 sbuf:   .ds  16
 scl:    .ds  10                 ; начала полей и конец последнего
 
