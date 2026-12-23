@@ -38,7 +38,7 @@ MODULES = [
     (15, 'ovkeys.asm', 0x4000, 0x2000),
     (16, 'ovedit.asm', 0x4000, 0x2000),
     (17, 'ovdisk.asm', 0x4000, 0x2000),
-    (18, 'edscr.asm', 0x95C0, 0x280),
+    (18, 'edscr.asm', 0x9400, 0x470),
 ]
 
 

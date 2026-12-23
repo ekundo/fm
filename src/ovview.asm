@@ -32,7 +32,7 @@ ROWD    EQU  23
 
 CBUF    EQU  WBUF               ; 8 записей файла
 VCP     EQU  WBUF+400h          ; начала строк 1, 17, 33... по 3 байта
-VCPMAX  EQU  (WBUFEND-VCP)/3
+VCPMAX  EQU  (ESCR-VCP)/3       ; за ними - модуль сдвига строк (M_ESCR)
 VROWS   EQU  22
 VROW0   EQU  1                  ; первая строка текста на экране
 
@@ -176,7 +176,10 @@ vv4:    STAX D
         LDA  vprm
         ORA  A
         JNZ  vpfile
-vstart: CALL CURHIDE
+vstart: MVI  A,M_ESCR           ; сдвиг строк - модуль в хвосте буфера
+        CALL OVLOAD
+        JNZ  OVBAD
+        CALL CURHIDE
         LXI  H,vhsd             ; копии шапки нет - выведется вся
         MVI  B,80
 vst9:   MVI  M,0
@@ -278,8 +281,8 @@ vloop:  CALL SC_SHOW
         JZ   kf3
         RET                     ; прочие - ничего
 
-; Ф1, Ф4 - на строку. CO двигает видеопамять окна; FM так же, если
-; рисует процессор и конца файла на экране нет, иначе - окно заново.
+; Ф1, Ф4 - на строку. CO двигает видеопамять окна; FM - сдвигом экрана,
+; если конца файла на экране нет, иначе - окно заново.
 kf1:    LHLD vtop               ; Ф1: на строку вверх
         DCX  H
         MOV  A,H
@@ -290,7 +293,7 @@ kf1:    LHLD vtop               ; Ф1: на строку вверх
         JNZ  vdraw
         LHLD vtop
         CALL vseek
-        XRA  A
+        MVI  A,2
         CALL vscrl
         MVI  A,VROW0
         JMP  vone
@@ -325,89 +328,17 @@ von1:   LDA  vbase
         LXI  H,vlb
         MVI  A,R_NORM
         JMP  SC_PUTS
-; Z - можно двигать: драйвер процессорный, конца на экране нет.
+; Z - можно двигать: конца на экране нет.
 vfast:  LDA  veof
         ORA  A
-        RNZ
-        LDA  SCKIND
-        CPI  1
         RET
 
-; Сдвиг окна на строку: A=1 - вверх (Ф4), 0 - вниз (Ф1). Строки экрана
-; 1..22 - линии F5h..1Ah; колонки vbase.. - целые байты плана (80 знаков -
-; 30 байт). Строка, которая
-; освободилась, остаётся старой: её затрёт vone.
-vscrl:  STA  vsdir
-        CALL SC_DONE            ; у процессорного драйвера - убрать указатель
-        LDA  vbase              ; первый байт: (3*vbase + 8) / 8
-        MOV  B,A
-        ADD  A
-        ADD  B
-        ADI  8
-        RRC
-        RRC
-        RRC
-        ANI  1Fh
-        MOV  C,A
-        LDA  vwid               ; байтов: 3*vwid / 8
-        MOV  B,A
-        ADD  A
-        ADD  B
-        RRC
-        RRC
-        RRC
-        ANI  1Fh
-        MOV  B,A
-vsc1:   PUSH B
-        MVI  A,0C0h
-        ADD  C
-        CALL vscol
-        POP  B
-        PUSH B
-        MVI  A,0A0h
-        ADD  C
-        CALL vscol
-        POP  B
-        INR  C
-        DCR  B
-        JNZ  vsc1
-        RET
-; Столбец байтов A (страница плана): 210 линий на 10 вверх или вниз. Под
-; окном КД - экран, поэтому прерывания закрыты на столбец (~15 тыс. тактов).
-vscol:  MOV  H,A
-        MOV  D,A
-        CALL OS_WOFF
-        LDA  vsdir
-        ORA  A
-        MVI  B,105
-        JZ   vsc4
-        MVI  L,0F5h
-        MVI  E,0EBh
-vsc3:   LDAX D
-        MOV  M,A
-        DCR  L
-        DCR  E
-        LDAX D
-        MOV  M,A
-        DCR  L
-        DCR  E
-        DCR  B
-        JNZ  vsc3
-        JMP  OS_WON
-vsc4:   MVI  L,1Ah
-        MVI  E,24h
-vsc5:   LDAX D
-        MOV  M,A
-        INR  L
-        INR  E
-        LDAX D
-        MOV  M,A
-        INR  L
-        INR  E
-        DCR  B
-        JNZ  vsc5
-        JMP  OS_WON
-vsdir:  .db  0
+; Сдвиг окна на строку: A=1 - вверх (Ф4), 2 - вниз (Ф1). Модуль M_ESCR (как
+; у правки): без блиттера - портом 3, шапка и подвал не мигают; с блиттером
+; - COPY. Строка, которая освободилась, - фоном: её выведет vone.
+vscrl:  MVI  C,0
+        MVI  B,VROWS-1
+        JMP  ESCR
 kdn:    LDA  veof               ; ↓: страница вперёд (нижняя - верхней)
         ORA  A
         RNZ
@@ -645,6 +576,7 @@ vexit:  POP  H                  ; мимо vloop
         MVI  C,26
         CALL BDOS
         CALL oclrv
+        CALL ESCR+3             ; сдвиг экрана - снова FFh
         JMP  SCBACK
 
 ; ==== печать (CO 2F91, 31DC, 3099, 30E9, 30D5, 31F1) ============================
