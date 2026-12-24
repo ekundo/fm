@@ -98,7 +98,7 @@ class S:
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
-                 noblit=False, fblit=False, badsum=(), trap=None, neg=(), ptr=None,
+                 noblit=False, fblit=False, rds_first=False, badsum=(), trap=None, neg=(), ptr=None,
                  aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=()):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
@@ -137,6 +137,7 @@ class S:
         self.kept = kept or {}              # {файл: байты} - цел после прогона (сверка без --fsck)
         if fault:
             self.noblit = True
+        self.rds_first = rds_first          # RDS.SYS на C: заранее, как в выпуске
         self.badsum = badsum                # файлы C: с неверными суммами секторов
         self.fblit = fblit                  # всегда с блиттером, как при --blit
                                             # от записи, текст ОС кадр VGA не читает
@@ -710,7 +711,7 @@ SCEN = [
     *[S('rds-t72' + x, [(0, 'Escape'), (60, '0'), (60, 'Y'), (180, 'R'), (20, 'D'), (20, 'S'), (20, 'Return'),
                         (940, 'O'), (20, 'S'), (20, 'Return'), (780, '5')], [(24, '1Помощь'), (23, 'C>C:=>A:')],
         files={'A.TXT': LINES, 'RDS.COM': open(os.path.join(FM, 'base', 'rds310.rom'), 'rb').read()},
-        os_=('t72',), wait=100, fblit=b, junk=True) for x, b in (('', False), ('-b', True))],
+        os_=('t72',), wait=100, fblit=b, junk=True, rds_first=True) for x, b in (('', False), ('-b', True))],
     # экран T-72 прокручен (сдвиг не FFh) - FM ставит свой, шапка в строке 0
     S('rerun-scr', [(0, '0'), (40, 'Y'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
                     (120, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (120, 'F'), (20, 'M'), (20, 'Return')],
@@ -874,7 +875,7 @@ SCEN = [
     S('copy', [(0, '5'), (100, 'Return'), (60, 'Return')], [(0, 'A: 33 файла,'), (2, '║║A        TXT')],
       files={'A.TXT': LINES}, wait=250),
     # по ходу копии - номер из скольких, градусник всей копии, процент, имя
-    S('copy-prog', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копия   1 из   1 C:=>A: '), (23, '% A.TXT')],
+    S('copy-prog', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копия   1 из   1 C:=>A: A.TXT  '), (23, '%'), (23, '░ K-8')],
       absent=[(23, '  0%'), (23, '100%')], files={'A.TXT': MID + MID}, wait=170, os_=('t72',), touch=('A:0:A.TXT',)),
     S('copy-prog2', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копия   1 из   1 C:=>A: '), (23, '%')],
       files={'A.TXT': MID400}, wait=120, touch=('A:0:A.TXT',)),
@@ -1286,7 +1287,7 @@ SCEN = [
       [(5, '0003│')], absent=[(23, 'скопирована')], hdd=True, wait=30, c=False),
     # по ходу - процент сделанного
     S('hdd-copyp', [(0, 'Return'), (150, 'Down'), (20, '5'), (30, '1'), (10, 'Return'), (30, 'Y')],
-      [(23, 'Копия 0002 на 0001 '), (23, '%')], absent=[(23, '  0%'), (23, '100%')], hdd=True, wait=300, c=False),
+      [(23, 'Копия 0002 на 0001, дорожка '), (23, ' из 157 '), (23, '%'), (23, '░ K-8')], absent=[(23, '  0%'), (23, '100%')], hdd=True, wait=300, c=False),
     # с блиттером: буфер копии не должен заходить на его кольцо (A000h) - иначе
     # копия стоит на 0%
     S('hdd-copy-b', [(0, 'Return'), (150, 'Down'), (20, '5'), (30, '1'), (10, 'Return'), (30, 'Y'), (1500, 'Escape')],
@@ -1349,7 +1350,7 @@ SCEN = [
     # посреди копии: ход - дорожками, как у дисковода (было « Копия 24 из  66» - порции по 12 КБ)
     S('dcopy-prog', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '2'), (10, 'Return'),
                      (200, 'Tab'), (60, ss('3')), (60, 'Y')],
-      [(23, 'Дорожка '), (23, ' из 157 '), (23, '%')], absent=[(23, 'Копия'), (23, '  0%'), (23, '100%')],
+      [(23, 'Копия A: на B:, дорожка '), (23, ' из 157 '), (23, '%'), (23, '░ K-8')], absent=[(23, '  0%'), (23, '100%')],
       hdd=True, c=False, wait=200),
     # СС+3 между двумя дисководами: A: на пустую B: дорожками BIOS, B: после -
     # байт в байт A: (вместе со системными дорожками)
@@ -1434,6 +1435,9 @@ SCEN = [
     S('hdd-cp', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')],
       [(0, 'A: 5 файлов,')], files=SZ, hdd=True, strict=True, wait=900),
     S('hdd-bar', [(0, 'Escape')], [(24, '7Поиск'), (24, '9Файл')], absent=[(24, 'Запись'), (24, 'ПросК7'), (24, 'Hdd')], hdd=True),
+    # посреди поиска: текст слева, процент и градусник - у правого края
+    S('hdd-findp', [(0, ss('7')), (60, 'A'), (20, 'Return')],
+      [(23, 'Поиск 000'), (23, ' АР2 - стоп  '), (23, '% '), (23, '░ K-8')], hdd=True, wait=-7, os_=('t72',)),
     S('hdd-find', [(0, ss('7')), (60, 'A'), (20, 'Return')],
       [(23, 'Найдено 2'), (2, '0001│A       .TXT│ПРОВЕРКА'), (3, '0003│A       .TXT')], hdd=True, wait=200),
     # ВК на находке: панель C: уходит на A: с этой дискетой, курсор на файле
@@ -1706,6 +1710,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--mouse', m]
     if osn == 'rds':
         cmd += ['--hold', '6']
+    if sc.rds_first:
+        cmd += ['--rds-first']
     fenv = {}
     if sc.fault:
         fr, tt = [], READY[osn]

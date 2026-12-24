@@ -94,6 +94,8 @@ def main():
     ap.add_argument('prog')
     ap.add_argument('--file', action='append', default=[])
     ap.add_argument('--keys', default='')
+    ap.add_argument('--rds-first', action='store_true',
+                    help='T-72 на квазидиске, где RDS уже была (её RDS.SYS в блоках 180-195 на месте)')
     ap.add_argument('--hold', type=int, default=0,
                     help='держать каждую клавишу N кадров (0 - как робот: 2 кадра)')
     ap.add_argument('--shot', type=int, action='append', default=[])
@@ -133,7 +135,7 @@ def main():
     d = a.out or tempfile.mkdtemp(prefix='fmstand-')
     os.makedirs(os.path.join(d, 'out'), exist_ok=True)
     edd = os.path.join(d, 'e.edd')
-    shutil.copy(a.cedd or (rdsbase() if a.os == 'rds' else os.path.join(BASE, 'co-t72.edd')), edd)
+    shutil.copy(a.cedd or (rdsbase() if a.os == 'rds' or a.rds_first else os.path.join(BASE, 'co-t72.edd')), edd)
     shutil.copy(a.afdd or os.path.join(BASE, 'co-t72.fdd'), os.path.join(d, 'a.fdd'))
     # SAVEASM.COM - место под рост FM.OVL (на 2026-12-21 338 записей)
     for n in ('CO.SCR', 'RUND.COM', 'MEDIT.COM', 'MEDIT.HLP', 'VDE.COM', 'VDE.QRF',
@@ -142,7 +144,7 @@ def main():
             break
         subprocess.run([sys.executable, KDIMG, 'del', edd, n],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if a.os == 'rds':                   # RDS.COM занимает 14 КБ: место под большие файлы сценариев
+    if a.os == 'rds' or a.rds_first:    # RDS.COM занимает 14 КБ: место под большие файлы сценариев
         # и под распаковку RDS.SYS (LONG - 42 КБ; FM.OVL на 2026-12-22 - 346 записей)
         for n in ('KOD.COM', 'HDIR.COM', 'SAVEBAS.COM', 'SAVEDOS.COM', 'SID.COM'):
             subprocess.run([sys.executable, KDIMG, 'del', edd, n],

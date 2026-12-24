@@ -369,9 +369,9 @@ hcnext: LXI  D,512
         POP  H
         DCR  C
         RET
-; Строка 23: « Копия 0001 на 0003» и градусник с колонки 27 (ovprog.inc).
+; Строка 23: « Копия 0001 на 0003, дорожка NNN из 157» и градусник справа (ovprog.inc).
 ; HL - сколько секторов осталось. Текст - один раз, поверх прежней строки
-; (хвост - пробелами), потом - только новые клетки и число.
+; (хвост - пробелами), потом - только новые клетки и числа. Дорожка - 10 секторов.
 hcprog: XCHG                    ; сделано = 1570 - осталось
         LXI  H,1570
         MOV  A,L
@@ -383,7 +383,7 @@ hcprog: XCHG                    ; сделано = 1570 - осталось
         PUSH H
         LDA  hpcol
         ORA  A
-        JNZ  hpc0
+        JNZ  hpc1
         INR  A
         STA  hpcol
         MVI  A,3
@@ -395,11 +395,32 @@ hcprog: XCHG                    ; сделано = 1570 - осталось
         LXI  H,tcp9
         CALL oputs
         CALL hputw
+        LXI  H,tcp10
+        CALL oputs
+        MVI  A,HPTRK+3
+        STA  ocx
+        LXI  H,tcp11
+        CALL oputs
         LDA  ocx
         CALL oclrf
-        MVI  A,27
         CALL pbinit
-hpc0:   POP  H
+hpc1:   MVI  A,HPTRK            ; дорожка: сделано / 10
+        STA  ocx
+        POP  H
+        PUSH H
+        LXI  D,-10
+        LXI  B,-1
+hpc2:   INX  B
+        DAD  D
+        JC   hpc2
+        MOV  D,B
+        MOV  E,C
+        LXI  H,hnbuf
+        CALL NUM3
+        MVI  M,0
+        LXI  H,hnbuf
+        CALL oputs
+        POP  H
         LXI  D,1570
         JMP  pbset
 ; Строка приёмника на странице - заново (метка и каталог), если она видна.
@@ -539,6 +560,9 @@ tcp6:   .db  ' Дискета скопирована',0
 tcp7:   .db  ' Копия прервана: дискета-приемник испорчена',0
 tcp8:   .db  ' Копия ',0
 tcp9:   .db  ' на ',0
+tcp10:  .db  ', дорожка ',0
+tcp11:  .db  ' из 157',0
+HPTRK   EQU  32                 ; колонка номера дорожки
 hpcol:  .db  0
 tcpbad: .db  ' Нет такой дискеты',0
 tcerr:  .db  ' Ошибка НЖМД',0

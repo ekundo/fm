@@ -218,8 +218,8 @@ hxm2:   INX  H
 hxm3:   POP  H
         RET
 
-; Строка 23 во время поиска: « Поиск 0012 из 0150», градусник с колонки 27
-; (ovprog.inc), «АР2 - стоп». Текст - один раз (hpfl), потом - номер и
+; Строка 23 во время поиска: « Поиск 0012 из 0150 АР2 - стоп», градусник
+; справа (ovprog.inc). Текст - один раз (hpfl), потом - номер и
 ; новые клетки: перепечатанный текст мигает, когда луч застаёт его.
 hprog:  LHLD hno
         LXI  D,hpno
@@ -240,14 +240,11 @@ hprog:  LHLD hno
         CALL oputs
         LXI  H,tpof
         CALL oputs
-        LDA  ocx
-        CALL oclrf
-        MVI  A,27
-        CALL pbinit
-        MVI  A,52
-        STA  ocx
         LXI  H,tstop
         CALL oputs
+        LDA  ocx
+        CALL oclrf
+        CALL pbinit
         JMP  hfpg2
 hfpg1:  MVI  A,10
         STA  ocx

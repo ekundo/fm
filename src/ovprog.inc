@@ -1,13 +1,16 @@
 ; Градусник прогресса в строке диалогов (ROWD) - один на все долгие дела
 ; (копия файлов, копия дискеты, копия и очистка дискеты НЖМД, поиск по НЖМД):
-; с колонки pbcol PBW клеток (сделанное - пробелы ролью курсора, остальное -
-; ░), за ним « NNN%». Дорисовываются только новые клетки и число:
+; у правого края, перед меткой кодировки (76), PBW клеток (сделанное - пробелы
+; ролью курсора, остальное - ░), перед ним « NNN%». Текст дела - слева, до
+; колонки PBTXT. Дорисовываются только новые клетки и число:
 ; перепечатанный текст мигает, когда луч застаёт его на полпути.
-; pbinit: A - колонка; пустой градусник и «  0%».
+; pbinit: пустой градусник и «  0%».
 ; pbset: HL - сделано, DE - всего (16 разрядов); A - процент.
 ; Подключается в накладку с ovui.inc (oputs, oputr, ocx).
 PBW     EQU  20
-pbinit: STA  pbcol
+PBCOL   EQU  75-PBW
+PBTXT   EQU  PBCOL-6            ; « NNN%» и пробел
+pbinit: MVI  A,PBCOL
         STA  ocx
         XRA  A
         STA  pbn
@@ -29,7 +32,7 @@ pbs2:   LDA  pbn                ; от прежних - до B
         MOV  C,A
         INR  A
         STA  pbn
-        LDA  pbcol
+        MVI  A,PBCOL
         ADD  C
         STA  ocx
         PUSH B
@@ -45,8 +48,7 @@ pbpct:  LXI  H,pbpc             ; тот же процент - не трогат
         MOV  M,A
         MOV  E,A
         MVI  D,0
-        LDA  pbcol
-        ADI  PBW
+        MVI  A,PBTXT
         STA  ocx
         LXI  H,pbnb+1
         CALL NUM3
@@ -113,7 +115,6 @@ pbd3:   PUSH PSW
         JMP  pbd3
 pbd4:   POP  PSW
         RET
-pbcol:  .db  0
 pbn:    .db  0
 pbpc:   .db  0
 pbsp:   .db  ' ',0

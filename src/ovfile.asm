@@ -486,7 +486,7 @@ okszi:  .db  0
 ocur:   .db  0
 
 ; Строка копии (у CO 10A5 - «Копируется NNN-й файл X:=>Y:»): «Копия NNN из
-; MMM X:=>Y:», градусник всей копии с колонки 27, процент, имя файла.
+; MMM X:=>Y: ИМЯ.ТИП», справа - процент и градусник всей копии (ovprog.inc).
 ohead:  MVI  A,3
         STA  ocx
         STA  ohon
@@ -509,7 +509,6 @@ ohead:  MVI  A,3
         CALL oputs
         LDA  ocx
         CALL oclrf
-        MVI  A,27
         CALL pbinit
         CALL oprog
         JMP  oname
@@ -517,14 +516,21 @@ ohead:  MVI  A,3
 ocount: MVI  A,9
         STA  ocx
         CALL ocnt3
-oname:  MVI  A,52               ; за процентом - « ИМЯ.ТИП», хвост - долой
+oname:  MVI  A,26               ; « ИМЯ.ТИП», хвост прежнего - долой
         STA  ocx
         LXI  H,tsp1
         CALL oputs
         LXI  H,orname
         CALL onmput
-        LDA  ocx
-        CALL oclrf
+        LDA  ocx                ; до процента
+        MOV  E,A
+        MVI  A,PBTXT
+        SUB  E
+        MOV  C,A
+        MVI  D,ROWD
+        MVI  B,1
+        MVI  A,R_CMD
+        CALL SC_FILL
         JMP  SC_SHOW
 ; Номер файла (ocnum, до первого - 1) - три знака.
 ocnt3:  LDA  ocnum

@@ -1880,14 +1880,14 @@ dbios1: PUSH D
         POP  D
         PCHL
 
-; Строка 23: « Дорожка NNN из MMM» и градусник с колонки 27. Первый
+; Строка 23: « Копия A: на B:, дорожка NNN из MMM» и градусник справа. Первый
 ; раз - вся поверх прежней, хвост - пробелами; потом - только номер и новые
 ; клетки градусника (ovprog.inc): перепечатанный текст мигает, когда луч
 ; застаёт его на полпути. dpfl - 0 перед циклом копии.
 dprog:  LDA  dpfl
         ORA  A
         JZ   dpg1
-        MVI  A,12               ; за « Дорожка »
+        MVI  A,28               ; за « Копия A: на B:, дорожка »
         STA  ocx
         LHLD dtrk
         CALL dnum
@@ -1899,6 +1899,14 @@ dpg1:   INR  A
         STA  ocx
         LXI  H,tctrk
         CALL oputs
+        LDA  dsrc
+        CALL dlet
+        LXI  H,tcq2
+        CALL oputs
+        LDA  ddst
+        CALL dlet
+        LXI  H,tctr2
+        CALL oputs
         LHLD dtrk
         CALL dnum
         LXI  H,tcof
@@ -1907,7 +1915,6 @@ dpg1:   INR  A
         CALL dnum
         LDA  ocx
         CALL oclrf
-        MVI  A,27
         CALL pbinit
 dpg2:   LHLD dntr
         XCHG
@@ -1930,7 +1937,8 @@ tcab:   .db  ' Копия дискеты: на панелях A: и B:',0
 tcq1:   .db  ' Копировать дискету ',0
 tcq2:   .db  ' на ',0
 tcq3:   .db  ' целиком? (Y/N) ',0
-tctrk:  .db  ' Дорожка ',0
+tctrk:  .db  ' Копия ',0
+tctr2:  .db  ', дорожка ',0
 tcvw:   .db  ' Подключение образа...',0
 tcverr: .db  ' Не удалось подключить образ к НГМД',0
 tcfok:  .db  ' Дискета скопирована без системных дорожек',0
