@@ -99,6 +99,8 @@ def main():
     ap.add_argument('--hold', type=int, default=0,
                     help='держать каждую клавишу N кадров (0 - как робот: 2 кадра)')
     ap.add_argument('--shot', type=int, action='append', default=[])
+    ap.add_argument('--clean-c', choices=('empty', 'old'),
+                    help='C: размечен заново: первая запись каталога свободна (empty) или занята прежним FM.COM, а OS.COM дальше (old)')
     ap.add_argument('--swp-rds', action='store_true',
                     help='на C: - FM.SWP, созданный под T-72 до RDS: последний блок-четвёрка в 192-195, в памяти RDS')
     ap.add_argument('--cedd', help='свой образ C: вместо base/co-t72.edd (как есть, без чистки)')
@@ -111,6 +113,8 @@ def main():
     ap.add_argument('--combo', metavar='КАРТА', default='',
                     help='канал платы ComboLite (v06x из worktree blit, загрузка из ПЗУ); КАРТА - '
                     'папка с fdd/*.fdd для виртуального дисковода')
+    ap.add_argument('--kdimg', default='', metavar='ИМЯ,ИМЯ',
+                    help='с --combo: образы квазидисков 10h и 11h в настройке платы')
     ap.add_argument('--blit', action='store_true',
                     help='v06x с блиттером ComboLite (worktree blit): --combolite-vga --combolite-blit, '
                          'картинка VGA - в vga/ каждые 50 кадров')
@@ -160,6 +164,13 @@ def main():
                                        check=True, stdout=subprocess.DEVNULL)) if a.on_a else \
           (lambda p, n: kd(dedd, 'put', dedd, p, n)) if a.on_d else \
           (lambda p, n: kd(edd, 'put', edd, p, n))
+    if a.clean_c:
+        junk = os.path.join(d, 'old.tmp')
+        open(junk, 'wb').write(b'\xC9' * 3000)
+        kd(edd, 'format', edd)
+        kd(edd, 'put', edd, junk, 'FM.COM')
+        if a.clean_c == 'old':
+            kd(edd, 'put', edd, junk, 'OS.COM')
     put(a.prog, name + '.COM')
     for f in a.file:
         n, p = f.split('=', 1)
@@ -183,6 +194,9 @@ def main():
         open(tmp, 'wb').write(sub('RDS'))
         kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
         kd(edd, 'put', edd, RDS, 'RDS.COM')
+
+    if a.clean_c == 'empty':
+        kd(edd, 'del', edd, 'FM.COM')
 
     if a.swp_rds:
         open(tmp, 'wb').write(bytes(36 * 1024))
@@ -267,6 +281,9 @@ def main():
         os.makedirs(os.path.join(d, 'vga'), exist_ok=True)
         cmd += ['--combolite-vga', '--combolite-blit', '--vga-dump', 'vga', '--vga-dump-every', str(a.vga_every)]
     if a.combo:
+        if a.kdimg:
+            open(os.path.join(d, 'combolite.settings'), 'w').write(
+                ''.join('%s=%s\n' % x for x in zip(('kd1', 'kd2', 'kd_save'), a.kdimg.split(','))))
         cmd += ['--combolite', '--combolite-boot', 'rom', '--combolite-sd', os.path.abspath(a.combo),
                 '--combolite-settings', os.path.join(d, 'combolite.settings')]
     cmd += a.v06x_arg

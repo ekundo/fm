@@ -13,6 +13,7 @@ ALVN    EQU  30                 ; байт карты: 236 блоков
 ralv:   MVI  C,25
         CALL BDOS
         PUSH PSW
+ralvd   EQU  $+1                ; ovset ставит сюда дом FM
         MVI  E,2
         MVI  C,14
         CALL BDOS

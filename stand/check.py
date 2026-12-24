@@ -109,8 +109,8 @@ class S:
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
-                 noblit=False, fblit=False, rds_first=False, swp_rds=False, badsum=(), trap=None, neg=(), ptr=None,
-                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None):
+                 noblit=False, fblit=False, rds_first=False, swp_rds=False, clean_c=None, badsum=(), trap=None, neg=(), ptr=None,
+                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None, kdimg='', kdsaved=None, osfirst=False, dfiles=None):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -146,12 +146,19 @@ class S:
         self.hold = hold                    # {ОС: сколько кадров держать клавиши} (RDS при обмене с НГМД опрашивает их редко)
         self.tail = tail                    # СС+3 с A:0000 на B:0002: в последнем КБ A: - свои байты; после
                                             # прогона дискета НЖМД 0002 (и её .fdd) равна A:, B: НГМД - прежняя
+        self.kdimg = kdimg                  # образы квазидисков в настройке платы (нужен vfd): «kd1,kd2[,маска
+                                            # автозаписи]»; после прогона kdsaved - образ, равный диску
+        self.dfiles = dfiles or {}          # {имя: байты} - на D: (с kd2=True)
+        self.osfirst = osfirst              # OS.COM на C: - по-прежнему первая запись каталога
+        self.kdsaved = kdsaved              # какой из них записан: 0, 1 или None
         self.same = same                    # места дискеты A: («free+3»), которые прогон менять не должен
         self.gone = gone                    # файлы, которых после прогона быть не должно («A:0:A.TXT»)
         self.kept = kept or {}              # {файл: байты} - цел после прогона (сверка без --fsck)
         if fault:
             self.noblit = True
         self.swp_rds = swp_rds              # FM.SWP лежит в памяти RDS (создан под T-72 до неё)
+        self.clean_c = clean_c              # C: размечен заново ('empty', 'old' - см. run.py); после прогона
+                                            # первая запись каталога - OS.COM (её ищет старый загрузчик)
         self.rds_first = rds_first          # RDS.SYS на C: заранее, как в выпуске
         self.badsum = badsum                # файлы C: с неверными суммами секторов
         self.fblit = fblit                  # всегда с блиттером, как при --blit
@@ -167,11 +174,27 @@ class S:
 MNU2 = ('G) Графика\r\n>ГРАФИКА\r\nS) Файлом\r\n>SUB\r\n0) Возврат\r\n'
         '[ГРАФИКА]\r\nP) Просмотр картинок\r\nDIR\r\n0) Назад\r\n\x1a').encode('koi8-r')
 
+def OSNOW():
+    """OS.COM из base/co-t72.edd - та, что на C: до сценария."""
+    fa, _ = fsck.scan_any(os.path.join(FM, 'base', 'co-t72.edd'))
+    return fa[(0, 'OS.COM')]
+
+
+MNUK = ('K) C\r\n@KDSAVE\r\nD) D\r\n@KDSAVE D:\r\nX) A\r\n@KDSAVE A:\r\n'
+        'O) RDS\r\n@BOOT RDS2.COM /S\r\nP) Без типа\r\n@BOOT c:rds2  /s\r\nT) Без образа\r\n@BOOT RDS2.COM\r\nU) Сама\r\n@BOOT OS.COM\r\nV) Сама\r\n@BOOT OS.COM /S\r\nW) Чужая опция\r\n@BOOT RDS2.COM /X\r\nY) RDS\r\n@BOOT RDS.COM /S\r\nA) С A:\r\n@BOOT a:sysa\r\nE) С D:\r\n@BOOT D:SYSD.COM\r\nG) Поиск\r\n@BOOT X:RDSX.COM\r\nF) Нет диска\r\n@BOOT E:SYSD.COM\r\nQ) Нет\r\n@BOOT NONE.COM\r\nR) Велик\r\n@BOOT BIG.COM\r\nS) Пусто\r\n@BOOT\r\n'
+        'B) Пакет\r\nT72:E C:B.TXT\r\nRDS:ERA C:B.TXT\r\nT72:E C:FM.BAT\r\nRDS:ERA C:FM.BAT\r\nC:FM @KDSAVE\r\n'
+        '0) Возврат\r\n\x1a').encode('koi8-r')
+
 _R2 = random.Random(77)
 def rb(n):
     return _R2.randbytes(n)
 BIG = rb(530 * 1024)                    # больше 512 КБ: экстент 32 - s2 = 1
 MED = rb(150 * 1024)
+OSN = bytes(range(128, 0, -1)) * 125      # другая система для «@BOOT», 15,6 КБ
+OSF = bytes(range(1, 129)) * 128      # ровно 16 КБ
+OSS = bytes(range(1, 129))            # короткая, как RDS.COM после RDS
+OSB = OSNOW()
+OSC = bytes(range(1, 129)) * 120         # OS.COM, 15 КБ
 F1, F2, F3, F4 = rb(1280), rb(2560), rb(17000 // 128 * 128), rb(5000 // 128 * 128)
 CLR = (0, None, b'')
 LEFT = 'Left'
@@ -666,23 +689,23 @@ SCEN = [
     S('drives', [(0, '7')], [(23, '"A"'), (23, '"B"'), (23, '"C"')], absent=[(23, '"D"')], c_home=True),
     # C: -> D: -> C: (быстрая запись на D:, быстрое чтение с D:), три экстента:
     # копия на D:, правая панель на D:, C:A.TXT стереть, D:A.TXT -> C:, СТР 900
-    S('copy-dd', [(0, '5'), (100, 'D'), (40, 'Return'), (400, 'Tab'), (40, '7'), (60, 'Right'),
+    S('copy-dd', [(0, '5'), (100, 'D'), (40, 'Return'), (900, 'Tab'), (40, '7'), (60, 'Right'),
                   (30, 'Right'), (30, 'Right'), (40, 'Return'), (150, 'Tab'), (40, '8'), (60, 'Left'),
-                  (40, 'Return'), (150, 'Tab'), (40, '5'), (100, 'C'), (40, 'Return'), (400, 'Tab'),
+                  (40, 'Return'), (150, 'Tab'), (40, '5'), (100, 'C'), (40, 'Return'), (900, 'Tab'),
                   (40, '3'), (150, 'F8'), (60, '9'), (20, '0'), (20, '0'), (20, 'Return')],
       [(1, '0900 The quick'), (20, '0919 The quick')], files={'A.TXT': LONG}, kd2=True, wait=800),
     # Ровно 16 КБ (экстент полон, следующего нет) C: -> D: без дисковода: ф.15
     # на несуществующий экстент T-72 искала бы на A: - ошибка диска
-    S('copy-16k', [(0, '5'), (100, 'D'), (40, 'Return'), (400, 'Tab'), (40, '7'), (60, 'Right'),
+    S('copy-16k', [(0, '5'), (100, 'D'), (40, 'Return'), (900, 'Tab'), (40, '7'), (60, 'Right'),
                    (30, 'Right'), (30, 'Right'), (40, 'Return'), (150, '3'), (150, 'F8'), (60, '3'), (20, '4'), (20, '8'), (20, 'Return')],
       [(1, '0348 The quick brown fox ju'), (2, '')], absent=[(None, 'Ошибка'), (None, 'БСВВ')],
       files={'A.TXT': LONG[:16384]}, kd2=True, os_=('t72',), rom='os-t72k.rom', wait=800),
     # FM только на дискете A:, запуск с A: - ставит себя на C: и работает оттуда
-    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=600),
+    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=900),
     # «A:FM» при текущем C: (INITIAL.SUB дискеты поставки): FM.OVL - на диске
     # из команды, как у CO (3E98), а не на текущем
     S('install-ac', [], [(0, 'C: '), (23, 'A>'), (24, '1Помощь')], absent=[(None, 'FM.OVL')],
-      c=False, on_a=True, d_cmd=True, wait=600),
+      c=False, on_a=True, d_cmd=True, wait=900),
     # FM.ZGR на A: - вслед за FM на C: переезжают файлы списка (как CO.ZGR):
     # строчные буквы и пробелы - ничего, нет на A: - мимо, после «.» - конец
     S('install-zgr', [(800, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
@@ -690,22 +713,31 @@ SCEN = [
       absent=[(None, 'XYZ      COM'), (None, 'A: ')], c=False, on_a=True,
       files={'FM.ZGR': b'ZA1.COM\r\n\r\n  zb2.com\r\nNONE.COM\r\n.\r\nXYZ.COM\r\n\x1a',
              'ZA1.COM': b'S' * 300, 'ZB2.COM': b'K' * 3000}, afiles={'XYZ.COM': (0, b'X' * 200)}, wait=150),
-    # файл списка не влез на C: - его долой, остальной список мимо, FM работает
+    # файл списка не влез на C: - его долой, остальной список мимо, FM работает;
+    # список идёт с конца, как у CO: ZD4 - первым, до своих, ZA1 - уже мимо
     S('install-zgr-full', [(1500, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
-      [(0, 'C: '), (None, 'ZA1      COM'), (24, '1Помощь')],
-      absent=[(None, 'ZB2      COM'), (None, 'ZC3      COM')], c=False, on_a=True,
-      files={'FM.ZGR': b'ZA1.COM\r\nZB2.COM\r\nZC3.COM\r\n\x1a',
-             'ZA1.COM': b'S' * 300, 'ZB2.COM': bytes(100 * 1024), 'ZC3.COM': b'C' * 300}, wait=150,
+      [(0, 'C: '), (None, 'ZC3      COM'), (None, 'ZD4      COM'), (24, '1Помощь')],
+      absent=[(None, 'ZB2      COM'), (None, 'ZA1      COM')], c=False, on_a=True,
+      files={'FM.ZGR': b'ZA1.COM\r\nZB2.COM\r\nZC3.COM\r\nZD4.COM\r\n\x1a',
+             'ZA1.COM': b'S' * 300, 'ZB2.COM': bytes(100 * 1024), 'ZC3.COM': b'C' * 300, 'ZD4.COM': b'D' * 300}, wait=150,
       os_=('rds',)),                    # T-72 на полном диске пишет молча, без ошибки
+    # последний файл FM.ZGR (OS.COM) - первая запись каталога C:, иначе старый загрузчик в ПЗУ не грузит
+    # с квазидиска; и поверх прежнего FM, занявшего эту запись
+    S('install-os1-empty', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, clean_c='empty', os_=('t72',),
+      files={'FM.ZGR': b'ZA1.COM\r\nZA2.COM\r\nZA3.COM\r\nOS.COM', 'ZA1.COM': b'S' * 300, 'ZA2.COM': b'T' * 300, 'ZA3.COM': b'U' * 300, 'OS.COM': OSC},
+      kept={'C:0:OS.COM': OSC, 'C:0:ZA1.COM': b'S' * 300}, wait=900),
+    S('install-os1-old', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, clean_c='old', os_=('t72',),
+      files={'FM.ZGR': b'ZA1.COM\r\nZA2.COM\r\nZA3.COM\r\nOS.COM', 'ZA1.COM': b'S' * 300, 'ZA2.COM': b'T' * 300, 'ZA3.COM': b'U' * 300, 'OS.COM': OSC},
+      kept={'C:0:OS.COM': OSC, 'C:0:ZA1.COM': b'S' * 300}, wait=900),
     # D: не размечен (случайные байты): FM с A: ставится на C:, D: не трогает
     S('install-dj', [], [(23, 'A>'), (24, '1Помощь')], absent=[(None, 'D:FM')], c=False, on_a=True,
-      kd2='junk', wait=600),
+      kd2='junk', wait=900),
     # «FM D:» с A: - FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
     S('install-d', [(700, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
       c=False, on_a=True, kd2=True, args='D:', afiles={'FM.MNU': (0, b'0) X\r\n\x1a')}, wait=150, c_home=True),
     # «FM D:» с C:, где FM уже стоит, - копия на D:
-    S('install-cd', [(450, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
+    S('install-cd', [(700, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       SWP')], c=False, kd2=True, args='D:', wait=150),
     # «FM /N» с платой: блиттер есть, но FM рисует процессором (снимок телевизора)
     S('noblit', [], [(0, 'C: '), (0, 'A: '), (24, '1Помощь')], c=False, args='/N', vblit=True),
@@ -819,6 +851,84 @@ SCEN = [
       files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=100),
     S('menu-print', [(0, '2'), (150, 'P')], [(23, 'Печать  Прямой вывод  В набор 8  В альт. код ГОСТа')],
       files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=100),
+    # «@KDSAVE [D:]»: квазидиск - в образ, назначенный ему в настройке платы (поле KD_SAVE - прежнее)
+    S('kdsave', [(0, '2'), (150, 'K')], [(23, 'Квазидиск C: записан в образ KD1.edd'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=0, wait=300),
+    S('kdsave-on', [(0, '2'), (150, 'K')], [(23, 'Квазидиск C: записан в образ KD1.edd')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd,3', kdsaved=0, wait=300),
+    S('kdsave-d', [(0, '2'), (150, 'D')], [(23, 'Квазидиск D: записан в образ KD2.edd')], kd2=True,
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=1, wait=300),
+    S('kdsave-noimg', [(0, '2'), (150, 'D')], [(23, 'Для D: образ не назначен')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,', wait=300),
+    S('kdsave-bad', [(0, '2'), (150, 'X')], [(23, '@KDSAVE: диск - C: или D:')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,', wait=300),
+    S('kdsave-nob', [(0, '2'), (150, 'K')], [(23, 'Нет платы с образами квазидисков')], noblit=True,
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, wait=300),
+    # последней строкой пакета: сперва команды, потом «C:FM @KDSAVE» - в образе уже их итог
+    S('kdsave-bat', [(0, '2'), (150, 'B')], [(23, 'Квазидиск C: записан в образ KD1.edd'), (24, '1Помощь')],
+      files={'A.TXT': LINES, 'B.TXT': LINES, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=0,
+      gone=('C:0:B.TXT',), wait=1500),
+    # «@BOOT ИМЯ [/S]»: файл - на место C:OS.COM, в её же записи каталога; /S - и в образ
+    S('boot', [(0, '2'), (150, 'O')], [(23, 'C:OS.COM заменена и записана в образ KD1.edd'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=0, osfirst=True,
+      kept={'C:0:OS.COM': OSN, 'C:0:RDS2.COM': OSN}, wait=1200),
+    S('boot-ext', [(0, '2'), (150, 'P')], [(23, 'C:OS.COM заменена (образа квазидиска нет)'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, noblit=True, osfirst=True, kept={'C:0:OS.COM': OSN}, wait=1200),
+    S('boot-noimg', [(0, '2'), (150, 'O')], [(23, 'C:OS.COM заменена (образа квазидиска нет)'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg=',', osfirst=True, kept={'C:0:OS.COM': OSN}, wait=1200),
+    S('boot-none', [(0, '2'), (150, 'Q')], [(23, '@BOOT: такого файла нет'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, osfirst=True, kept={'C:0:OS.COM': OSB}, wait=1200),
+    S('boot-big', [(0, '2'), (150, 'R')], [(23, '@BOOT: файл больше 16 КБ'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK, 'BIG.COM': bytes(17000)}, osfirst=True, kept={'C:0:OS.COM': OSB}, wait=1200),
+    S('boot-empty', [(0, '2'), (150, 'S')], [(23, '@BOOT: нужно имя файла и, если надо, /S'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, osfirst=True, kept={'C:0:OS.COM': OSB}, wait=1200),
+    S('boot-nosave', [(0, '2'), (150, 'T')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', osfirst=True, kept={'C:0:OS.COM': OSN}, wait=1200),
+    S('boot-same', [(0, '2'), (150, 'U')], [(23, '@BOOT: это и есть C:OS.COM'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, osfirst=True, kept={'C:0:OS.COM': OSB}, wait=1200),
+    S('boot-same-s', [(0, '2'), (150, 'V')], [(23, 'Квазидиск C: записан в образ KD1.edd'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=0, osfirst=True, kept={'C:0:OS.COM': OSB}, wait=1200),
+    S('boot-badopt', [(0, '2'), (150, 'W')], [(23, '@BOOT: нужно имя файла и, если надо, /S'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'RDS2.COM': OSN, 'FM.MNU': MNUK}, osfirst=True, kept={'C:0:OS.COM': OSB}, wait=1200),
+    # Файл с другого диска; не читается - прежняя OS.COM цела
+    S('boot-a', [(0, '2'), (150, 'A')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, afiles={'SYSA.COM': (0, OSF)}, kept={'C:0:OS.COM': OSF}),
+    S('boot-a-bad', [(0, '2'), (150, 'A')], [(23, '@BOOT: файл не читается, OS.COM прежняя'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, afiles={'SYSA.COM': (0, OSF)}, fault='R:0:{SYSA.COM+14}', kept={'C:0:OS.COM': OSB}),
+    S('boot-a-none', [(0, '2'), (150, 'A')], [(23, '@BOOT: такого файла нет'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, afiles={'A0.TXT': (0, LINES)}, kept={'C:0:OS.COM': OSB}),
+    S('boot-a-empty', [(0, '2'), (150, 'A')], [(23, '@BOOT: диск не готов'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, afiles={'A0.TXT': (0, LINES)}, fault='E:0:@0', kept={'C:0:OS.COM': OSB}),
+    S('boot-d', [(0, '2'), (150, 'E')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, kd2=True, dfiles={'SYSD.COM': OSF}, kept={'C:0:OS.COM': OSF}),
+    S('boot-djunk', [(0, '2'), (150, 'E')], [(23, '@BOOT: '), (0, 'C: ')], absent=[(0, 'Меню'), (23, 'заменена')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, kd2='junk', kept={'C:0:OS.COM': OSB}),
+    S('boot-nod', [(0, '2'), (150, 'E')], [(23, '@BOOT: диск не готов'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, kept={'C:0:OS.COM': OSB}),
+    S('boot-e', [(0, '2'), (150, 'F')], [(23, '@BOOT: нужно имя файла и, если надо, /S'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1500, kept={'C:0:OS.COM': OSB}),
+    # «X:» - по дискам C:, D:, A:, B:; берётся первый найденный, какой есть
+    S('boot-x-c', [(0, '2'), (150, 'G')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK, 'RDSX.COM': OSN}, osfirst=True, wait=1800, afiles={'RDSX.COM': (0, OSF)}, kept={'C:0:OS.COM': OSN}),
+    S('boot-x-a', [(0, '2'), (150, 'G')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1800, afiles={'RDSX.COM': (0, OSF)}, kept={'C:0:OS.COM': OSF}),
+    S('boot-x-d', [(0, '2'), (150, 'G')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1800, kd2=True, dfiles={'RDSX.COM': OSN}, afiles={'RDSX.COM': (0, OSF)}, kept={'C:0:OS.COM': OSN}),
+    S('boot-x-b', [(0, '2'), (150, 'G')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1800, bfdd='blank', bprep=[(0, 'RDSX.COM', OSN)], afiles={'A0.TXT': (0, LINES)}, kept={'C:0:OS.COM': OSN}),
+    S('boot-x-none', [(0, '2'), (150, 'G')], [(23, '@BOOT: такого файла нет'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1800, afiles={'A0.TXT': (0, LINES)}, kept={'C:0:OS.COM': OSB}),
+    S('boot-x-short', [(0, '2'), (150, 'G')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK, 'RDSX.COM': OSS}, osfirst=True, wait=1800, afiles={'RDSX.COM': (0, OSF)}, kept={'C:0:OS.COM': OSS}),
+    S('boot-x-djunk', [(0, '2'), (150, 'G')], [(23, 'C:OS.COM заменена  '), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1800, kd2='junk', afiles={'RDSX.COM': (0, OSF)}, kept={'C:0:OS.COM': OSF}),
+    S('boot-zero', [(0, '2'), (150, 'G')], [(23, '@BOOT: файл пустой'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK, 'RDSX.COM': b''}, osfirst=True, wait=1800, kept={'C:0:OS.COM': OSB}),
+    # Короткий RDS.COM (128 байт, пускает RDS из RDS.SYS) - тоже система
+    S('boot-rds', [(0, '2'), (150, 'Y')], [(23, 'C:OS.COM заменена и записана в образ KD1.edd'), (0, 'C: ')], absent=[(0, 'Меню')],
+      files={'A.TXT': LINES, 'FM.MNU': MNUK}, osfirst=True, wait=1800, hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=0, os_=('rds',)),
+    S('kdsave-arg', [], [(23, 'Квазидиск C: записан в образ KD1.edd'), (24, '1Помощь')], args='@KDSAVE', c=False,
+      hdd=True, vfd=True, kdimg='KD1.edd,KD2.edd', kdsaved=0, wait=400),
     S('menu-tape-esc', [(0, '2'), (150, 'T'), (60, 'Escape')], [(0, 'A: '), (24, '1Помощь')],
       absent=[(0, 'Меню пользователя')], files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()},
       junk=True, wait=60),
@@ -1163,7 +1273,7 @@ SCEN = [
     # она была бы «не копией»), прочие файлы целы
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
       [(23, '>Диск заполнен   ')], c=False,
-      files={'B.DAT': {'t72': _R.randbytes(80 * 1024), 'rds': _R.randbytes(42 * 1024)}},
+      files={'B.DAT': {'t72': _R.randbytes(76 * 1024), 'rds': _R.randbytes(38 * 1024)}},
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
@@ -1800,6 +1910,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         shutil.copy(hdd, h)
         prep(h, sc.hprep, 'HDD')
         cmd += ['--hdd', h]
+    if sc.clean_c:
+        cmd += ['--clean-c', sc.clean_c]
     if sc.on_a:
         cmd += ['--on-a']
         if sc.d_cmd:
@@ -1826,6 +1938,11 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         else:
             subprocess.run([sys.executable, os.path.join(FM, 'tools', 'kdimg.py'), 'format', e2],
                            check=True, stdout=subprocess.DEVNULL)
+            for n, data in sc.dfiles.items():
+                with open(os.path.join(d, 'dfile'), 'wb') as f:
+                    f.write(data)
+                subprocess.run([sys.executable, os.path.join(FM, 'tools', 'kdimg.py'), 'put', e2, os.path.join(d, 'dfile'), n],
+                               check=True, stdout=subprocess.DEVNULL)
         cmd += ['--v06x-arg=--edd', '--v06x-arg=' + e2]
     if sc.bfdd:
         import cpmimg
@@ -1837,6 +1954,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
     if sc.vfd:
         cmd += ['--combo', mksd(d, os.path.join(d, 'h.hdd'))]
+        if sc.kdimg:
+            cmd += ['--kdimg', sc.kdimg]
 
     files = os.path.join(d, 'files')
     os.makedirs(files, exist_ok=True)
@@ -1908,6 +2027,21 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             on = ie[ad] == 0xC3 and ie[ad + 2] == 0xE0
             if on != sc.trap or (not on and ie[ad:ad + 3].hex() != was):
                 bad.append('перехват RDS в %04X: %s' % (ad, ie[ad:ad + 3].hex()))
+    if sc.osfirst:
+        r = subprocess.run([sys.executable, os.path.join(FM, 'tools', 'kdimg.py'), 'list', os.path.join(d, 'e.saved')],
+                           capture_output=True, text=True).stdout.splitlines()
+        if not r or r[0].split()[:4] != ['0', 'u0', 'OS', '.COM']:
+            bad.append('первая запись C: не OS.COM: %r' % (r[:1],))
+    if sc.clean_c:
+        r = subprocess.run([sys.executable, os.path.join(FM, 'tools', 'kdimg.py'), 'list', os.path.join(d, 'e.saved')],
+                           capture_output=True, text=True).stdout.splitlines()
+        if not r or r[0].split()[:4] != ['0', 'u0', 'OS', '.COM']:
+            bad.append('первая запись C: не OS.COM: %r' % (r[:1],))
+        r = [x.split()[2] for x in r if x.split()[2] in ('OS', 'ZA1', 'ZA2', 'ZA3', 'FM') and x.split()[3] == '.COM']
+        if r != ['OS', 'ZA3', 'ZA2', 'ZA1', 'FM']:
+            bad.append('порядок не «FM.ZGR с конца, потом FM»: %r' % r)
+    if sc.kdimg:                        # образ записан весь; панель и подкачка после записи могли измениться
+        bad += kdcheck(d, sc)
     for x in sc.same:
         ia, ib = (open(os.path.join(d, n), 'rb').read() for n in ('a.fdd', 'a.before'))
         t, h, n = (int(v) for v in mkfault('{%s}' % x, os.path.join(d, 'a.before'), []).split(':'))
@@ -1917,6 +2051,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     if sc.gone or sc.kept:
         have, bfs = {}, []
         for f, drv in (('e.saved', 'C'), ('d.saved', 'D'), ('a.fdd', 'A')):
+            if drv == 'D' and sc.kd2 == 'junk':     # не размечен: проверять нечего
+                continue
             f = os.path.join(d, f)
             if os.path.exists(f):
                 fa, er = fsck.scan_any(f)
@@ -1960,6 +2096,39 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             k = next((i for i in range(n) if iv[i] != ib[i]), n)
             bad.append('B: не равна образу 0001 (%d и %d байт, первое отличие - байт %d)' % (len(ib), len(iv), k))
     return not bad, bad, text, d
+
+
+def kdcheck(d, sc):
+    """Образы квазидисков на карте после «@KDSAVE»: назначенный - полный и с теми
+    же файлами, что на диске, другой не тронут; поле «автозапись» - прежнее."""
+    bad = []
+    names = sc.kdimg.split(',')
+    for n, (img, sv) in enumerate(zip(names, ('e.saved', 'd.saved'))):
+        p = os.path.join(d, 'sd', img)
+        want = sc.kdsaved == n
+        if not img or os.path.exists(p) != want:
+            if want:
+                bad.append('образа %s нет' % img)
+            elif img:
+                bad.append('образ %s записан, хотя не просили' % img)
+            continue
+        if not want:
+            continue
+        if os.path.getsize(p) != 262144:
+            bad.append('образ %s: %d байт' % (img, os.path.getsize(p)))
+            continue
+        (fa, ea), (fb, eb) = fsck.scan_any(p), fsck.scan_any(os.path.join(d, sv))
+        bad += ['образ %s: %s' % (img, x) for x in ea]
+        own = {(0, 'FM.SWP'), (0, 'RDS.SYS')}   # живут своей жизнью
+        a, b = ({k: v for k, v in f.items() if k not in own} for f in (fa, fb))
+        if a != b:
+            bad.append('образ %s: файлы не те, что на диске: %s' % (img, sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))))
+    st = open(os.path.join(d, 'combolite.settings')).read()
+    was = names[2] if len(names) > 2 else '0'
+    m = re.search(r'kd_save=(\d+)', st)
+    if m and m.group(1) != was:
+        bad.append('автозапись в настройке платы сменилась')
+    return bad
 
 
 def mksd(d, hdd):

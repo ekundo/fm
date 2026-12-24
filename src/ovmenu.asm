@@ -617,7 +617,7 @@ mr1:    CALL mgetl
         LDA  MLINE              ; «>ИМЯ» - вложенное меню
         CPI  '>'
         JZ   msubm
-        CPI  '@'                ; «@TAPE», «@PRINT» - свои функции FM
+        CPI  '@'                ; «@TAPE», «@PRINT», «@KDSAVE» - свои функции FM
         JZ   mintr
         LXI  D,CMDBUF
         MVI  C,CLMAX
@@ -635,8 +635,32 @@ mr1:    CALL mgetl
 
 ; Функции FM без своей клавиши (были СС+6 и СС+7 у CO без НЖМД): «@TAPE» -
 ; запись отмеченных или выделенного на магнитофон, «@PRINT» - печать
-; выделенного файла. Прочее после «@» - ничего.
+; выделенного файла, «@KDSAVE [D:]» - квазидиск в его образ (плата).
+; Прочее после «@» - ничего.
+; «@BOOT ИМЯ [/S]» - файл на место C:OS.COM, /S - и в образ (ovset).
 mintr:  LDA  MLINE+1
+        CPI  'B'
+        MVI  A,M_SET
+        MVI  B,2
+        JZ   mi1
+        LDA  MLINE+1
+        CPI  'K'
+        JNZ  mi0
+        LXI  H,MLINE+2
+mik:    MOV  A,M                ; ARGK - последняя буква, как у ARGS ядра
+        INX  H
+        CPI  ' '
+        JZ   mik
+        CPI  ':'
+        JZ   mik
+        ORA  A
+        JZ   mik1
+        STA  ARGK
+        JMP  mik
+mik1:   MVI  A,M_DISK
+        MVI  B,2
+        JMP  mi1
+mi0:    LDA  MLINE+1
         CPI  'T'
         MVI  A,M_KEYS
         MVI  B,6

@@ -20,6 +20,7 @@
         ORG  OVLWIN
         JMP  udel               ; 0 - СС+8 восстановление удалённого
         JMP  dcopy              ; 1 - СС+3 копия дискеты
+        JMP  kdsave             ; 2 - «@KDSAVE»: квазидиск - в его образ
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -2085,6 +2086,233 @@ ulp:    .dw  0
 uk:     .db  0
 ufcb:   .ds  36
 urb:    .ds  40
+
+;
+; «@KDSAVE»: квазидиск ARGK (C - порт 10h, D - 11h) - в образ, назначенный ему
+; в настройке платы. Отдельного запроса у платы нет, но, снимая «писать
+; изменения в образ» (поле 19, разряд диска), она дописывает на карту блоки,
+; изменённые с прошлого раза. Поэтому: тронуть все 8 блоков по 32 КБ (пойдёт
+; весь диск, что бы плата ни помнила), переключить разряд и вернуть, как было:
+; среди двух запросов один его снимает. Ответ приходит после записи. Об
+; ошибке карты плата здесь не сообщает.
+VFKDS   EQU  19
+kdsave: CALL CURHIDE
+        LDA  ARGK
+        MOV  C,A
+        XRA  A
+        STA  ARGK
+        MOV  A,C
+        CPI  1                  ; после «@BOOT»: OS.COM уже заменена
+        MVI  A,0
+        JNZ  ksb0
+        INR  A
+ksb0:   STA  ksbt
+        MOV  A,C
+        CPI  1
+        JZ   ksb1
+        CPI  'E'                ; «@KDSAVE» без буквы
+        JNZ  ks0
+ksb1:
+        MVI  A,'C'
+ks0:    STA  tksd
+        STA  tksn
+        STA  tkso
+        STA  tkse
+        SUI  'C'
+        STA  ksn
+        CPI  2
+        LXI  H,tksb
+        JNC  umsg
+        CALL vcprb
+        LXI  H,tksnp
+        JNZ  ksmsg
+        CALL vcopen
+        LDA  ksn                ; STRGET 0/1 - имя образа
+        STA  hvq
+        MVI  A,0Fh
+        MVI  B,1
+        CALL hvreq
+        LXI  H,tksnp
+        JC   ksx
+        LDA  hvrl
+        DCR  A
+        LXI  H,tksna
+        JZ   ksx
+        MOV  B,A
+        LXI  H,hvr+1
+        LXI  D,ksnam
+ks1:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  ks1
+        XRA  A
+        STAX D
+        MVI  A,02h              ; GET: что в поле сейчас
+        MVI  B,0
+        CALL hvreq
+        LXI  H,tksnp
+        JC   ksx
+        LDA  hvrl
+        CPI  VFKDS+2
+        JC   ksx
+        LDA  hvr+1+VFKDS
+        STA  ksold
+        CALL oclr
+        LXI  H,tksw
+        CALL oputs
+        LXI  H,ksnam
+        CALL oputs
+        CALL SC_SHOW
+        CALL dfbuf              ; несписанное ОС - на диск
+        CALL ksros
+        CALL kstch
+        LDA  ksn
+        INR  A                  ; разряд: 1 или 2
+        MOV  C,A
+        LDA  ksold
+        XRA  C
+        CALL ksset
+        PUSH PSW                ; вернуть, как было, - в любом случае
+        LDA  ksold
+        CALL ksset
+        PUSH PSW
+        CALL ksros2
+        POP  PSW
+        POP  B
+        JC   ksbad
+        MOV  A,C                ; CY первого запроса
+        RRC
+        JC   ksbad
+        CALL vcclos
+        CALL oclr
+        LXI  H,tksok
+        CALL ksalt
+        CALL oputs
+        LXI  H,ksnam
+        JMP  oputs
+ksbad:  LXI  H,tkser
+ksx:    PUSH H
+        CALL vcclos
+        POP  H
+ksmsg:  PUSH H
+        CALL oclr
+        POP  H
+        CALL ksalt
+        JMP  oputs
+; После «@BOOT» - свои слова: образа может и не быть, OS.COM всё равно новая.
+ksalt:  LDA  ksbt
+        ORA  A
+        RZ
+        PUSH D
+        LXI  D,tksok
+        CALL kscmp
+        LXI  H,tkbok
+        JZ   ksa1
+        LHLD ksmp
+        LXI  D,tkser
+        CALL kscmp
+        LXI  H,tkber
+        JZ   ksa1
+        LXI  H,tkbno
+ksa1:   POP  D
+        RET
+kscmp:  SHLD ksmp
+        MOV  A,H
+        CMP  D
+        RNZ
+        MOV  A,L
+        CMP  E
+        RET
+ksmp:   .dw  0
+ksbt:   .db  0
+ksset:  STA  hvq+1
+        MVI  A,VFKDS
+        STA  hvq
+        MVI  A,03h
+        MVI  B,2
+        JMP  hvreq
+; RDS работает прямо с C: (RDS.SYS), а её RDS.COM в 128 байт при загрузке
+; пускает её оттуда как есть: в образ она должна попасть без наших заплат и
+; палитры. SETCOL - 0: на экран палитра на это время не идёт.
+ksros:  LDA  OSKIND
+        CPI  2
+        RNZ
+        CALL OS_DONE
+        DI
+        MVI  A,20h
+        OUT  10h
+        LHLD 0A002h
+        LXI  D,1Eh
+        DAD  D
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        LXI  H,3
+        DAD  D
+        MVI  M,0
+        MVI  A,WIN
+        OUT  10h
+        EI
+        RET
+ksros2: LDA  OSKIND
+        CPI  2
+        RNZ
+        CALL 0E000h             ; перехват ошибок (rdstrap.inc) - обратно
+        XRA  A
+        JMP  SC_BLNK            ; и палитру
+; По слову в начале каждых 32 КБ - записать то же самое.
+kstch:  LXI  H,0
+        DAD  SP
+        SHLD kssp
+        MVI  B,10h              ; стек - в страницу 0; дальше +4
+        LDA  ksn
+        ADI  10h
+        STA  ksp1
+        STA  ksp2
+        DI
+        XRA  A                  ; окно долой: включена одна плата
+        OUT  10h
+kst1:   MOV  A,B
+ksp1    EQU  $+1
+        OUT  10h
+        LXI  SP,0
+        POP  D
+        PUSH D
+        LXI  SP,8000h
+        POP  D
+        PUSH D
+        ADI  4
+        MOV  B,A
+        CPI  20h
+        JNZ  kst1
+        XRA  A
+ksp2    EQU  $+1
+        OUT  10h
+        MVI  A,WIN
+        OUT  10h
+        LHLD kssp
+        SPHL
+        EI
+        RET
+kssp:   .dw  0
+ksn:    .db  0
+ksold:  .db  0
+tksb:   .db  ' @KDSAVE: диск - C: или D:',0
+tksnp:  .db  ' Нет платы с образами квазидисков',0
+tkbok:  .db  ' C:OS.COM заменена и записана в образ ',0
+tkber:  .db  ' C:OS.COM заменена, но образ не записан',0
+tkbno:  .db  ' C:OS.COM заменена (образа квазидиска нет)',0
+tksna:  .db  ' Для '
+tksn:   .db  'C: образ не назначен',0
+tksw:   .db  ' Запись '
+tksd:   .db  'C: в образ ',0
+tksok:  .db  ' Квазидиск '
+tkso:   .db  'C: записан в образ ',0
+tkser:  .db  ' Квазидиск '
+tkse:   .db  'C: не записан',0
+ksnam:  .ds  33
 
         INCLUDE vchan.inc
         INCLUDE ovprog.inc

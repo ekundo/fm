@@ -192,6 +192,11 @@ st2:
         STA  PHASE
         CALL DRAWALL
         CALL SC_SHOW
+        LDA  ARGK               ; «FM @KDSAVE»
+        ORA  A
+        MVI  A,M_DISK
+        MVI  B,2
+        CNZ  OVLCALL
 
 ; ==== главный цикл ==============================================================
 ; Клавиши - как в таблицах CO (05DA, 0637). Во втором наборе подсказки
@@ -1354,7 +1359,9 @@ dpsel:  JMP  0
 ;   FM [C:|D:] [/N]
 ; C: или D: (двоеточие можно опустить) - дом FM (ARGH = 3 или 4): там FM.OVL,
 ; FM.SWP; FM нет там - ставится туда. /N - без блиттера ComboLite
-; (ARGN = 1). Непонятное - подсказка и выход.
+; (ARGN = 1). «@KDSAVE [D:]» (последним) - записать квазидиск в его образ,
+; когда FM поднимется: последняя строка пункта FM.MNU из нескольких команд
+; (ARGK - последняя буква: диск или «E» от слова). Непонятное - подсказка и выход.
 ARGS:   LXI  H,0080h
         MOV  B,M
 ag1:    CALL agch
@@ -1365,6 +1372,8 @@ ag1:    CALL agch
         JZ   agopt
         CPI  '-'
         JZ   agopt
+        CPI  '@'
+        JZ   agkd
         SUI  'C'-3
         CPI  3
         JC   agbad
@@ -1377,7 +1386,7 @@ ag1:    CALL agch
         JZ   ag1
         CPI  ':'
         JZ   ag1
-agbad:  MVI  A,1               ; ругаться - после RSTCHK: при перезапуске
+agbad:                         ; A не 0; ругаться - после RSTCHK: при перезапуске
         STA  ARGE
         RET                     ; хвост чужой (RDS оставляет там команду)
 agopt:  CALL agch
@@ -1388,6 +1397,12 @@ agopt:  CALL agch
         JNZ  agbad
         STA  ARGN
         JMP  agopt
+agkd:   CALL agch
+        RC
+        CPI  'A'                ; пробел, двоеточие - мимо
+        JC   agkd
+        STA  ARGK
+        JMP  agkd
 agch:   DCR  B                  ; следующий знак хвоста; CY - кончился
         STC
         RM
@@ -1398,6 +1413,7 @@ agch:   DCR  B                  ; следующий знак хвоста; CY -
 ARGH:   .db  0
 ARGN:   .db  0
 ARGE:   .db  0
+ARGK:   .db  0
 
 ; Перезапуск после программы (FM сам ушёл в неё с возвратом): хвост в 0080h -
 ; чужой, дом и /N - прошлого запуска (окно КД, STSAVE). Метка - долой.
@@ -2245,12 +2261,13 @@ DUSR:   .db  0
 DSORTM: .db  0
 DSHOW:  .db  0
 PROW:   .db  0
-LBUF:   .ds  82
-
-MNOOS:  .db  'FM: нужна MicroDOS T-72 или RDS',13,10,'$'
-MNOOVL: .db  'FM: нет FM.OVL этой версии FM.COM',13,10,'$'
+MNOOS:  .db  'FM: нужна T-72 или RDS',13,10,'$'
+MNOOVL: .db  'FM: нет своей FM.OVL',13,10,'$'
 MNOD:   .db  'FM: нет диска D:',13,10,'$'
 MARGS:  .db  'FM [C:|D:] [/N]',13,10,'$'
+; шапка панели (45 байт с LBUF) не должна пересечь страницу: build.py сверяет
+LBUF:   .ds  82
+
 MEXIT:  .db  'Выйти в DOS? (Y/N)',0
 ; Подсказки как у NC: цифра - белая по чёрному, подпись - чёрная по голубому
 ; постоянной ширины, между ними - чёрный пробел. 1 - дальше чёрное (R_MSG),

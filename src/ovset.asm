@@ -7,6 +7,7 @@
         ORG  OVLWIN
         JMP  fset               ; 0 - «9»
         JMP  finst              ; 1 - поставить FM на C: (старт не с C:)
+        JMP  osboot             ; 2 - «@BOOT ИМЯ» из меню пользователя
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -492,11 +493,11 @@ scl:    .ds  10                 ; начала полей и конец посл
 ; FM.OVL этой сборки нашёлся на диске FCBO, а дом FM - ARGH (3 - C:, 4 -
 ; D:). Скопировать оттуда туда FM.COM, FM.OVL, FM.HLP (пользователь 0; чего
 ; нет - пропустить) и FM.MNU, FM.EXT - только если их там ещё нет
-; (свои меню и привязки владельца не затирать). Потом - файлы из списка
+; (свои меню и привязки владельца не затирать). До них - файлы из списка
 ; FM.ZGR там же, где FM.OVL (как CO.ZGR у CO): редакторы, утилиты. Открыть
 ; FM.OVL дома заново. Экрана ещё нет - сообщения через БДОС. Z - норма;
 ; места на свои файлы не хватило - сообщение и выход в ОС, на файлы списка -
-; сообщение, недописанный файл долой, остальной список - мимо.
+; сообщение, остальной список - мимо.
 finst:  LDA  ARGH
         STA  ifd
         LXI  D,mins             ; холодный запуск - баннер, как у CO (версия, автор)
@@ -510,6 +511,9 @@ finst:  LDA  ARGH
         CALL BDOS
         CALL USER0
         CALL ifmt
+        CALL ires
+        CALL izgr
+        CALL izcp
         LXI  H,iname
         MVI  B,5
 fi1:    PUSH B
@@ -525,15 +529,100 @@ fi1:    PUSH B
         POP  B
         DCR  B
         JNZ  fi1
-        CALL izgr
         CALL ihole
         CALL USERBK
         LDA  ARGH
         STA  FCBO
         JMP  OVOPEN
-; Список FM.ZGR: имя в строке («ИМЯ.ТИП», пробелы мимо), конец - строка
-; «.» или конец файла. Файла с диска нет - строка мимо.
-izgr:   LXI  H,izf
+; Место под свои файлы: iown - сколько КБ займут те, что будем ставить. Прежние
+; - долой заранее: список идёт до них, а FM.COM от установки 1.0 занимает
+; первую запись каталога. Загрузчик в ПЗУ до BOOT26 грузит с квазидиска только
+; OS.COM из этой записи, потому у CO она в списке последней.
+ires:   LXI  D,izbuf
+        MVI  C,26
+        CALL BDOS
+        LXI  H,iname
+        MVI  B,5
+ir1:    PUSH B
+        PUSH H
+        CALL ifcbs
+        LXI  D,ifs
+        MVI  C,17
+        CALL BDOS
+        INR  A
+        JZ   ir3                ; на дискете нет - прежний цел
+        POP  H
+        POP  B
+        PUSH B
+        PUSH H
+        MOV  A,B                ; последние два - только если нет
+        CPI  3
+        LXI  D,ifd
+        MVI  C,19
+        JNC  ir2
+        MVI  C,17
+        CALL BDOS
+        INR  A
+        JZ   ir2a
+        JMP  ir3
+ir2:    CALL BDOS
+ir2a:   CALL isize
+        LXI  H,iown
+        ADD  M
+        MOV  M,A
+ir3:    POP  H
+        LXI  D,11
+        DAD  D
+        POP  B
+        DCR  B
+        JNZ  ir1
+        RET
+; A - КБ в файле ifs (255 - и больше)
+isize:  LXI  D,ifs
+        MVI  C,35
+        CALL BDOS
+        LHLD ifs+33
+        LXI  D,7
+        DAD  D
+        MOV  A,H
+        CPI  8
+        MVI  A,255
+        RNC
+        DAD  H                  ; (записей + 7) / 8 = H после сдвига на 5
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        MOV  A,H
+        RET
+; Список - с конца к началу, как CO.
+izcp:   LDA  izcnt
+        ORA  A
+        RZ
+        LXI  H,0
+        DAD  SP
+        SHLD isp
+        MVI  A,1
+        STA  izon
+izc1:   XRA  A
+        STA  ikeep
+        LHLD izlp
+        CALL icopy
+        LHLD izlp
+        LXI  D,-11
+        DAD  D
+        SHLD izlp
+        LXI  H,izcnt
+        DCR  M
+        JNZ  izc1
+iz9:    XRA  A
+        STA  izon
+        RET
+; Список FM.ZGR - в izlst: имя в строке («ИМЯ.ТИП», пробелы мимо), конец -
+; строка «.» или конец файла. izcnt - сколько, izlp - последнее. Файла с диска нет - при копии мимо.
+izgr:   LXI  H,izlst-11
+        SHLD izlp
+        LXI  H,izf
         MVI  B,36
 iz0:    MVI  M,0
         INX  H
@@ -551,11 +640,6 @@ iz0:    MVI  M,0
         RZ                      ; списка нет
         MVI  A,128
         STA  izp
-        LXI  H,0
-        DAD  SP
-        SHLD isp
-        MVI  A,1
-        STA  izon
 iz1:    LXI  H,iznm             ; имя - пробелами
         MVI  B,11
 iz2:    MVI  M,' '
@@ -567,7 +651,7 @@ iz2:    MVI  M,' '
         MVI  B,0                ; знаков в строке
 iz3:    CALL izgetc
         CPI  1Ah
-        JZ   iz9
+        JZ   iz3e
         CPI  0Ah
         JZ   iz3a
         CPI  0Dh
@@ -593,19 +677,31 @@ iz5:    MOV  D,A
         INX  H
         DCR  C
         JMP  iz3
+iz3e:   STA  izeof              ; последняя строка может быть без ВК
+        MOV  A,B
+        ORA  A
+        RZ
 iz3a:   MOV  A,B                ; строка кончилась
         ORA  A
         JZ   iz3                ; пустая
         LDA  iznm
         CPI  ' '
-        JZ   iz9                ; «.» - конец списка
+        RZ                      ; «.» - конец списка
+        LHLD izlp
+        LXI  D,11
+        DAD  D
+        SHLD izlp
+        XCHG
         LXI  H,iznm
-        XRA  A
-        STA  ikeep
-        CALL icopy
-        JMP  iz1
-iz9:    XRA  A
-        STA  izon
+        CALL icp11
+        LXI  H,izcnt
+        INR  M
+        MOV  A,M
+        CPI  IZMAX
+        RNC
+        LDA  izeof
+        ORA  A
+        JZ   iz1
         RET
 ; Знак списка; конец - 1Ah.
 izgetc: PUSH H
@@ -635,7 +731,10 @@ izg2:   POP  B
         RET
 ; HL - имя (11 знаков): скопировать с диска FCBO на диск ifd (ikeep - не
 ; трогать, если там такой уже есть).
-icopy:  PUSH H
+icopy:  CALL ifcbs
+        JMP  ic00
+; HL - имя: ifs - ФУБ его на FCBO, ifd - на доме
+ifcbs:  PUSH H
         LXI  H,ifs              ; ФУБ источника и приёмника, признак конца
         MVI  B,73
 ic1:    MVI  M,0
@@ -653,7 +752,8 @@ ic1:    MVI  M,0
         STA  ifs
         LDA  ARGH
         STA  ifd
-        LDA  ikeep
+        RET
+ic00:   LDA  ikeep
         ORA  A
         JZ   ic0
         LXI  D,ifd              ; есть - оставить как есть
@@ -686,9 +786,15 @@ ic01:   MOV  A,B
         LXI  D,ifd
         MVI  C,19
         CALL BDOS
-        LDA  ifd                ; на C: - мимо блоков RDS
+        LDA  izon
+        ORA  A
+        JZ   ic02
+        CALL ilchk
+        JMP  ic03
+ic02:   LDA  ifd                ; на C: - мимо блоков RDS
         CPI  3
         CZ   irsv
+ic03:
         LXI  D,ifd
         MVI  C,22
         CALL BDOS
@@ -783,18 +889,45 @@ irsv:   MVI  A,IBIG
         LDA  rson
         ORA  A
         RNZ
-        LXI  D,ifs
-        MVI  C,35
-        CALL BDOS
-        LHLD ifs+33
-        LXI  D,7
-        DAD  D
-        DAD  H                  ; (записей + 7) / 8 = H после сдвига на 5
-        DAD  H
-        DAD  H
-        DAD  H
-        DAD  H
-        MOV  A,H
+        CALL isize
+        JMP  rsv
+; Файл списка: после него на доме должно остаться место под свои. T-72 на
+; полном диске пишет молча, поэтому считаем до записи. Под T-72 на C: -
+; только мимо блоков RDS: она затёрла бы его при запуске.
+ilchk:  LDA  ifs+15             ; записей в первых 16 КБ: 80h - длину
+        CPI  80h                ; спросить (ф. 35 перечитывает каталог)
+        JC   ilc1
+        CALL isize
+        JMP  ilc2
+ilc1:   ADI  7
+        RRC
+        RRC
+        RRC
+        ANI  1Fh
+ilc2:   LXI  H,iown
+        ADD  M
+        JNC  ilc3
+        MVI  A,255
+ilc3:   MOV  B,A
+        LDA  ifd
+        CPI  3
+        JNZ  ilc4
+        LDA  OSKIND
+        DCR  A
+        JNZ  ilc4
+        MOV  A,B
+        CALL rsv
+        LDA  rson
+        ORA  A
+        RNZ
+        JMP  izfull
+ilc4:   PUSH B
+        CALL ralv1
+        CALL rsfree
+        POP  B
+        CMP  B
+        RNC
+        JMP  izfull
 IBIG    EQU  64                 ; КБ: больше любого файла установки
 ; Блоки RDS - занять, если без них на C: остаётся не меньше A блоков; иначе -
 ; ничего (файл ляжет, где есть место).
@@ -906,11 +1039,14 @@ ihole:  LDA  OSKIND
         JNC  stub
         LXI  H,rsfcb
         JMP  stub
-; Карта C: - адрес спросить один раз (у БДОС он постоянный).
+; Карта дома - адрес спросить один раз (у БДОС он постоянный).
 ralv1:  LHLD rsalv
         MOV  A,H
         ORA  L
         RNZ
+        LDA  ARGH
+        DCR  A
+        STA  ralvd
         CALL ralv
         SHLD rsalv
         RET
@@ -936,7 +1072,18 @@ icp1:   MOV  A,M
 ; без образа - T-72 его не размечает, в каталоге ни одной свободной записи, и
 ; копия упала бы с «нет места»). Первая запись каталога с именем не из знаков
 ; - сообщение и выход в ОС.
-ifmt:   LXI  D,izbuf
+ifmt:   CALL ifirst
+        RNC                     ; файлов нет - размечен
+        MOV  A,M
+        ANI  7Fh
+        CPI  '!'
+        RNC
+        LXI  D,mnofm
+        MVI  C,9
+        CALL BDOS
+        JMP  0
+; Первый файл дома: C - есть, HL - имя (в izbuf)
+ifirst: LXI  D,izbuf
         MVI  C,26
         CALL BDOS
         LXI  H,izf
@@ -957,7 +1104,7 @@ ifm2:   INX  H
         LXI  D,izf
         MVI  C,17
         CALL BDOS
-        CPI  4                  ; файлов нет - размечен
+        CPI  4
         RNC
         RRC
         RRC
@@ -966,14 +1113,8 @@ ifm2:   INX  H
         MVI  D,0
         LXI  H,izbuf+1
         DAD  D
-        MOV  A,M
-        ANI  7Fh
-        CPI  '!'
-        RNC
-        LXI  D,mnofm
-        MVI  C,9
-        CALL BDOS
-        JMP  0
+        STC
+        RET
 ifull:  CALL unrsv
         LDA  izon
         ORA  A
@@ -994,29 +1135,460 @@ izfull: LHLD isp                ; файл списка не влез: его д
         MVI  C,9
         CALL BDOS
         JMP  iz9
+; ---- «@BOOT ИМЯ.COM [/S]» ---------------------------------------------------
+; Файл (диск A:-D:, без него C:, пользователь 0) - вместо C:OS.COM; «X:» - поиск
+; по дискам, как в EXT (FFIND); берём первый найденный, какой есть. /S - потом
+; и образ квазидиска (накладка M_DISK, вход 2). Файл сперва весь в памяти:
+; дискета может и не прочитаться, а прежней OS.COM тогда уже не было бы.
+; Прежняя OS.COM стирается, и новая получает её же запись каталога: загрузчик
+; в ПЗУ до BOOT26 грузит только первую, и длиной не больше 16 КБ. Копия через
+; ПКК или FM легла бы в любую свободную. Всё, что может не выйти (нет файла,
+; велик, не читается, нет места), проверяется до стирания: T-72 на полном
+; диске пишет молча.
+BTLIN   EQU  WBUF+2F00h         ; MLINE накладки меню: «@BOOT ...», 0
+OSMAX   EQU  16
+osboot: CALL CURHIDE
+        CALL USER0
+        LXI  H,osnam
+        CALL ifcbs
+        MVI  A,3
+        STA  ifs
+        STA  ifd
+        LXI  H,0
+        SHLD obx
+        XRA  A
+        STA  obpnl
+        LXI  H,iznm             ; имя - пробелами, тип - COM
+        MVI  B,8
+ob0:    MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  ob0
+        LXI  H,'O'*256+'C'      ; тип - прежний вызов мог сменить
+        SHLD iznm+8
+        MVI  A,'M'
+        STA  iznm+10
+        LXI  D,BTLIN+1
+ob1:    LDAX D
+        INX  D
+        ORA  A
+        JZ   obnon
+        CPI  ' '
+        JNZ  ob1
+ob2:    LDAX D
+        INX  D
+        CPI  ' '
+        JZ   ob2
+        MOV  B,A
+        LDAX D
+        CPI  ':'
+        JNZ  ob3
+        MOV  A,B
+        ANI  5Fh
+        CPI  'X'
+        JNZ  ob2a
+        LXI  H,obord            ; дом FM, другой квазидиск, A:, B:
+        LDA  HOME
+        CPI  4
+        JNZ  ob2b
+        LXI  H,obord4
+ob2b:   MOV  A,M
+        INX  H
+        SHLD obx
+        JMP  ob2c
+ob2a:   SUI  'A'
+        CPI  4
+        JNC  obnon
+        INR  A
+ob2c:   STA  ifs
+        INX  D
+        INX  D
+ob3:    DCX  D                  ; DE - имя
+        LXI  H,iznm
+        MVI  C,8
+ob4:    LDAX D
+        INX  D
+        ORA  A
+        JZ   ob7
+        CPI  ' '
+        JZ   ob7
+        CPI  '.'
+        JZ   ob6
+        CPI  'a'
+        JC   ob5
+        CPI  'z'+1
+        JNC  ob5
+        ANI  5Fh
+ob5:    MOV  B,A
+        MOV  A,C
+        ORA  A
+        JZ   ob4
+        MOV  M,B
+        INX  H
+        DCR  C
+        JMP  ob4
+ob6:    LXI  H,iznm+8
+        MVI  C,3
+        MVI  A,' '
+        MOV  M,A
+        INX  H
+        MOV  M,A
+        INX  H
+        MOV  M,A
+        DCX  H
+        DCX  H
+        JMP  ob4
+ob7:    MOV  B,A                ; за именем - «/S» или ничего
+        XRA  A
+        STA  obsv
+        MOV  A,B
+ob7a:   ORA  A
+        JZ   ob7c
+        CPI  ' '
+        JNZ  ob7b
+        LDAX D
+        INX  D
+        JMP  ob7a
+ob7b:   CPI  '/'
+        JNZ  obnon
+        LDAX D
+        INX  D
+        ANI  5Fh
+        CPI  'S'
+        JNZ  obnon
+        STA  obsv
+        LDAX D
+        INX  D
+        JMP  ob7a
+ob7c:   LDA  iznm
+        CPI  ' '
+        JZ   obnon
+        LXI  H,iznm
+        LXI  D,ifs+1
+        CALL icp11
+ob7g:   LDA  ifs                ; есть ли такой диск и готов ли
+        MOV  C,A
+        LXI  H,DRVAB
+        CPI  3
+        JC   ob7d
+        JZ   ob7f
+        LXI  H,DRVD
+ob7d:   MOV  A,M
+        CPI  'Y'
+        LXI  H,tobdr
+        JNZ  obnxd
+        MOV  A,C
+        CPI  2
+        JNZ  ob7e
+        LDA  BENA
+        CPI  'Y'
+        JNZ  obnxd
+ob7e:   MOV  A,C
+        DCR  A
+        CPI  2
+        JNC  ob7f
+        CALL OS_DRDY
+        LXI  H,tobdr
+        JC   obnxd
+ob7f:   LXI  H,0
+        DAD  SP
+        SHLD obsp
+        LXI  H,obtrn            ; ошибка диска - сюда, без вопроса ОС
+        CALL OS_ETRP
+        CALL obopn
+        LXI  H,tobnf
+        JZ   obnxd
+        LXI  H,obtrp
+        CALL OS_ETRP
+        CALL isize
+        STA  obsz
+        ORA  A
+        LXI  H,tobzr
+        JZ   oberr
+        CPI  OSMAX+1
+        LXI  H,tobbg
+        JNC  oberr
+        LDA  ifs
+        CPI  3
+        JNZ  ob9
+        LXI  H,osnam            ; сама OS.COM - только в образ
+        LXI  D,iznm
+        MVI  B,11
+ob8:    LDAX D
+        CMP  M
+        JNZ  ob9
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  ob8
+        CALL USERBK
+        LDA  obsv
+        ORA  A
+        LXI  H,tobsm
+        JZ   obmsg
+        MVI  A,'C'
+        JMP  obsav
+ob9:    CALL oclr               ; под RDS дело секунд на восемь
+        LXI  H,tobgo
+        CALL oputs
+        CALL SC_SHOW
+        LXI  H,WBUF
+        SHLD obptr
+        XRA  A
+        STA  obrec
+ob10:   CALL obdma
+        LXI  D,ifs
+        MVI  C,20
+        CALL BDOS
+        ORA  A
+        JNZ  ob10a
+        CALL obnxt
+        JMP  ob10
+ob10a:  DCR  A
+        LXI  H,tobrd
+        JNZ  oberr
+        CALL obtof
+        LXI  D,ifd              ; сколько вернёт прежняя (мимо блоков RDS)
+        MVI  C,15
+        CALL BDOS
+        MVI  C,0
+        INR  A
+        JZ   ob13
+        LXI  H,ifd+16
+        MVI  B,16
+ob11:   MOV  A,M
+        INX  H
+        ORA  A
+        JZ   ob12
+        SUI  RDSB1
+        CPI  RDSBN
+        JC   ob12
+        INR  C
+ob12:   DCR  B
+        JNZ  ob11
+ob13:   LDA  obsz
+        SUB  C
+        JNC  ob14
+        XRA  A
+ob14:   STA  obneed
+        XRA  A
+        STA  rson
+        MVI  A,2
+        STA  ralvd
+        CALL ralv
+        SHLD rsalv
+        LDA  OSKIND
+        DCR  A
+        JNZ  ob15
+        LDA  obneed
+        CALL rsv
+        LDA  rson
+        ORA  A
+        JNZ  ob16
+        JMP  obful
+ob15:   CALL rsfree
+        LXI  H,obneed
+        CMP  M
+        JC   obful
+ob16:   MVI  A,1
+        STA  obpnl
+        CALL obclr              ; прежняя - долой, и защищённая
+        LXI  D,ifd
+        MVI  C,30
+        CALL BDOS
+        CALL obclr
+        LXI  D,ifd
+        MVI  C,19
+        CALL BDOS
+        LDA  rson               ; её блоки среди 180-195 - снова заняты
+        ORA  A
+        JZ   ob17
+        LHLD rsalv
+        CALL rsset
+ob17:   CALL obclr
+        LXI  D,ifd
+        MVI  C,22
+        CALL BDOS
+        INR  A
+        LXI  H,tober
+        JZ   oberr
+        LXI  H,WBUF
+        SHLD obptr
+        LDA  obrec
+        STA  obcnt
+        XRA  A
+        STA  obrec
+ob18:   CALL obdma
+        LXI  D,ifd
+        MVI  C,21
+        CALL BDOS
+        ORA  A
+        LXI  H,tober
+        JNZ  oberr
+        CALL obnxt
+        LXI  H,obcnt
+        DCR  M
+        JNZ  ob18
+ob19:   LXI  D,ifd
+        MVI  C,16
+        CALL BDOS
+        INR  A
+        LXI  H,tober
+        JZ   oberr
+        CALL unrsv
+obdon:  CALL USERBK
+        CALL obrel
+        LDA  obsv
+        ORA  A
+        LXI  H,tobok
+        JZ   obmsg
+        MVI  A,1                ; ARGK = 1 - образ C: после «@BOOT»
+obsav:  STA  ARGK
+        MVI  A,M_DISK
+        MVI  B,2
+        JMP  OVLCALL
+obrel:  XRA  A                  ; панели - с новым каталогом
+        CALL obpan
+        MVI  A,1
+        CALL obpan
+        LDA  ACTIVE
+        STA  DPAN
+        MVI  A,1
+        JMP  HILITE
+obpan:  PUSH PSW
+        CALL DIRLOAD
+        POP  PSW
+        JMP  DRAWPAN
+obnon:  LXI  H,tobno
+        JMP  oberr
+obful:  LXI  H,tobfl
+; На этом диске файла нет (HL - почему): при «X:» - следующий диск.
+obnxd:  PUSH H
+        CALL obtof
+        POP  D
+        LHLD obx
+        MOV  A,H
+        ORA  L
+        XCHG
+        JZ   oberr
+        XCHG
+        MOV  A,M
+        INX  H
+        SHLD obx
+        STA  ifs
+        ORA  A
+        JNZ  ob7g
+        LXI  H,tobnf
+        JMP  oberr
+obord:  .db  3,4,1,2,0
+obord4: .db  4,3,1,2,0
+obx:    .dw  0
+oberr:  PUSH H
+        CALL obtof
+        CALL unrsv
+        CALL USERBK
+        LDA  obpnl
+        ORA  A
+        CNZ  obrel
+        POP  H
+obmsg:  PUSH H
+        CALL oclr
+        POP  H
+        JMP  oputs
+obtrn:  LHLD obsp
+        SPHL
+        LXI  H,tobdr
+        JMP  obnxd
+obtrp:  LHLD obsp
+        SPHL
+        LXI  H,tobrd
+        JMP  oberr
+obtof:  LXI  H,0
+        JMP  OS_ETRP
+; Буфер: 96 записей в WBUF, прочие (до 32) - за накладкой; списки панелей там
+; могут пострадать, их читаем заново.
+obdma:  LHLD obptr
+        XCHG
+        MVI  C,26
+        JMP  BDOS
+obnxt:  LHLD obptr
+        LXI  D,128
+        DAD  D
+        LDA  obrec
+        INR  A
+        STA  obrec
+        CPI  96
+        JNZ  obn1
+        MVI  A,1
+        STA  obpnl
+        LXI  H,izlst
+obn1:   SHLD obptr
+        RET
+; ifs - открыть с начала; Z - нет
+obopn:  LXI  H,ifs+12
+        CALL obc0
+        LXI  D,ifs
+        MVI  C,15
+        CALL BDOS
+        INR  A
+        RET
+obclr:  LXI  H,ifd+12
+obc0:   MVI  B,24
+obc1:   MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  obc1
+        RET
+osnam:  .db  'OS      COM'
+obsz:   .db  0
+obneed: .db  0
+obsv:   .db  0
+obsp:   .dw  0
+obptr:  .dw  0
+obrec:  .db  0
+obpnl:  .db  0                  ; 1 - списки панелей или каталог C: уже не те
+obcnt:  .db  0
+tobgo:  .db  ' Замена C:OS.COM...',0
+tobok:  .db  ' C:OS.COM заменена',0
+tobsm:  .db  ' @BOOT: это и есть C:OS.COM',0
+tobno:  .db  ' @BOOT: нужно имя файла и, если надо, /S',0
+tobnf:  .db  ' @BOOT: такого файла нет',0
+tobdr:  .db  ' @BOOT: диск не готов',0
+tobrd:  .db  ' @BOOT: файл не читается, OS.COM прежняя',0
+tobzr:  .db  ' @BOOT: файл пустой',0
+tobbg:  .db  ' @BOOT: файл больше 16 КБ',0
+tobfl:  .db  ' @BOOT: нет места, OS.COM прежняя',0
+tober:  .db  ' @BOOT: ошибка диска',0
+
 iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0.1',13,10
+mins:   .db  13,10,'File Manager 1.0.2',13,10
         .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'
-mfull:  .db  'FM: нет места, установка не выполнена',13,10,'$'
+mfull:  .db  13,10,'FM: нет места, установка не выполнена',13,10,'$'
 mnofm:  .db  'FM: диск '
 mnofd:  .db  'C: не размечен (каталог из нулей), FM не ставится',13,10,'$'
-mzful:  .db  'FM: нет места, установка не завершена',13,10
-        .db  '(скопированы не все файлы из FM.ZGR)',13,10,'$'
+mzful:  .db  13,10,'Нет места: скопированы не все файлы из FM.ZGR',13,10,'$'
 tzgr:   .db  'FM      ZGR'
 izf:    .ds  36
 izbuf:  .ds  128
-iznm:   .ds  11
+iznm:   .ds  8
+        .db  'COM'
 izp:    .db  0
 izon:   .db  0
 isp:    .dw  0
+iown:   .db  0                  ; КБ под свои файлы
+izcnt:  .db  0
+izeof:  .db  0
+izlp:   .dw  0
 ifs:    .ds  36
 ifd:    .ds  36
 ieof:   .db  0
 ikeep:  .db  0
+IZMAX   EQU  64                 ; больше в каталог C: не войдёт
+izlst   EQU  $                  ; IZMAX имён по 11, за концом накладки
 
         END
