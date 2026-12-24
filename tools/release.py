@@ -14,7 +14,8 @@ FM.MNU и FM.EXT (MEDIT, SID, RUND, KOD, SYSGEN, GO, SAVE*.COM), и HDIR.
                README.txt
   fm-t72X.fdd  загрузочная дискета: T-72 X на системных дорожках, FM с
                комплектом и RDS.COM; автозапуск A:FM ставит FM на C:
-  fm-t72X.edd  квазидиск: OS.COM сборки X, FM, автозапуск FM
+  fm-t72X.edd  квазидиск: OS.COM сборки X, FM, автозапуск FM под T-72
+               (INITIALC.SUB) и под RDS (AUTOEXEC.BAT)
 
 Основу можно скачать: gh release download v2.3.2 -R ekundo/co-t72 -p 'co-t72*'
 -D work/co-t72-2.3.2 (каталог по умолчанию).
@@ -29,7 +30,7 @@ import zipfile
 
 FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(FM, 'out')
-VERSION = '1.0-rc8'               # и в шапке doc/FM.HLP.txt
+VERSION = '1.0-rc9'               # и в шапке doc/FM.HLP.txt
 BUILDS = {
     'f': 'два НГМД и два квазидиска',
     'h': 'НЖМД и два квазидиска, без НГМД',
@@ -85,7 +86,7 @@ RDS 3.10 одним и тем же FM.COM. Справка - клавиша "1".
 fm-t72%s.fdd - загрузочная дискета: на системных дорожках T-72, в каталоге
 FM с комплектом, софт для FM.MNU и FM.EXT и RDS.COM - RDS 3.10, запуск
 из T-72 командой RDS. fm-t72%s.edd - квазидиск с системой и FM, FM
-поднимается сам.
+поднимается сам и под T-72 (INITIALC.SUB), и под RDS (AUTOEXEC.BAT).
 
 os-t72%s.rom - МикроДОС T-72, сборка ImproverX от 17.09.2026 (GPLv3).
 На более старых T-72 нет таблицы оборудования, и FM не видит винчестер.
@@ -176,6 +177,7 @@ def main():
         for n in DIST:
             run(*kd, 'put', e, os.path.join(OUT, n), n)
         run(*kd, 'put', e, sub(os.path.join(work, 'initialc.sub'), 'FM'), 'INITIALC.SUB')
+        run(*kd, 'put', e, sub(os.path.join(work, 'autoexec.bat'), 'FM'), 'AUTOEXEC.BAT')   # то же для RDS
 
         # архив
         kit = os.path.join(work, name)
