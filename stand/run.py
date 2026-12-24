@@ -99,6 +99,8 @@ def main():
     ap.add_argument('--hold', type=int, default=0,
                     help='держать каждую клавишу N кадров (0 - как робот: 2 кадра)')
     ap.add_argument('--shot', type=int, action='append', default=[])
+    ap.add_argument('--swp-rds', action='store_true',
+                    help='на C: - FM.SWP, созданный под T-72 до RDS: последний блок-четвёрка в 192-195, в памяти RDS')
     ap.add_argument('--cedd', help='свой образ C: вместо base/co-t72.edd (как есть, без чистки)')
     ap.add_argument('--badsum', action='append', default=[], metavar='ИМЯ',
                     help='файл на C: - с неверными суммами секторов (как RDS.SYS после RDS)')
@@ -181,6 +183,18 @@ def main():
         open(tmp, 'wb').write(sub('RDS'))
         kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
         kd(edd, 'put', edd, RDS, 'RDS.COM')
+
+    if a.swp_rds:
+        open(tmp, 'wb').write(bytes(36 * 1024))
+        kd(edd, 'put', edd, tmp, 'FM.SWP')
+        sys.path.insert(0, os.path.dirname(KDIMG))
+        import kdimg
+        img = bytearray(open(edd, 'rb').read())
+        for _, e, off in kdimg.find_entries(img, 'FM      ', 'SWP'):
+            if e[12] == 2:              # состояние (запись 256) - в блок 194
+                img[off + 16:off + 20] = bytes([194, 195, 192, 193])
+                kdimg.refresh_dir_sector(img, off)
+        open(edd, 'wb').write(img)
 
     if a.badsum:
         sys.path.insert(0, os.path.dirname(KDIMG))

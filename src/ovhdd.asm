@@ -32,6 +32,7 @@ NROWS   EQU  20
 ; Подписи второго набора, которым нужно устройство: без дисководов и дискет
 ; НЖМД (A:, B:) - «3» (копия дискеты) пустая, без НЖМД - «7» (поиск на нём).
 hboot:  CALL rdtins
+        CALL swrds
         CALL tdpat
         CALL hvfget
         CALL hwprb
@@ -64,6 +65,87 @@ hb2:    MOV  A,H
         DCX  H
         JMP  OS_HDS
         INCLUDE rdstrap.inc
+; FM.SWP лежит в блоках RDS (rdsblk.inc). Под T-72 там может быть только его
+; начало - 16 блоков снимка экрана; иначе - сделать заново: сперва кусок в этих
+; блоках, остальное допишет SWINIT. Под RDS там её резидент - файл переносим.
+; Состояние и история уже прочитаны - записать в новый. Под RDS стирание
+; снимает в карте БДОС и блоки RDS.SYS, поэтому C: войти заново: ф. 37 и забыть
+; текущий диск (A345h, адрес - только у проверенной RDS, как в rdstrap.inc);
+; ф. 13 нельзя - она читает A:.
+swrds:  LDA  FCBS
+        CPI  3
+        RNZ
+        LXI  H,SWBLK
+        MVI  B,SWNB
+        LDA  OSKIND
+        DCR  A
+        JNZ  swr1
+        LXI  H,SWBLK+16
+        MVI  B,SWNB-16
+swr1:   MOV  A,M
+        SUI  RDSB1
+        CPI  RDSBN
+        JC   swr2
+        INX  H
+        DCR  B
+        JNZ  swr1
+        RET
+swr2:   CALL USER0
+        LXI  D,FCBS
+        CALL FCBCLR
+        MVI  C,19
+        CALL BDOS
+        LDA  OSKIND
+        DCR  A
+        LXI  H,FCBS
+        CZ   stub
+        CALL USERBK
+        LDA  OSKIND
+        DCR  A
+        JNZ  swr4
+        CALL SWINIT
+        JMP  swr5
+swr4:   MVI  C,25
+        CALL BDOS
+        PUSH PSW
+        LXI  D,4
+        MVI  C,37
+        CALL BDOS
+        DI
+        MVI  A,20h
+        OUT  10h
+        LHLD 0B5B2h
+        LXI  D,-02FEh
+        DAD  D
+        MOV  A,H
+        ORA  L
+        JNZ  swr3
+        DCR  A
+        STA  0A345h
+swr3:   MVI  A,WIN
+        OUT  10h
+        EI
+        MVI  E,2
+        MVI  C,14
+        CALL BDOS
+        CALL SWINIT
+        POP  PSW
+        MOV  E,A
+        MVI  C,14
+        CALL BDOS
+swr5:   LXI  H,STBUF
+        LXI  D,STREC
+        MVI  B,1
+        CALL SWWR
+        LXI  H,HIST             ; HIST - в окне КД, подкачка - ниже A000
+        LXI  D,WBUF
+        LXI  B,1024
+        CALL MOVE
+        LXI  H,WBUF
+        LXI  D,HREC
+        MVI  B,8
+        JMP  SWWR
+        INCLUDE rdsblk.inc
 ; T-72 на пустом дисководе спрашивает сама, внутри драйвера (« ошибка диска.»,
 ; ф. 9 и 1, _E200h.asm LeE852): вывод идёт под номером ф. 9, и TERR его
 ; пропускает. Перед вопросом печатаем ВК прямо через F809 - номер функции ещё

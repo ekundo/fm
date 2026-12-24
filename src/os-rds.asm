@@ -82,10 +82,38 @@ R_INIT: MVI  A,0C9h             ; перехват поставит hboot (rdstr
         MOV  D,M
         XCHG
         SHLD DBLK
-        MVI  A,WIN
-        OUT  10h
-        EI
-        RET
+; COLOR переживает сброс машины: RDS.COM на C: берёт резидент с квазидиска как
+; есть. Сбросили при работе FM - там наша палитра (или чёрная), и на выходе
+; она вернулась бы как системная: мусор или чёрный экран. Цвета консоли -
+; ячейки i & 6 = 0 фоном, прочие знаками, фон не равен знакам; иначе -
+; белым по чёрному, как у RDS с загрузки.
+        LXI  D,4
+        DAD  D
+        MOV  B,M
+        INX  H
+        INX  H
+        MOV  C,M
+        DCX  H
+        DCX  H
+        MOV  A,B
+        CMP  C
+        JZ   ri3
+        XRA  A
+ri1:    MOV  E,A
+        ANI  6
+        MOV  A,B
+        JZ   ri2
+        MOV  A,C
+ri2:    CMP  M
+        JNZ  ri3
+        INX  H
+        INR  E
+        MOV  A,E
+        CPI  16
+        JC   ri1
+        JMP  SCREND
+ri3:    LXI  B,00FFh
+        JMP  rcset
 
 ; Клавиша - прямо из кольца RDS, как её INKEY. Через BIOS (TSKEY) нельзя:
 ; он рисует курсор консоли XOR-ом поверх нашей картинки. Коды - как у T-72:
@@ -141,36 +169,22 @@ R_WON:  MVI  A,WIN
 ; Палитра: COLOR и SETCOL = 80h - прерывание RDS само грузит её в начале
 ; кадров, пока SETCOL не ноль. Прежние цвета - в PSAVE (один раз).
 R_PAL:  PUSH H
-        DI
-        MVI  A,20h
-        OUT  10h
+        CALL SCRWIN
+        MVI  M,80h              ; SETCOL
+        INX  H
+        PUSH H                  ; COLOR
         LDA  PALSET
         ORA  A
-        JNZ  rp1
-        LHLD DBLK               ; сохранить системные
-        LXI  D,4
-        DAD  D
-        LXI  D,PSAVE
+        LXI  D,PSAVE            ; сохранить системные
         MVI  B,16
-        CALL COPY
-rp1:    LHLD DBLK
-        LXI  D,4
-        DAD  D
-        XCHG                    ; DE - COLOR
+        CZ   COPY
+        POP  D
         POP  H
         MVI  B,16
         CALL COPY
-        LHLD DBLK
-        INX  H
-        INX  H
-        INX  H
-        MVI  M,80h              ; SETCOL
-        MVI  A,WIN
-        OUT  10h
-        EI
         MVI  A,1
         STA  PALSET
-        RET
+        JMP  SCREND
 
 R_DONE: CALL 0E003h             ; перехват ошибок диска - снять
         LDA  PALSET
@@ -225,19 +239,14 @@ SCRADR: DI
 ; попадало ничего. Направляем оба вызова через AE0Ch: без перенаправления там
 ; JMP PRINTC, то есть ничего не меняется; BC вход сохраняет (COUPRN). Правим,
 ; только если на месте ровно ожидаемые байты RDS 3.10.
-rpatch: DI
-        MVI  A,20h
-        OUT  10h
+rpatch: CALL SCRWIN
         LXI  H,0A159h
         MVI  B,0CDh
         CALL rpt1
         LXI  H,0A2E6h
         MVI  B,0C3h
         CALL rpt1
-        MVI  A,WIN
-        OUT  10h
-        EI
-        RET
+        JMP  SCREND
 rpt1:   MOV  A,M
         CMP  B
         RNZ
@@ -321,13 +330,11 @@ rcg0:   CALL SCRWIN
         INX  H
         INX  H
         MOV  C,M                ; COLOR+2 - знаки
-        CALL SCREND
-        ORA  A
-        RET
+        JMP  SCREND             ; CY = 0 с ORA A
 R_COLR: LDA  SCKIND
         CPI  1
         RNZ
-        CALL SCRWIN
+rcset:  CALL SCRWIN
         MVI  M,80h              ; SETCOL
         INX  H
         MVI  D,2

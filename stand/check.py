@@ -109,7 +109,7 @@ class S:
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
-                 noblit=False, fblit=False, rds_first=False, badsum=(), trap=None, neg=(), ptr=None,
+                 noblit=False, fblit=False, rds_first=False, swp_rds=False, badsum=(), trap=None, neg=(), ptr=None,
                  aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
@@ -151,6 +151,7 @@ class S:
         self.kept = kept or {}              # {файл: байты} - цел после прогона (сверка без --fsck)
         if fault:
             self.noblit = True
+        self.swp_rds = swp_rds              # FM.SWP лежит в памяти RDS (создан под T-72 до неё)
         self.rds_first = rds_first          # RDS.SYS на C: заранее, как в выпуске
         self.badsum = badsum                # файлы C: с неверными суммами секторов
         self.fblit = fblit                  # всегда с блиттером, как при --blit
@@ -677,11 +678,11 @@ SCEN = [
       [(1, '0348 The quick brown fox ju'), (2, '')], absent=[(None, 'Ошибка'), (None, 'БСВВ')],
       files={'A.TXT': LONG[:16384]}, kd2=True, os_=('t72',), rom='os-t72k.rom', wait=800),
     # FM только на дискете A:, запуск с A: - ставит себя на C: и работает оттуда
-    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=500),
+    S('install', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True, wait=600),
     # «A:FM» при текущем C: (INITIAL.SUB дискеты поставки): FM.OVL - на диске
     # из команды, как у CO (3E98), а не на текущем
     S('install-ac', [], [(0, 'C: '), (23, 'A>'), (24, '1Помощь')], absent=[(None, 'FM.OVL')],
-      c=False, on_a=True, d_cmd=True, wait=500),
+      c=False, on_a=True, d_cmd=True, wait=600),
     # FM.ZGR на A: - вслед за FM на C: переезжают файлы списка (как CO.ZGR):
     # строчные буквы и пробелы - ничего, нет на A: - мимо, после «.» - конец
     S('install-zgr', [(800, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
@@ -698,7 +699,7 @@ SCEN = [
       os_=('rds',)),                    # T-72 на полном диске пишет молча, без ошибки
     # D: не размечен (случайные байты): FM с A: ставится на C:, D: не трогает
     S('install-dj', [], [(23, 'A>'), (24, '1Помощь')], absent=[(None, 'D:FM')], c=False, on_a=True,
-      kd2='junk', wait=500),
+      kd2='junk', wait=600),
     # «FM D:» с A: - FM ставит себя на D: (и FM.MNU, которого там нет), дом D:
     S('install-d', [(700, '7'), (60, 'Right'), (30, 'Right'), (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       OVL'), (None, 'FM       MNU'), (None, 'FM       SWP')],
@@ -715,6 +716,13 @@ SCEN = [
     S('install-d-run', [(450, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
                         (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150, c_home=True),
+    # FM.SWP создан под T-72 до RDS и попал в её блоки 180-195: FM делает его заново,
+    # иначе выход портил RDS (чёрный экран); файлы и свободное место целы
+    # (консоль RDS стенд не читает: система жива - значит FM из неё запускается снова)
+    S('swp-rds', [(0, ss('0')), (80, 'Y'), (300, 'F'), (20, 'M'), (20, 'Return')], [(0, 'C: '), (24, '1Помощь')],
+      files={'A.TXT': LINES}, swp_rds=True, os_=('rds',), wait=700, c_home=True),
+    S('swp-rds-dir', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR'), (24, '1Помощь')],
+      files={'A.TXT': LINES}, swp_rds=True, os_=('rds',), wait=60, c_home=True),
     # FM из FM: выход - сразу в систему, в прежний FM не возвращаться; программа из второго - с возвратом
     S('nested', [(0, 'F'), (20, 'M'), (20, 'Return'), (700, ss('0')), (80, 'Y')], [],
       absent=[(24, '1Помощь'), (None, '╔'), (None, 'НГМД')], wait=600, junk=True),   # экран - системы
@@ -1757,6 +1765,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--mouse', m]
     if sc.hold or osn == 'rds':
         cmd += ['--hold', str(sc.hold[osn] if sc.hold else 6)]
+    if sc.swp_rds:
+        cmd += ['--swp-rds']
     if sc.rds_first:
         cmd += ['--rds-first']
     fenv = {}

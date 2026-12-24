@@ -526,6 +526,7 @@ fi1:    PUSH B
         DCR  B
         JNZ  fi1
         CALL izgr
+        CALL ihole
         CALL USERBK
         LDA  ARGH
         STA  FCBO
@@ -685,6 +686,9 @@ ic01:   MOV  A,B
         LXI  D,ifd
         MVI  C,19
         CALL BDOS
+        LDA  ifd                ; на C: - мимо блоков RDS
+        CPI  3
+        CZ   irsv
         LXI  D,ifd
         MVI  C,22
         CALL BDOS
@@ -738,9 +742,10 @@ ic6:    MVI  E,13
         MVI  C,16
         CALL BDOS
         INR  A
-        RNZ
+        JNZ  unrsv
 ; Файл не прочитался или не записался: недописанный - долой, сообщение, в ОС.
-ierr:   LXI  D,ifd
+ierr:   CALL unrsv
+        LXI  D,ifd
         MVI  C,16
         CALL BDOS
         LXI  D,ifd
@@ -771,6 +776,151 @@ idma:   POP  D
         XCHG
         MVI  C,26
         JMP  BDOS
+; Блоки RDS - занять, если файл ifs поместится и без них. Размер спрашиваем
+; только на тесном диске: ф. 35 перечитывает каталог дискеты.
+irsv:   MVI  A,IBIG
+        CALL rsv
+        LDA  rson
+        ORA  A
+        RNZ
+        LXI  D,ifs
+        MVI  C,35
+        CALL BDOS
+        LHLD ifs+33
+        LXI  D,7
+        DAD  D
+        DAD  H                  ; (записей + 7) / 8 = H после сдвига на 5
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        MOV  A,H
+IBIG    EQU  64                 ; КБ: больше любого файла установки
+; Блоки RDS - занять, если без них на C: остаётся не меньше A блоков; иначе -
+; ничего (файл ляжет, где есть место).
+rsv:    STA  rsneed
+        LDA  OSKIND
+        DCR  A
+        RNZ
+        CALL ralv1
+        PUSH H
+        LXI  D,RDSB1/8
+        DAD  D
+        LXI  D,rs3b
+        MVI  B,3
+rs1:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  rs1
+        POP  H
+        PUSH H
+        CALL rsset
+        MVI  A,1
+        STA  rson
+        POP  H
+        CALL rsfree
+        LXI  H,rsneed
+        CMP  M
+        RNC
+unrsv:  LDA  rson
+        ORA  A
+        RZ
+        XRA  A
+        STA  rson
+        CALL ralv1
+        LXI  D,RDSB1/8
+        DAD  D
+        LXI  D,rs3b
+        MVI  B,0Fh
+        CALL rsb1
+        MVI  B,0FFh
+        CALL rsb1
+        MVI  B,0F0h
+; M: биты B - из (DE), прочие - как есть
+rsb1:   LDAX D
+        XRA  M
+        ANA  B
+        XRA  M
+        MOV  M,A
+        INX  H
+        INX  D
+        RET
+; Карта HL: 180-195 - заняты
+rsset:  LXI  D,RDSB1/8
+        DAD  D
+        MOV  A,M
+        ORI  0Fh
+        MOV  M,A
+        INX  H
+        MVI  M,0FFh
+        INX  H
+        MOV  A,M
+        ORI  0F0h
+        MOV  M,A
+        RET
+; A - свободных блоков в карте HL
+rsfree: LXI  D,236              ; E - осталось, D - свободных
+rs2:    MOV  A,M
+        INX  H
+        MVI  B,8
+rs3:    RLC
+        JC   rs4
+        INR  D
+rs4:    DCR  E
+        JZ   rs5
+        DCR  B
+        JNZ  rs3
+        JMP  rs2
+rs5:    MOV  A,D
+        RET
+; После установки под T-72 на C: занять блоки RDS началом FM.SWP (остальное
+; допишет SWINIT). На весь FM.SWP места нет - файлом RDS.SYS, как сделает сама
+; RDS.
+ihole:  LDA  OSKIND
+        DCR  A
+        RNZ
+        LDA  ifd
+        CPI  3
+        RNZ
+        LXI  D,WBUF
+        MVI  C,26
+        CALL BDOS
+        LXI  D,FCBS             ; FM.SWP уже есть - не наше дело
+        LDA  ifd
+        STAX D
+        MVI  C,17
+        CALL BDOS
+        INR  A
+        RNZ
+        LXI  D,rsfcb            ; RDS тут уже была - блоки её
+        MVI  C,17
+        CALL BDOS
+        INR  A
+        RNZ
+        CALL ralv1
+        CALL rsfree
+        CPI  SWNB
+        LXI  H,FCBS
+        JNC  stub
+        LXI  H,rsfcb
+        JMP  stub
+; Карта C: - адрес спросить один раз (у БДОС он постоянный).
+ralv1:  LHLD rsalv
+        MOV  A,H
+        ORA  L
+        RNZ
+        CALL ralv
+        SHLD rsalv
+        RET
+rsalv:  .dw  0
+rsneed: .db  0
+rson:   .db  0
+rs3b:   .ds  3
+rsfcb:  .db  3,'RDS     SYS'
+        .ds  24
+        INCLUDE rdsblk.inc
 inext:  LXI  D,128
         DAD  D
         RET
@@ -824,7 +974,8 @@ ifm2:   INX  H
         MVI  C,9
         CALL BDOS
         JMP  0
-ifull:  LDA  izon
+ifull:  CALL unrsv
+        LDA  izon
         ORA  A
         JNZ  izfull
         LXI  D,mfull
@@ -847,10 +998,8 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0',13,10
-        .db  'Е. Кундо, 2026',13,10,13,10
-        .db  'Бета: программа новая. Прежде чем работать',13,10
-        .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'
+mins:   .db  13,10,'File Manager 1.0.1',13,10
+        .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'
 mfull:  .db  'FM: нет места, установка не выполнена',13,10,'$'
