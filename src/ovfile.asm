@@ -254,6 +254,7 @@ oselfm: CALL oclr
         CALL SC_SHOW
         CALL ogetk
         CALL oclr
+        CALL ohred
         ORI  1
         RET
 tself:  .db  'FM.SWP и FM.OVL заняты FM - не тронуты',0
@@ -278,9 +279,7 @@ oqname: XCHG                    ; имя ФУБ - вывод DE портит
         CALL oynp
         PUSH PSW
         CALL oclr
-        LDA  ohon
-        ORA  A
-        CNZ  ohead
+        CALL ohred
         POP  PSW
         RET
 ; Имя из 11 знаков (HL) - «ИМЯ.ТИП» без пробелов и признаков.
@@ -322,6 +321,13 @@ oatput: ANI  3
         LXI  H,tatr3
         JMP  oputs
 ohon:   .db  0
+; Шапка хода - снова после вопроса или сообщения (ohon - она есть).
+ohred:  LDA  ohon
+        ORA  A
+        RZ
+        LHLD ohfn
+        PCHL
+ohfn:   .dw  0
 oqbuf:  .ds  14
 treal1: .db  ' Файл ',0
 treal:  .db  ' уже есть',0
@@ -487,7 +493,11 @@ ocur:   .db  0
 
 ; Строка копии (у CO 10A5 - «Копируется NNN-й файл X:=>Y:»): «Копия NNN из
 ; MMM X:=>Y: ИМЯ.ТИП», справа - процент и градусник всей копии (ovprog.inc).
-ohead:  MVI  A,3
+ohead:  LXI  H,ohead
+        SHLD ohfn
+        LXI  H,1A09h            ; колонки: номера - 9, имени - 26
+        SHLD onumc
+        MVI  A,3
         STA  ocx
         STA  ohon
         LXI  H,tcop1
@@ -513,10 +523,10 @@ ohead:  MVI  A,3
         CALL oprog
         JMP  oname
 ; Новый файл: номер и имя (градусник - как был).
-ocount: MVI  A,9
+ocount: LDA  onumc
         STA  ocx
         CALL ocnt3
-oname:  MVI  A,26               ; « ИМЯ.ТИП», хвост прежнего - долой
+oname:  LDA  onamc              ; « ИМЯ.ТИП», хвост прежнего - долой
         STA  ocx
         LXI  H,tsp1
         CALL oputs
@@ -532,6 +542,59 @@ oname:  MVI  A,26               ; « ИМЯ.ТИП», хвост прежнег�
         MVI  A,R_CMD
         CALL SC_FILL
         JMP  SC_SHOW
+onumc:  .db  9                  ; рядом: SHLD onumc
+onamc:  .db  26
+; Ход группы (удаление, переименование, атрибуты): « ДЕЛО NNN из MMM ИМЯ.ТИП»,
+; справа - процент и градусник по числу файлов. Один файл - без хода.
+; omst: HL - ДЕЛО, перед обходом; ostep - в начале файла (имя - в orname).
+omst:   SHLD otitl
+        XRA  A
+        STA  ohon
+        LXI  H,omhead
+        SHLD ohfn
+        LDA  ACTIVE
+        STA  DPAN
+        MVI  E,P_NSEL
+        CALL PGET
+        STA  otot
+        RET
+ostep:  LDA  otot
+        CPI  2
+        RC
+        LDA  ohon
+        ORA  A
+        JZ   omhead
+        CALL ocount
+        JMP  ostp1
+omhead: MVI  A,3
+        STA  ocx
+        STA  ohon
+        LHLD otitl
+        CALL oputs
+        LDA  ocx
+        STA  onumc
+        CALL ocnt3
+        LXI  H,tcop2
+        CALL oputs
+        LDA  otot
+        CALL onum3
+        LDA  ocx
+        STA  onamc
+        CALL oclrf
+        CALL pbinit
+        CALL oname
+ostp1:  LDA  otot               ; сделано - файлов до этого
+        MOV  E,A
+        MVI  D,0
+        LDA  ocnum
+        DCR  A
+        MOV  L,A
+        MOV  H,D
+        JMP  pbset
+otitl:  .dw  0
+tdelt:  .db  'Удаление ',0
+trent:  .db  'Переименование ',0
+tatrt:  .db  'Атрибуты ',0
 ; Номер файла (ocnum, до первого - 1) - три знака.
 ocnt3:  LDA  ocnum
         ORA  A
@@ -1080,9 +1143,7 @@ obadm:  PUSH H
         CALL SC_SHOW
         CALL ogetk
         CALL oclr
-        LDA  ohon
-        ORA  A
-        CNZ  ohead
+        CALL ohred
         RET
 
 odfull: LXI  H,tdfull           ; «Каталог заполнен»
@@ -1138,6 +1199,8 @@ fren:   CALL ocango
         STA  osdrv
         MOV  A,C
         STA  osusr
+        LXI  H,trent
+        CALL omst
         CALL ompon
         LXI  H,oren1
         CALL owalk
@@ -1154,6 +1217,7 @@ oren1:  SHLD orec
         RC
         LHLD orec
         CALL orecnm             ; старое -> orname
+        CALL ostep
         LXI  H,orname           ; то же имя - нечего делать
         LXI  D,onew
         MVI  B,11
@@ -1169,9 +1233,7 @@ orn0:   LDAX D
         DCR  B
         JNZ  orn0
         RET
-orn1:   XRA  A                  ; шапки копии нет
-        STA  ohon
-        LXI  H,onew             ; новое занято?
+orn1:   LXI  H,onew             ; новое занято?
         LXI  D,ofcbd
         LDA  osdrv
         MVI  B,0
@@ -1246,6 +1308,8 @@ fd1:    CALL ompon
         STA  osdrv
         MOV  A,C
         STA  osusr
+        LXI  H,tdelt
+        CALL omst
         LXI  H,odel1
         CALL owalk
         JMP  fd9
@@ -1264,7 +1328,21 @@ fd3:    CALL ompon
         ORA  A
         JZ   fd9
         STA  own
-        XRA  A
+        LXI  H,tdelt
+        CALL omst
+        XRA  A                  ; сперва сосчитать их, потом удалять
+        STA  otot
+        STA  obdel
+        CALL fd4s
+        INR  A
+        STA  obdel
+        LXI  H,odel1
+        SHLD owfn
+        CALL fd4s
+        JMP  fd9
+fd4s:   XRA  A
+        STA  ocnum
+        STA  oabort
         STA  ow1n
 fd4:    LDA  ow1n
         LHLD DLIST
@@ -1293,10 +1371,16 @@ fd4a:   LDAX D
         JNZ  fd4a
 fd4b:   POP  H
         JNZ  fd5
-        CALL odel1
-        LDA  ACTIVE
-        STA  DPAN
-        CALL PANSET
+        LDA  obdel
+        ORA  A
+        JZ   fd4c
+        CALL owone              ; как обход: номер, АР2 - стоп
+        LDA  oabort
+        ORA  A
+        RNZ
+        JMP  fd5
+fd4c:   LXI  H,otot
+        INR  M
 fd5:    LDA  own
         MOV  B,A
         LDA  ow1n
@@ -1304,6 +1388,9 @@ fd5:    LDA  own
         STA  ow1n
         CMP  B
         JC   fd4
+        XRA  A
+        RET
+obdel:  .db  0
 fd9:    CALL oremap
         CALL orerd2
         CALL ompoff
@@ -1325,6 +1412,7 @@ mdel:   .db  0,'Удалить',0,'Отмена',0,'Удалить "BAK"',0
 ; «Удалить файл ИМЯ.ТИП (защищен, системный)? (Y/N)».
 odel1:  SHLD orec
         CALL orecnm
+        CALL ostep
         LHLD orec
         LXI  D,9
         DAD  D
@@ -1358,8 +1446,7 @@ odl3:   LXI  H,orname
         MVI  C,19
         CALL BDOS
         INR  A
-        RNZ
-        STA  ohon               ; каталог не записался: «ИМЯ - Ошибка записи»
+        RNZ                     ; каталог не записался: «ИМЯ - Ошибка записи»
         LXI  H,terrd
         JMP  obadm
 ; «Удалить файл ИМЯ.ТИП» + признаки A + «? (Y/N)», ответ. Z - да.
@@ -1379,6 +1466,7 @@ odlq:   PUSH PSW
         PUSH PSW
         CALL oclr
         CALL CURHIDE
+        CALL ohred
         POP  PSW
         RET
 tdf:    .db  ' Удалить файл ',0
@@ -1402,6 +1490,8 @@ fattr:  CALL ocango
         STA  osdrv
         MOV  A,C
         STA  osusr
+        LXI  H,tatrt
+        CALL omst
         LXI  H,oatr1
         CALL owalk
         CALL osamed             ; тот же диск у соседней - и в ней новые признаки
@@ -1446,6 +1536,7 @@ oa3:    MOV  A,M                ; оба - снять
         MOV  M,A
 oa4:    LHLD orec
         CALL orecnm
+        CALL ostep
         LXI  H,orname
         LXI  D,ofcbs
         LDA  osdrv

@@ -29,6 +29,7 @@ ROWD    EQU  23
         INCLUDE ovui.inc
         INCLUDE ovin.inc
         INCLUDE ovsel.inc
+        INCLUDE ovprog.inc
 
 kret:   RET
 
@@ -124,6 +125,14 @@ xkt0b:   XRA  A
         MVI  E,P_NSEL
         CALL PGET
         STA  xtall               ; 0 - во всех
+        LXI  H,0                ; сколько файлов и записей (по КБ панели) - ход
+        SHLD xtsum
+        SHLD xtacc
+        XRA  A
+        STA  xttot
+        STA  xtnum
+        LXI  H,xtcf
+        CALL kfiles
         LDA  ACTIVE
         CALL PANPTR
         MOV  A,M
@@ -171,20 +180,15 @@ xkt1:    LDA  xtstop
         ORA  A
         RNZ
         PUSH H
-        LXI  D,E_MARK
-        DAD  D
-        LDA  xtall
-        ORA  A
-        JZ   xkt2
-        MOV  A,M
-        CPI  B_MARK
+        CALL xtsel
         JNZ  xkt9
-xkt2:    SHLD xtmk
         POP  H
         PUSH H
-        CALL oclr               ; «Поиск: ИМЯ.ТИП»
-        LXI  H,xtsrch
-        CALL oputs
+        CALL xtrecs             ; начало файла в общем счёте - xtbas
+        LHLD xtacc
+        SHLD xtbas
+        DAD  D
+        SHLD xtacc
         POP  H
         PUSH H
         LXI  D,xtnm             ; имя.тип без признаков - строкой
@@ -203,9 +207,7 @@ xkt3:   DCX  D                  ; хвостовые пробелы имени -
         CALL kcpy7
         XRA  A
         STAX D
-        LXI  H,xtnm
-        CALL oputs
-        CALL SC_SHOW
+        CALL xtprog
         POP  H
         PUSH H
         LXI  D,xtfcb+1
@@ -230,6 +232,114 @@ xkt5:    MVI  M,0
 xkt9:    POP  H
         RET
 
+; Запись HL ищем? Z - да; xtmk - её метка.
+xtsel:  LXI  D,E_MARK
+        DAD  D
+        SHLD xtmk
+        LDA  xtall
+        ORA  A
+        RZ
+        MOV  A,M
+        CPI  B_MARK
+        RET
+; Записей в файле HL (по КБ панели) -> DE.
+xtrecs: LXI  D,12
+        DAD  D
+        MOV  L,M
+        MVI  H,0
+        DAD  H
+        DAD  H
+        DAD  H
+        XCHG
+        RET
+; Счёт до поиска: файлов - xttot, записей - xtsum.
+xtcf:   PUSH H
+        CALL xtsel
+        POP  H
+        RNZ
+        CALL xtrecs
+        LHLD xtsum
+        DAD  D
+        SHLD xtsum
+        LXI  H,xttot
+        INR  M
+        RET
+; « Поиск NNN из MMM ИМЯ.ТИП АР2 - стоп», справа - процент и градусник по
+; объёму. Первый раз - вся строка, дальше - номер, имя и новые клетки.
+xtprog: LXI  H,xtnum
+        INR  M
+        MOV  A,M
+        CPI  1
+        JNZ  xtp1
+        MVI  A,3
+        STA  ocx
+        LXI  H,xtsrch
+        CALL oputs
+        LDA  xtnum
+        CALL xtn3
+        LXI  H,xtof
+        CALL oputs
+        LDA  xttot
+        CALL xtn3
+        LDA  ocx
+        CALL oclrf
+        MVI  A,34
+        STA  ocx
+        LXI  H,xtesc
+        CALL oputs
+        CALL pbinit
+xtp1:   MVI  A,10
+        STA  ocx
+        LDA  xtnum
+        CALL xtn3
+        MVI  A,21
+        STA  ocx
+        LXI  H,xtnm
+        CALL oputs
+        LDA  ocx                ; хвост прежнего имени - долой
+        MOV  E,A
+        MVI  A,34
+        SUB  E
+        MOV  C,A
+        MVI  D,ROWD
+        MVI  B,1
+        MVI  A,R_CMD
+        CALL SC_FILL
+        CALL SC_SHOW
+        LXI  H,0
+        SHLD xtdon
+; Ход: xtbas + записей файла xtdon, но не дальше его конца (xtacc).
+xtpset: LHLD xtbas
+        XCHG
+        LHLD xtdon
+        DAD  D
+        XCHG
+        LHLD xtacc
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        JC   xtp2
+        XCHG
+xtp2:   XCHG
+        LHLD xtsum
+        XCHG
+        JMP  pbset
+xtn3:   MOV  E,A
+        MVI  D,0
+        LXI  H,xtnb
+        CALL NUM3
+        MVI  M,0
+        LXI  H,xtnb
+        JMP  oputs
+xtnb:   .ds  4
+xttot:  .db  0
+xtnum:  .db  0
+xtsum:  .dw  0
+xtacc:  .dw  0
+xtbas:  .dw  0
+xtdon:  .dw  0
+
 ; Файл xtfcb: Z - текст нашёлся.
 xtfile:  LXI  D,xtfcb
         MVI  C,15
@@ -238,6 +348,7 @@ xtfile:  LXI  D,xtfcb
         JZ   xtnz
         LXI  H,0
         SHLD xtov
+        SHLD xtdon
 xtf1:    CALL OS_KEY             ; АР2 - стоп
         CPI  1Bh
         JNZ  xtf1a
@@ -298,6 +409,11 @@ xtf3:    LHLD xtov                ; область: TBUF - xtov .. xtdma
 xtf5:    LDA  xtcnt               ; конец файла - порция неполная
         ORA  A
         JNZ  xtnz
+        LHLD xtdon              ; ход - после каждой порции
+        LXI  D,TCHNK
+        DAD  D
+        SHLD xtdon
+        CALL xtpset
         LDA  xtlen               ; хвост xtlen-1 - перед TBUF
         DCR  A
         MOV  C,A
@@ -418,7 +534,9 @@ xtlz:   .db  0
 xtnm:   .ds  13
 
 xttxt:   .db  '  текст - ',0
-xtsrch:  .db  ' Поиск: ',0
+xtsrch:  .db  ' Поиск ',0
+xtof:    .db  ' из ',0
+xtesc:   .db  ' АР2 - стоп',0
 xtnone:  .db  ' Текст не найден',0
 xtstp:   .db  ' Поиск прерван',0
 xtfnd1:  .db  ' Текст найден в файлах: ',0

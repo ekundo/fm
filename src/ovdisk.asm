@@ -1683,13 +1683,7 @@ dreas:  LDA  ddst
 ; Вопрос «Копировать дискету A: на B: целиком? (Y/N)». Z - да.
 dask:   CALL oclr
         LXI  H,tcq1
-        CALL oputs
-        LDA  dsrc
-        CALL dlet
-        LXI  H,tcq2
-        CALL oputs
-        LDA  ddst
-        CALL dlet
+        CALL dwho
         LXI  H,tcq3
         CALL oputs
         JMP  oyn
@@ -1880,14 +1874,14 @@ dbios1: PUSH D
         POP  D
         PCHL
 
-; Строка 23: « Копия A: на B:, дорожка NNN из MMM» и градусник справа. Первый
+; Строка 23: « Копия A:XXXX на B:YYYY, дорожка NNN из MMM» и градусник справа. Первый
 ; раз - вся поверх прежней, хвост - пробелами; потом - только номер и новые
 ; клетки градусника (ovprog.inc): перепечатанный текст мигает, когда луч
 ; застаёт его на полпути. dpfl - 0 перед циклом копии.
 dprog:  LDA  dpfl
         ORA  A
         JZ   dpg1
-        MVI  A,28               ; за « Копия A: на B:, дорожка »
+        MVI  A,36               ; за « Копия A:XXXX на B:YYYY, дорожка »
         STA  ocx
         LHLD dtrk
         CALL dnum
@@ -1898,13 +1892,7 @@ dpg1:   INR  A
         MVI  A,3
         STA  ocx
         LXI  H,tctrk
-        CALL oputs
-        LDA  dsrc
-        CALL dlet
-        LXI  H,tcq2
-        CALL oputs
-        LDA  ddst
-        CALL dlet
+        CALL dwho
         LXI  H,tctr2
         CALL oputs
         LHLD dtrk
@@ -1927,6 +1915,42 @@ dnum:   XCHG
         MVI  M,0
         LXI  H,urb
         JMP  oputs
+; HL - начало; « ... A:XXXX на B:YYYY»: XXXX - дискета НЖМД, 0000 - сам НГМД
+; (как в списке дискет). Номера взяты до копии: в виртуальный НГМД буква уходит.
+dwho:   CALL oputs
+        LDA  dsrc
+        CALL dlet
+        LHLD dsn
+        CALL dhex4
+        LXI  H,tcq2
+        CALL oputs
+        LDA  ddst
+        CALL dlet
+        LHLD ddn
+dhex4:  LXI  D,urb
+        MOV  A,H
+        CALL dhex2
+        MOV  A,L
+        CALL dhex2
+        XRA  A
+        STAX D
+        LXI  H,urb
+        JMP  oputs
+dhex2:  PUSH PSW
+        RRC
+        RRC
+        RRC
+        RRC
+        CALL dhex1
+        POP  PSW
+dhex1:  ANI  0Fh
+        ADI  90h
+        DAA
+        ACI  40h
+        DAA
+        STAX D
+        INX  D
+        RET
 dlet:   ADI  'A'
         CALL oputc
         MVI  A,':'
