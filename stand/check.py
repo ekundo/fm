@@ -85,8 +85,15 @@ def hexmany(b, n):
     return bytes(b)
 
 
-FILL = {'t72': bytes(20 * 1024), 'rds': bytes(18 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
-FILL2 = {'t72': bytes(56 * 1024)}                          # на C: меньше двух ячеек FM.EDT (2 КБ)
+class Fill(dict):
+    """Файл-заполнитель: {ОС: КБ} при FM.COM + FM.OVL + FM.HLP в 83 КБ; выросли - он меньше."""
+    def __getitem__(self, osn):
+        kb = sum(-(-os.path.getsize(os.path.join(FMDIR, n)) // 1024) for n in ('FM.COM', 'FM.OVL', 'FM.HLP'))
+        return bytes((dict.__getitem__(self, osn) + 83 - kb) * 1024)
+
+
+FILL = Fill(t72=20, rds=18)             # чтобы ИМЯ.$$$ не влез на C:
+FILL2 = Fill(t72=56)                    # на C: меньше двух ячеек FM.EDT (2 КБ)
 PAUSE1 = [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Down')] * 14 + [(20, 'Escape')]  # «Пауза» 01
 
 
@@ -103,7 +110,7 @@ class S:
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
                  noblit=False, fblit=False, rds_first=False, badsum=(), trap=None, neg=(), ptr=None,
-                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False):
+                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -136,6 +143,7 @@ class S:
                                             # {ИМЯ+n} - n-й КБ файла, {dir+n} - каталога, {free+n} -
                                             # свободного места («дорожка:сторона:сектор»), @n - кадр
                                             # клавиши n (с c=True ТАБ - нулевая)
+        self.hold = hold                    # {ОС: сколько кадров держать клавиши} (RDS при обмене с НГМД опрашивает их редко)
         self.tail = tail                    # СС+3 с A:0000 на B:0002: в последнем КБ A: - свои байты; после
                                             # прогона дискета НЖМД 0002 (и её .fdd) равна A:, B: НГМД - прежняя
         self.same = same                    # места дискеты A: («free+3»), которые прогон менять не должен
@@ -1379,7 +1387,7 @@ SCEN = [
     # обратно: пустая дискета дисковода B: на 0001 - на A: файлов нет
     S('dcopy-mix2', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
                      (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
-      [(23, 'Дискета скопирована без системных дорожек'), (0, 'A: 0 файлов,')], hdd=True, c=False,
+      [(23, 'Дискета скопирована без системных дорожек'), (0, 'A: 0 файлов,')], absent=[(1, 'ПРОВЕРКА')], hdd=True, c=False,
       bfdd='blank', wait=6000),
     # с платой: дискета 0001 через виртуальный дисковод ComboLite на пустую B:
     # целиком, со системными дорожками; B: = образ 0001 байт в байт
@@ -1390,7 +1398,7 @@ SCEN = [
     # обратно: пустая B: на 0001 - образ 0001 стал пустым, как B:
     S('dcopy-vfd2', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
                      (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
-      [(23, 'Дискета скопирована')], absent=[(23, 'без системных')], hdd=True, c=False,
+      [(23, 'Дискета скопирована')], absent=[(23, 'без системных'), (1, 'ПРОВЕРКА')], hdd=True, c=False,
       bfdd='blank', vfd=True, wait=9000),
     # в виртуальном НГМД до копии - 0002 на A: («2»), на A: потом 0001: после копии
     # 0001 -> B: в виртуальном НГМД снова 0002 на A: (0000 на A: - её B.COM)
@@ -1401,6 +1409,11 @@ SCEN = [
       [(0, 'A: 1 файл,'), (3, '║║B        COM'), (1, '╗╔══════════════════════════════ 0000 ══╗')],
       hdd=True, c=False, bfdd='blank', vfd=True, wait=300, os_=('t72',)),
     # НГМД A: на дискету НЖМД 0002 на B: - без платы, с платой, с дискетой в НГМД B: (её не трогать)
+    # метка 0001: прервано - снята, отказ в вопросе - цела
+    S('dcopy-labstop', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'), (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y'), (700, 'Escape')],
+      [(1, ' 0001 '), (23, 'Копия прервана')], absent=[(1, 'ПРОВЕРКА'), (23, '░')], hold={'t72': 10, 'rds': 40}, hdd=True, c=False, bfdd='blank', vfd=True, wait=400),
+    S('dcopy-labno', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'), (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'N')],
+      [(1, '0001 ПРОВЕРКА')], hdd=True, c=False, bfdd='blank', wait=200),
     S('dcopy-a0', A0B2, [(23, 'Дискета скопирована без системных дорожек'), (0, 'A: 32 файла'), (0, 'B: 32 файла')],
       hdd=True, c=False, tail=True, wait=4000),
     S('dcopy-a0v', A0B2, [(23, 'Дискета скопирована  '), (0, 'A: 32 файла'), (0, 'B: 32 файла')],
@@ -1742,8 +1755,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += os.environ.get('RUNX', '').split()      # отладка: RUNX="--dump КАДР:АДРЕС:ДЛИНА --regs КАДР"
     for m in mice:
         cmd += ['--mouse', m]
-    if osn == 'rds':
-        cmd += ['--hold', '6']
+    if sc.hold or osn == 'rds':
+        cmd += ['--hold', str(sc.hold[osn] if sc.hold else 6)]
     if sc.rds_first:
         cmd += ['--rds-first']
     fenv = {}

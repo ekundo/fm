@@ -1175,6 +1175,7 @@ ul8:    LXI  D,ufcb
 dcopy:  CALL CURHIDE
         XRA  A
         STA  dvon
+        STA  dlbl
         LDA  DRVAB              ; ни дисководов, ни дискет НЖМД - подпись «3»
         CPI  'Y'                ; пустая, клавиша - только сказать
         LXI  H,tcnod
@@ -1390,8 +1391,8 @@ dcvbad: CALL vcclos
 ; Без виртуального дисковода (платы нет или он занят другой буквой): только
 ; файловая часть. Дорожки 8..163 дисковода (формат 800 КБ: SPT 40, OFF 8) -
 ; через BIOS, у дискеты НЖМД те же байты - с первого сектора каталога, по 10
-; секторов на дорожку портами ATA. Служебные дорожки дисковода и сектор метки
-; дискеты НЖМД остаются у приёмника прежними. Буфер ОС дискеты НЖМД - на диск
+; секторов на дорожку портами ATA. Служебные дорожки у приёмника остаются
+; прежними, метку дискеты НЖМД снимает dunlab. Буфер ОС дискеты НЖМД - на диск
 ; до копии и забыть после (назначить её ещё раз).
 dcf:    LDA  dvd
         XRI  1
@@ -1470,6 +1471,7 @@ dcfstp: LXI  H,tcstp
         JMP  dcf9
 dcferr: LXI  H,tcerr
 dcf9:   PUSH H
+        CALL dunlab
         CALL dfreas
         CALL dfin
         POP  H
@@ -1516,6 +1518,7 @@ dvf1:   LDA  dvol               ; и прежняя буква (0 - снят)
         SHLD VFDN
         LDA  dvovl
         STA  VFDL
+        CALL dunlab
         LDA  dvd
         MOV  E,A
         LHLD dvn
@@ -1526,6 +1529,30 @@ dcend:  JMP  oclr
 ; следующем обмене с НГМД, на какой бы дискете буква к тому времени ни была.
 ; dfbuf - записать и забыть (E203, L_IFHD). dlast - записать, прочитав с
 ; приемника дорожку 0: ошибка этой записи - NZ.
+; Дискета НЖМД dvn - приемник, и на неё писали: метку долой. Она о прежнем
+; содержимом, а у дискеты НГМД метки нет. Прерванная копия - тоже.
+dunlab: LDA  dlbl
+        ORA  A
+        RZ
+        LDA  dvd
+        LXI  H,ddst
+        CMP  M
+        RNZ
+        LHLD dvn
+        CALL HDGLAB             ; HLBA - сектор метки
+        ORA  A
+        RZ                      ; её и не было
+        LXI  H,HDBUF
+        LXI  B,512
+dul1:   MVI  M,0E5h
+        INX  H
+        DCX  B
+        MOV  A,B
+        ORA  C
+        JNZ  dul1
+        LXI  H,HDBUF
+        JMP  HDWR
+dlbl:   .db  0                  ; 1 - копия уже писала
 dfbuf:  LDA  OSKIND
         DCR  A
         RNZ
@@ -1674,6 +1701,7 @@ dpos:   CALL HDSEEK
 drw0:   MVI  A,0
         JMP  drw
 drw1:   MVI  A,1
+        STA  dlbl
 drw:    STA  dwr
         LXI  H,WBUF
         SHLD ddma
@@ -1812,6 +1840,9 @@ dnt3:   XCHG
 dtrack: STA  dcur
         MOV  A,B
         STA  dwr
+        LXI  H,dlbl             ; писали - метка дискеты НЖМД уже не о ней
+        ORA  M
+        MOV  M,A
         LDA  dcur
         MOV  C,A
         MVI  E,1

@@ -29,7 +29,7 @@ import zipfile
 
 FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(FM, 'out')
-VERSION = '1.0-rc7'               # и в шапке doc/FM.HLP.txt
+VERSION = '1.0-rc8'               # и в шапке doc/FM.HLP.txt
 BUILDS = {
     'f': 'два НГМД и два квазидиска',
     'h': 'НЖМД и два квазидиска, без НГМД',
