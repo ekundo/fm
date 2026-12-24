@@ -1232,34 +1232,37 @@ HEXD1:  ANI  0Fh                ; цифра A -> знак 0-9, A-F
 
 ; ==== ОС ========================================================================
 ; A = 1 - T-72, 2 - RDS, 0 - не знаю.
-OSDET:  LXI  H,000Bh            ; RDS: «РДС» в КОИ-8 по 000Bh
+; Сначала T-72: запущенная из RDS (OS.COM), она оставляет «РДС» по 000Bh, и
+; FM принимал её за RDS: чужой драйвер, с блиттером - без своих цветов. RDS
+; по 0000 держит JMP.
+OSDET:  LXI  H,0000h            ; T-72: LXI H,C003 по 0000, таблица JMP по F800
         MOV  A,M
-        CPI  0F2h
+        CPI  21h
         JNZ  od1
         INX  H
         MOV  A,M
-        CPI  0E4h
+        CPI  03h
         JNZ  od1
+        INX  H
+        MOV  A,M
+        CPI  0C0h
+        JNZ  od1
+        LDA  0F800h
+        CPI  0C3h
+        MVI  A,1
+        RZ
+od1:    LXI  H,000Bh            ; RDS: «РДС» в КОИ-8 по 000Bh
+        MOV  A,M
+        CPI  0F2h
+        JNZ  od0
+        INX  H
+        MOV  A,M
+        CPI  0E4h
+        JNZ  od0
         INX  H
         MOV  A,M
         CPI  0F3h
         MVI  A,2
-        RZ
-od1:    LXI  H,0000h            ; T-72: LXI H,C003 по 0000, таблица JMP по F800
-        MOV  A,M
-        CPI  21h
-        JNZ  od0
-        INX  H
-        MOV  A,M
-        CPI  03h
-        JNZ  od0
-        INX  H
-        MOV  A,M
-        CPI  0C0h
-        JNZ  od0
-        LDA  0F800h
-        CPI  0C3h
-        MVI  A,1
         RZ
 od0:    XRA  A
         RET

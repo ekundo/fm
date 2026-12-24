@@ -847,7 +847,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0-rc3',13,10
+mins:   .db  13,10,'File Manager 1.0-rc4',13,10
         .db  'Е. Кундо, 2026',13,10,13,10
         .db  'Бета: программа новая. Прежде чем работать',13,10
         .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'
