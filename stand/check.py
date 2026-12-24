@@ -736,14 +736,14 @@ SCEN = [
       absent=[(23, '  0%'), (23, '100%')], files={'A.TXT': MID + MID}, wait=170, os_=('t72',), touch=('A:0:A.TXT',)),
     S('copy-prog2', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копия   1 из   1 C:=>A: '), (23, '%')],
       files={'A.TXT': MID400}, wait=120, touch=('A:0:A.TXT',)),
-    # RDS.SYS после RDS - без сумм секторов: FM читает его сам, байт в байт
+    # RDS.SYS после RDS - без сумм секторов, то есть нечитаемый: как любой битый файл
     # (T-72 спрашивала «Игнорировать?», с блиттером не видно - «зависал»)
     S('copy-rdssys', [(0, 'Down')] + [(20, 'Down')] * 13 + [(20, '5'), (100, 'Return'), (60, 'Return')],
-      [(None, 'RDS      SYS')], files={'RDS.SYS': MID400[:16256]}, badsum=['RDS.SYS'], os_=('t72',),
-      out={'A:0:RDS.SYS': MID400[:16256]}, wait=700),
+      [(23, ' C>RDS.SYS - Файл не читается   ')], files={'RDS.SYS': MID400[:16256]}, badsum=['RDS.SYS'], os_=('t72',),
+      wait=700, touch=('A:0:RDS.SYS',)),
     # под RDS - её собственный RDS.SYS (дорожки 180-195)
     S('copy-rdssys-r', [(0, 'Down')] + [(20, 'Down')] * 15 + [(20, '5'), (100, 'Return'), (60, 'Return')],
-      [(23, ' C>        '), (None, 'RDS      SYS')], files={'A.TXT': LINES}, os_=('rds',), wait=700),
+      [(23, ' C>RDS.SYS - Файл не читается   ')], files={'A.TXT': LINES}, os_=('rds',), wait=700, touch=('A:0:RDS.SYS',)),
     # RDS: ошибка диска - без её вопросов («ПРОДОЛЖИМ ?», «1-Повторить,2-Прервать ?» с JMP 0)
     S('copy-bad-r', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, ' C>A.TXT - Файл не читается   ')],
       files={'A.TXT': LINES}, badsum=['A.TXT'], os_=('rds',), wait=400, touch=('A:0:A.TXT',)),
@@ -1142,6 +1142,9 @@ SCEN = [
     S('text-all', [(0, ss('6')), (40, 'n'), (5, 'e'), (5, 'E'), (5, 'd'), (5, 'l'), (5, 'e'), (5, 'Return')],
       [(23, 'Текст найден в файлах: 1'), (22, '  1/ ')], files={'A.TXT': LINES, 'B.TXT': b'.' * 9000,
                                                 'N.TXT': b'.' * 8190 + b'NeEdLe' + b'.' * 100}, wait=1600),
+    # битый файл поиск проходит мимо и идёт дальше, без вопроса системы
+    S('text-bad', [(0, ss('6')), (40, 'q'), (5, 'u'), (5, 'i'), (5, 'c'), (5, 'k'), (5, 'Return')],
+      [(23, 'Текст найден в файлах: 1')], files={'A.TXT': LINES, 'Q.TXT': LINES2}, badsum=['A.TXT'], wait=1100),
     S('text-two', [(0, ss('6')), (40, 'Q'), (5, 'U'), (5, 'I'), (5, 'C'), (5, 'K'), (5, 'Return')],
       [(23, 'Текст найден в файлах: 2')], files={'A.TXT': LINES, 'B.TXT': b'.' * 9000, 'Q.TXT': LINES2},
       wait=1100),

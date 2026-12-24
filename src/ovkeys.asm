@@ -178,25 +178,6 @@ xkt1:    LDA  xtstop
 xkt2:    SHLD xtmk
         POP  H
         PUSH H
-        LDA  xtfcb              ; RDS.SYS на квазидиске - образ RDS без сумм
-        CPI  3                  ; секторов: БДОС его не прочтёт - мимо
-        JC   xkt2b
-        LXI  D,xtrds
-        MVI  B,12
-xkt2a:  MOV  A,B
-        CPI  4                  ; +8 - метка, не сравнивать
-        JZ   xkt2c
-        LDAX D
-        XRA  M
-        ANI  7Fh
-        JNZ  xkt2b
-xkt2c:  INX  H
-        INX  D
-        DCR  B
-        JNZ  xkt2a
-        JMP  xkt9
-xkt2b:  POP  H
-        PUSH H
         CALL oclr               ; «Поиск: ИМЯ.ТИП»
         LXI  H,xtsrch
         CALL oputs
@@ -432,7 +413,6 @@ xtd4:   POP  PSW
 xtlz:   .db  0
 xtnm:   .ds  13
 
-xtrds:  .db  'RDS      SYS'
 xttxt:   .db  '  текст - ',0
 xtsrch:  .db  ' Поиск: ',0
 xtnone:  .db  ' Текст не найден',0

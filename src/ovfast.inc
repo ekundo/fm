@@ -26,21 +26,6 @@ ofinit: XRA  A
         SHLD owr
         LDA  ofcbs+15
         STA  fxrc
-        LXI  H,ofcbs+1          ; RDS.SYS на квазидиске - образ памяти RDS
-        LXI  D,onosn            ; без сумм секторов: БДОС его не прочтёт
-        MVI  B,11
-ofi2:   LDAX D
-        XRA  M
-        ANI  7Fh
-        JNZ  ofi3
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  ofi2
-        INR  A
-        JMP  ofi4
-ofi3:   XRA  A
-ofi4:   STA  onos
         LDA  osdrv
         CALL okdsk
         STA  ofr
@@ -48,9 +33,6 @@ ofi4:   STA  onos
         CALL okdsk
         STA  ofw
         RET
-
-onos:   .db  0
-onosn:  .db  'RDS     SYS'
 
 ; A - диск. A: 0 - не годится, иначе он же (2, 3). Проверка - раз на диск.
 okdsk:  CPI  2
@@ -211,15 +193,12 @@ fr2:    STA  ofn
         MVI  D,0
         LDA  ofr
         STA  okdrv
-        LDA  onos               ; RDS.SYS - прямо и под RDS (дорожки 180-195
-        ORA  A                  ; она не пишет, а читает с ошибкой)
-        JNZ  fr2a
         LXI  H,ofcbs+16
         DAD  D
         MOV  A,M
         CALL okblk
         JC   frs
-fr2a:   LDA  fxi
+        LDA  fxi
         LXI  H,ofcbs+16
         DAD  D
         MOV  A,M
@@ -559,9 +538,6 @@ otrp2:  OUT  10h
         LHLD osvsp
         SPHL
         EI
-        LDA  onos               ; RDS.SYS - без сумм
-        ORA  A
-        JNZ  otr3
         MOV  A,E
         CMP  D
         STC
@@ -569,7 +545,7 @@ otrp2:  OUT  10h
         CMP  C
         STC
         RNZ
-otr3:   LHLD ossp
+        LHLD ossp
         LXI  D,-128
         DAD  D
         SHLD ossp
