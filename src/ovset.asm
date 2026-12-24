@@ -706,7 +706,9 @@ ic3:    CALL idma
         CPI  96
         JC   ic3
         JMP  ic4a
-ic4:    MVI  A,1                ; файл кончился
+ic4:    INR  A                  ; FFh - ошибка диска
+        JZ   ierr
+        MVI  A,1                ; файл кончился
         STA  ieof
 ic4a:   MOV  A,B                ; прочитано B - записать
         ORA  A
@@ -734,7 +736,21 @@ ic6:    MVI  E,13
         CALL ichr
         LXI  D,ifd
         MVI  C,16
-        JMP  BDOS
+        CALL BDOS
+        INR  A
+        RNZ
+; Файл не прочитался или не записался: недописанный - долой, сообщение, в ОС.
+ierr:   LXI  D,ifd
+        MVI  C,16
+        CALL BDOS
+        LXI  D,ifd
+        MVI  C,19
+        CALL BDOS
+        LXI  D,mierr
+        MVI  C,9
+        CALL BDOS
+        JMP  0
+mierr:  .db  13,10,'Ошибка диска, FM не установлен',13,10,'$'
 ; Знак E - на консоль. Регистры целы.
 ichr:   PUSH H
         PUSH B
@@ -831,7 +847,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0-rc2',13,10
+mins:   .db  13,10,'File Manager 1.0-rc3',13,10
         .db  'Е. Кундо, 2026',13,10,13,10
         .db  'Бета: программа новая. Прежде чем работать',13,10
         .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'

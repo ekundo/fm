@@ -81,8 +81,8 @@ def hexmany(b, n):
     return bytes(b)
 
 
-FILL = {'t72': bytes(22 * 1024), 'rds': bytes(18 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
-FILL2 = {'t72': bytes(58 * 1024)}                          # на C: меньше двух ячеек FM.EDT (2 КБ)
+FILL = {'t72': bytes(21 * 1024), 'rds': bytes(18 * 1024)}  # чтобы ИМЯ.$$$ не влез на C:
+FILL2 = {'t72': bytes(57 * 1024)}                          # на C: меньше двух ячеек FM.EDT (2 КБ)
 PAUSE1 = [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Down')] * 14 + [(20, 'Escape')]  # «Пауза» 01
 
 
@@ -98,7 +98,8 @@ class S:
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
-                 noblit=False, fblit=False, badsum=(), trap=None, neg=()):
+                 noblit=False, fblit=False, badsum=(), trap=None, neg=(), ptr=None,
+                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=()):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -115,6 +116,7 @@ class S:
         self.on_d = on_d                    # дом FM - D: (FM.* на втором квазидиске)
         self.args = args                    # параметры FM в команде запуска
         self.vblit = vblit                  # v06x с блиттером, а снимок - телевизора
+        self.ptr = ptr                      # (x, y) мыши: стрелка ушла отсюда туда, где мышь (оба места пустые)
         self.touch = set(touch)             # --fsck: файлы, которые сценарий меняет («C:0:A.TXT»)
         if name.startswith(('edit-', 'hex-')):
             self.touch.add('C:0:A.TXT')
@@ -122,9 +124,19 @@ class S:
         self.out = out or {}                # --fsck: {«C:0:A.TXT»: байты} - файл после прогона
         self.touch |= set(self.out)         # их содержимое сверяется байт в байт
         self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
+        self.aprep, self.bprep, self.hprep, self.gone = aprep, bprep, hprep, gone   # правка образов до прогона; файлы, которых не должно остаться
         self.noblit = noblit                # не для --blit: v06x с платой без защиты дискеты
         self.neg = neg                      # [(строка, текст)] - негативом ровно этот кусок строки
         self.trap = trap                    # RDS: перехват ошибок диска в конце стоит (True) или снят (False)
+        self.fault = fault                  # сбои дискеты A: - строка V06X_FDD_FAULT с подстановками:
+                                            # {ИМЯ+n} - n-й КБ файла, {dir+n} - каталога, {free+n} -
+                                            # свободного места («дорожка:сторона:сектор»), @n - кадр
+                                            # клавиши n (с c=True ТАБ - нулевая)
+        self.same = same                    # места дискеты A: («free+3»), которые прогон менять не должен
+        self.gone = gone                    # файлы, которых после прогона быть не должно («A:0:A.TXT»)
+        self.kept = kept or {}              # {файл: байты} - цел после прогона (сверка без --fsck)
+        if fault:
+            self.noblit = True
         self.badsum = badsum                # файлы C: с неверными суммами секторов
         self.fblit = fblit                  # всегда с блиттером, как при --blit
                                             # от записи, текст ОС кадр VGA не читает
@@ -139,7 +151,131 @@ class S:
 MNU2 = ('G) Графика\r\n>ГРАФИКА\r\nS) Файлом\r\n>SUB\r\n0) Возврат\r\n'
         '[ГРАФИКА]\r\nP) Просмотр картинок\r\nDIR\r\n0) Назад\r\n\x1a').encode('koi8-r')
 
+_R2 = random.Random(77)
+def rb(n):
+    return _R2.randbytes(n)
+BIG = rb(530 * 1024)                    # больше 512 КБ: экстент 32 - s2 = 1
+MED = rb(150 * 1024)
+F1, F2, F3, F4 = rb(1280), rb(2560), rb(17000 // 128 * 128), rb(5000 // 128 * 128)
+CLR = (0, None, b'')
+LEFT = 'Left'
 SCEN = [
+    # файл 530 КБ A: -> B:, байт в байт
+    S('file-big512', [(0, 'Tab'), (40, '7'), (60, 'Left'), (40, 'Return'), (200, 'Tab'), (40, '5'), (100, 'Return'), (60, 'Return'), (12000, 'Tab')],
+      [(0, 'B: 1 файл')], c=False, bfdd='blank', aprep=[CLR, (0, 'A.DAT', BIG)], out={'B:0:A.DAT': BIG}, wait=200),
+    # пробел вместо имени
+    S('file-renspace', [(0, '6'), (60, 'Space'), (20, 'Return')], [(None, 'A        TXT')], files={'A.TXT': LINES}, wait=150),
+    S('file-cpspace', [(0, ss('5')), (60, 'Space'), (20, 'Return'), (60, 'A'), (60, 'Return')], [(0, 'A: 32 файла')], files={'A.TXT': LINES}, gone=('A:0:.TXT',), wait=300),
+    # обе панели на C:, признак поставлен слева, «8» справа
+    S('file-attr2p', [(20, 'Tab'), (40, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return'), (150, ss('2')), (120, 'Left'), (40, 'Left'), (40, 'Return'),
+                         (120, 'Tab'), (40, '8'), (60, 'Left'), (40, 'Return')], [(23, 'защищен')], files={'A.TXT': LINES}, wait=150),
+    # тот же диск, пользователь 1: C:0 -> C:1
+    S('file-u1c', [(20, 'Tab'), (40, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return'), (150, '5'), (100, 'Return'), (60, '1')],
+      [(0, 'C: '), (None, 'user 1 dir')], files={'A.TXT': LINES}, out={'C:0:A.TXT': LINES, 'C:1:A.TXT': LINES}, wait=300),
+    # A: пользователь 1, одинаковые имена у 0 и 1: замена только своего
+    S('file-u1over', [(0, '5'), (100, 'Return'), (60, '1'), (100, 'Y')], [], files={'A.TXT': LINES},
+      aprep=[(0, 'A.TXT', F1), (1, 'A.TXT', F3, 3)], out={'A:0:A.TXT': F1, 'A:1:A.TXT': LINES}, wait=400),
+    # пользователь 1 активен: удалить, переименовать - у 0 файл цел
+    S('file-u1del', [(0, 'Return'), (150, 'Down'), (30, '8'), (60, 'Left'), (40, 'Return'), (200, 'Down'), (20, '3')], [], c=False, junk=True,
+      aprep=[CLR, (0, 'A.TXT', F1), (0, 'B.TXT', F2), (1, 'A.TXT', F3), (1, 'B.TXT', F4)], out={'A:0:A.TXT': F1, 'A:0:B.TXT': F2, 'A:1:B.TXT': F4},
+      gone=('A:1:A.TXT',), wait=2000),
+    S('file-u1ren', [(0, 'Return'), (150, 'Down'), (30, '6'), (60, 'Q'), (20, 'Return'), (200, 'Down'), (20, '3')], [], c=False, junk=True,
+      aprep=[CLR, (0, 'A.TXT', F1), (0, 'B.TXT', F2), (1, 'A.TXT', F3), (1, 'B.TXT', F4)],
+      out={'A:0:A.TXT': F1, 'A:0:B.TXT': F2, 'A:1:B.TXT': F4, 'A:1:Q.TXT': F3}, gone=('A:1:A.TXT',), wait=2000),
+    # каталог A: полон (осталось 2 записи), группа из четырёх
+    S('file-dirfull', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')], [(23, '>Каталог заполнен   ')], files=SZ,
+      aprep=[CLR] + [(5, 'F%d.X' % i, b'') for i in range(126)], out={'A:0:A0.DAT': SZ['A0.DAT'], 'A:0:A1.DAT': SZ['A1.DAT']}, wait=1500),
+    # одна запись, файлу нужно две: копии нет
+    S('file-dirfull2', [(0, 'Down'), (20, 'Down'), (20, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return'), (900, 'Space'), (200, 'Tab'), (100, '7'), (60, 'Return')], [(0, 'A: 0 файлов')], files=SZ,
+      aprep=[CLR] + [(5, 'F%d.X' % i, b'') for i in range(127)], gone=('A:0:A3.DAT',), wait=900),
+    # и то же с заменой: прежний A3.DAT
+    S('file-dirfull3', [(0, 'Down'), (20, 'Down'), (20, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y'), (900, 'Space')], [(0, 'A: ')], files=SZ,
+      aprep=[CLR, (0, 'A3.DAT', F1)] + [(5, 'F%d.X' % i, b'') for i in range(127)], touch=('A:0:A3.DAT',), wait=900),
+    # каталог C: (64 записи) полон - прямая запись, экстент кончается
+    S('file-dirfullc', [(0, 'F8')] + [(10, 'F8')] * 47 + [(60, '5'), (100, 'Return'), (60, 'Return')], [(23, '>Каталог заполнен   ')], c=False,
+      aprep=[CLR] + [(0, 'A%02d.X' % i, bytes([i]) * 128) for i in range(48)], wait=3000),
+    # группа с заменой: нет, да, нет, да
+    S('file-grpny', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return'), (150, 'N'), (150, 'Y'), (300, 'N'), (150, 'Y')],
+      [(0, 'A: 4 файла'), (23, 'C>  ')], files={'A1.T': F1, 'A2.T': F2, 'A3.T': F3, 'A4.T': F4},
+      aprep=[CLR, (0, 'A1.T', F4), (0, 'A2.T', F3), (0, 'A3.T', F2, 1), (0, 'A4.T', F1, 2)],
+      out={'A:0:A1.T': F4, 'A:0:A2.T': F2, 'A:0:A3.T': F2, 'A:0:A4.T': F4}, wait=500),
+    # переименование группы с совпадением имён
+    S('file-renmask', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '6'), (60, 'Shift')][:1] + [(60, '.'), (20, 'B'), (20, 'Return'), (150, 'N'), (150, 'Y')],
+      [(23, 'C>  ')], files={'A1.D': F1, 'A1.T': F2, 'A2.D': F3, 'A2.T': F4},
+      out={'C:0:A1.B': F1, 'C:0:A1.T': F2, 'C:0:A2.B': F4}, gone=('C:0:A1.D', 'C:0:A2.D', 'C:0:A2.T'), wait=400),
+    # СС+5 маской на тот же диск, с совпадением
+    S('file-cpmask', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, ss('5')), (60, '.'), (20, 'B'), (20, 'Return'), (60, 'C'), (60, 'Return'), (150, 'N'), (250, 'Y')],
+      [(23, 'C>  ')], files={'A1.D': F1, 'A1.T': F2, 'A2.D': F4, 'A2.T': F1 + F2},
+      out={'C:0:A1.B': F1, 'C:0:A1.T': F2, 'C:0:A2.B': F1 + F2, 'C:0:A1.D': F1, 'C:0:A2.D': F4, 'C:0:A2.T': F1 + F2}, wait=400),
+    # отмены на каждом шаге - ничего не меняется
+    S('file-cancel', [(0, '5'), (100, 'Escape'), (60, '5'), (100, 'Return'), (60, 'Escape'), (60, ss('5')), (80, 'Escape'), (60, ss('5')), (80, 'X'),
+                         (20, 'Return'), (60, 'Escape'), (60, '6'), (80, 'Escape'), (60, '6'), (80, 'X'), (30, 'Escape'), (60, '8'), (80, 'Return'), (60, '8'), (80, 'Escape')],
+      [(2, 'A        TXT'), (23, 'C>  '), (24, '1Помощь')], files={'A.TXT': LINES}, strict=True, out={'C:0:A.TXT': LINES}, gone=('C:0:X.TXT', 'A:0:A.TXT', 'A:0:X.TXT'), wait=200),
+    # A: -> D: впритык (234 КБ; у RDS через блоки 180-195), потом D: -> B:
+    S('file-dmax', [(0, 'Tab'), (40, '7'), (60, 'Right'), (40, 'Return'), (200, 'Tab'), (40, '5'), (100, 'Return'), (60, 'Return'),
+                       (5000, '7'), (60, 'Right'), (40, 'Return'), (300, 'Tab'), (40, '5'), (100, 'Return'), (60, 'Return'), (5000, 'Tab')],
+      [(0, 'D: 1 файл, 0K')], c=False, kd2=True, bfdd='blank', aprep=[CLR, (0, 'A.DAT', BIG[:234 * 1024])],
+      out={'D:0:A.DAT': BIG[:234 * 1024], 'B:0:A.DAT': BIG[:234 * 1024]}, wait=200),
+    # на килобайт больше: заполнен, D: пуст
+    # замена: новый не влезет и на место прежнего - прежний цел, группа дальше не идёт
+    S('file-fullover', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')], [(23, 'Мало места - прежний файл не тронут')],
+      files={'A.DAT': F1}, c=False, aprep=[CLR, (0, 'A.DAT', MED)], kept={'C:0:A.DAT': F1}, wait=400),
+    # замена в тесноте: влезает только на место прежнего - заменить; свободно 4 КБ + 18 КБ прежнего,
+    # а нужно 24 - нет (DSM систем на 2 блока больше образа в 82 цилиндра, их и считает)
+    S('file-tightover', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')], [],
+      files={'A.DAT': MED[:20 * 1024]}, aprep=[CLR, (0, 'A.DAT', F3), (0, 'Z.DAT', bytes(756 * 1024))],
+      out={'A:0:A.DAT': MED[:20 * 1024]}, wait=900),
+    S('file-tightover2', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')], [(23, 'Мало места - прежний файл не тронут')],
+      files={'A.DAT': MED[:24 * 1024]}, aprep=[CLR, (0, 'A.DAT', F3), (0, 'Z.DAT', bytes(758 * 1024))],
+      kept={'A:0:A.DAT': F3}, wait=900),
+    S('file-dover', [(0, 'Tab'), (40, '7'), (60, 'Right'), (40, 'Return'), (200, 'Tab'), (40, '5'), (100, 'Return'), (60, 'Return'),
+                       (5000, 'Space')],
+      [(0, 'D: 0 файлов, 234K')], c=False, kd2=True, aprep=[CLR, (0, 'A.DAT', BIG[:235 * 1024])], gone=('D:0:A.DAT',), wait=300),
+    # винчестер 0001 -> 0002, 530 КБ, потом меньшим поверх большего
+    S('file-hh', [(0, '7'), (60, 'Left'), (30, 'Return'), (150, 'Return'), (200, '0'), (10, '2'), (10, 'Return'), (300, 'Tab'), (40, 'Down'),
+                     (40, '5'), (100, 'Return'), (60, 'Return'), (9000, 'Tab')],
+      [(1, '0002')], hdd=True, hprep=[(0, None, b'', 0, 1), (0, 'A.DAT', BIG, 0, 1), (3, 'A.DAT', F3, 0, 2)], out={'H2:0:A.DAT': BIG, 'H2:3:A.DAT': F3}, wait=200),
+    # знаки имён
+    S('file-chars', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return')], [(0, 'C: ')], c=False,
+      aprep=[CLR, (0, "!#$%&'().-@^", F1), (0, 'a_{}~.txt', F2), (0, 'ABCDEFGH', F3), (0, '0+1.`|/', F4)],
+      out={"C:0:!#$%&'().-@^": F1, 'C:0:a_{}~.txt': F2, 'C:0:ABCDEFGH.': F3, 'C:0:0+1.`|/': F4}, wait=600),
+    # то же на экстентах прямой записи: на C: одна запись каталога, файлу нужно две
+    S('file-dirfullc2', [(0, 'F8')] + [(10, 'F8')] * 37 + [(60, '5'), (100, 'Return'), (60, 'Return')], [(23, 'заполнен')], c=False, os_=('t72',),
+      aprep=[CLR] + [(0, 'A%02d.X' % i, bytes([i]) * 128) for i in range(36)] + [(0, 'B.X', F3), (0, 'C.X', F1)], gone=('C:0:B.X',), wait=3000),
+    # признаки копии: R/O и SYS переходят, и замена с ними
+    S('file-attrcp', [(0, 'F8')] + [(10, 'F8')] * 2 + [(30, '5'), (100, 'Return'), (60, 'Return'), (400, 'Tab'), (60, 'Home'), (60, '8'), (60, 'Left'), (40, 'Return')],
+      [(23, 'A1.T (защищен)')], c=False, aprep=[CLR, (0, 'A1.T', F4, 1), (0, 'A2.T', F3, 2), (0, 'A3.T', F2, 3)],
+      out={'C:0:A1.T': F4, 'C:0:A2.T': F3, 'C:0:A3.T': F2}, wait=100),
+    # удаление группы: N на защищённом, Y на системном
+    S('file-delny', [(0, 'F8')] + [(10, 'F8')] * 3 + [(60, '8'), (60, 'Left'), (40, 'Return'), (150, 'N'), (150, 'Y'), (300, 'Up'), (30, 'Down'), (30, '3')],
+      [], c=False, junk=True, aprep=[CLR, (0, 'A1.T', F4, 1), (0, 'A2.T', F3, 2), (0, 'A3.T', F2), (0, 'A4.T', F1), (0, 'B.T', F1)],
+      out={'A:0:A1.T': F4, 'A:0:B.T': F1}, gone=('A:0:A2.T', 'A:0:A3.T', 'A:0:A4.T'), wait=300),
+    # АР2 посреди группы A: -> C:: текущий файл цел, дальше не идёт
+    S('file-escgrp', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return'), (40, 'Escape')],
+      [(24, '1Помощь'), (23, 'C>  ')][:1], c=False, aprep=[CLR, (0, 'A1.T', F3), (0, 'A2.T', F3), (0, 'A3.T', F3), (0, 'A4.T', F3)], gone=('C:0:A4.T',), wait=900),
+    # источник не читается, у приёмника был свой файл
+    # C: -> A: (0001), сразу СС+3 A: -> B: (0002), потом ещё файл на B:, удалить на B: старый
+    S('file-dcopyseq', [(0, '5'), (100, 'Return'), (60, 'Return'), (300, '7'), (60, 'Left'), (30, 'Return'), (150, 'Return'), (200, '0'), (10, '2'), (10, 'Return'),
+                    (300, 'Tab'), (60, ss('3')), (60, 'Y'), (1800, 'Tab'), (100, '7'), (60, 'Right'), (40, 'Return'), (200, 'Down'), (60, '5'), (100, 'B'), (60, 'Return'), (600, 'Tab'), (60, 'Down'), (60, 'Down'), (60, '3')],
+      [], hdd=True, junk=True, files={'A.T': F1, 'A.U': F3}, hprep=[(0, None, b'', 0, 1), (0, 'Z.DAT', MED, 0, 1), (1, 'Y.DAT', F4, 0, 1), (0, 'W.DAT', F3, 0, 2), (0, 'V.DAT', MED, 0, 2)],
+      out={'H1:0:Z.DAT': MED, 'H1:0:A.T': F1, 'H2:0:A.T': F1, 'H2:0:A.U': F3, 'H2:0:Z.DAT': MED, 'H2:1:Y.DAT': F4}, gone=('H2:0:W.DAT', 'H2:0:V.DAT'), wait=300),
+    # то же на дисководах
+    S('file-dcopyfd', [(0, 'Tab'), (40, '7'), (60, 'Left'), (40, 'Return'), (200, 'Tab'), (60, ss('3')), (60, 'Y'), (9000, 'Tab'), (100, 'Down'), (60, '8'), (60, 'Left'), (40, 'Return'), (300, 'Tab'),
+                          (60, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return'), (200, '5'), (100, 'Return'), (60, 'Return'), (900, 'Tab')],
+      [(0, 'B: 2 файла')], c=False, bfdd='blank', files={'A.T': F3}, aprep=[CLR, (0, 'X.DAT', F4), (0, 'Z.DAT', MED)], bprep=[(0, 'Q.DAT', MED)],
+      out={'B:0:X.DAT': F4, 'B:0:A.T': F3, 'A:0:Z.DAT': MED}, gone=('B:0:Q.DAT', 'B:0:Z.DAT'), wait=300),
+    # список дискет: «8» очистка 0001, она на A:; потом копия на A:
+    S('file-clrcp', [(0, 'Return'), (260, '8'), (60, 'Y'), (300, 'Escape'), (300, 'Tab'), (60, '5'), (100, 'Return'), (60, 'Return'), (600, 'Tab')],
+      [(0, 'A: 1 файл')], hdd=True, c=False, files={'A.T': F3}, out={'H1:0:A.T': F3}, gone=('H1:0:A.TXT',), wait=200),
+    # список: «5» 0001 -> 0002, она стоит на B:, потом файл на B:
+    S('file-hlcp', [(0, '7'), (60, 'Left'), (30, 'Return'), (150, 'Return'), (200, '0'), (10, '2'), (10, 'Return'), (300, 'Tab'), (100, 'Return'), (300, '5'), (100, '2'), (20, 'Return'), (60, 'Y'),
+                       (1600, 'Escape'), (300, 'Tab'), (60, '7'), (60, 'Right'), (40, 'Return'), (200, '5'), (100, 'B'), (60, 'Return'), (600, 'Tab'), (60, 'Down'), (60, '3')],
+      [], hdd=True, junk=True, files={'A.T': F3}, hprep=[(0, None, b'', 0, 1), (0, 'Z.DAT', MED, 0, 1), (0, 'V.DAT', MED, 0, 2)],
+      out={'H2:0:Z.DAT': MED, 'H2:0:A.T': F3}, gone=('H2:0:V.DAT',), wait=300),
+    # обе панели A:, СС+5 с A: на A: (дискета), пользователю 3, потом удаление у 0
+    S('file-a2p', [(0, '7'), (60, 'Left'), (30, 'Left'), (40, 'Return'), (200, ss('5')), (80, 'Q'), (20, 'Return'), (60, 'A'), (60, 'Return'), (600, 'Home'), (60, '5'), (100, 'Return'), (60, '3'),
+                      (600, 'Home'), (60, '8'), (60, 'Left'), (40, 'Return'), (400, 'Tab'), (100, 'Down'), (60, '3')], [], junk=True,
+      aprep=[CLR, (0, 'A.T', F3), (0, 'B.T', F2)], out={'A:0:Q.T': F3, 'A:3:A.T': F3, 'A:0:B.T': F2}, wait=300),
     S('mouse-right', [(20, 'm:46:220:0'), (0, 'm:46:220:2'), (0, 'm:46:220:0')],
       [(3, '║CO      ·'), (22, '  1/ ')], blit=[(3, '■'), (22, '  1/ ')]),
     # курсор остаётся на отмеченном правой файле: «3» смотрит его
@@ -736,6 +872,33 @@ SCEN = [
       absent=[(23, '  0%'), (23, '100%')], files={'A.TXT': MID + MID}, wait=170, os_=('t72',), touch=('A:0:A.TXT',)),
     S('copy-prog2', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копия   1 из   1 C:=>A: '), (23, '%')],
       files={'A.TXT': MID400}, wait=120, touch=('A:0:A.TXT',)),
+    # мышь двигали посреди копии, поиска, копии дискеты - стрелка идёт за ней (стояла до конца)
+    S('mouse-copy', [(20, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (150, 'm:446:120:0')],
+      [(23, ' из   3 C:=>A: '), (23, '%')], files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
+      touch=('A:0:A.TXT', 'A:0:A1.TXT', 'A:0:A2.TXT'), ptr=(446, 60)),
+    S('mouse-copy2', [(20, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (300, 'm:446:120:0')],
+      [(23, ' из   3 C:=>A: '), (23, '%')], files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
+      touch=('A:0:A.TXT', 'A:0:A1.TXT', 'A:0:A2.TXT'), ptr=(446, 60)),
+    S('mouse-copy3', [(20, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (450, 'm:446:120:0')],
+      [(23, ' из   3 C:=>A: '), (23, '%')], files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
+      touch=('A:0:A.TXT', 'A:0:A1.TXT', 'A:0:A2.TXT'), ptr=(446, 60)),
+    # вопрос посреди группы, на нём заставка: стрелка не попала в копию экрана
+    S('mouse-ask', PAUSE1 + [(60, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (900, 'Space'),
+                             (100, 'm:446:120:0')],
+      [(23, 'Заменить? (Y/N)'), (0, 'C: '), (24, '1Помощь')], files={'A.TXT': LINES, 'A1.TXT': LINES}, afiles={'A1.TXT': (0, LINES)},
+      wait=40, touch=('A:0:A.TXT',), ptr=(446, 60)),
+    S('mouse-ask2', PAUSE1 + [(60, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return')], [],
+      absent=[(23, 'Заменить?')], files={'A.TXT': LINES, 'A1.TXT': LINES}, afiles={'A1.TXT': (0, LINES)},
+      wait=900, junk='all', touch=('A:0:A.TXT',)),
+    # выход и запуск программы после копии: на экране системы стрелки нет
+    S('mouse-exit', [(20, 'm:446:60:0'), (20, '5'), (100, 'Return'), (60, 'Return'), (400, 'm:446:120:0'), (30, 'Escape'), (40, '0'), (60, 'Y')],
+      [], absent=[(24, '1Помощь')], files={'A.TXT': LINES}, wait=200, touch=('A:0:A.TXT',), junk=True,
+      neg=[(r, None) for r in range(4, 25)], noblit=True),
+    S('mouse-text', [(20, 'm:446:60:0'), (20, ss('6')), (40, 'q'), (5, 'q'), (5, 'Return'), (60, 'm:446:120:0')],
+      [(23, 'Поиск: ')], files={'A.TXT': MID400}, wait=40, ptr=(446, 60)),
+    S('mouse-dcopy', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '2'), (10, 'Return'),
+                      (200, 'Tab'), (60, 'm:446:60:0'), (20, ss('3')), (60, 'Y'), (100, 'm:446:120:0')],
+      [(23, '%')], hdd=True, c=False, wait=40, ptr=(446, 60)),
     # RDS.SYS после RDS - без сумм секторов, то есть нечитаемый: как любой битый файл
     # (T-72 спрашивала «Игнорировать?», с блиттером не видно - «зависал»)
     S('copy-rdssys', [(0, 'Down')] + [(20, 'Down')] * 13 + [(20, '5'), (100, 'Return'), (60, 'Return')],
@@ -755,11 +918,114 @@ SCEN = [
       badsum=['A.TXT'], os_=('rds',), wait=150),
     S('edit-bad-r', [(0, '4'), (300, 'Escape')], [(0, 'C: '), (2, '║A        TXT')], files={'A.TXT': LINES},
       badsum=['A.TXT'], os_=('rds',), wait=150),
+    # ==== err: сбои диска =====================================================
+    # чтение: битый КБ в середине файла с A: на C: - хвоста нет, приёмника быть не должно
+    S('err-cprd', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'A0.TXT - Файл не читается')], c=False,
+      afiles={'A0.TXT': (0, MID)}, fault='R:0:{A0.TXT+5}', wait=900, kept={'A:0:A0.TXT': MID}),
+    S('err-cprd2', [(0, '5'), (100, 'Return'), (60, 'Return'), (900, 'Return')], [(0, 'C: ')], c=False,
+      absent=[(None, 'БСВВ'), (None, 'ОШИБКА')],
+      afiles={'A0.TXT': (0, MID)}, fault='R:0:{A0.TXT+5}', wait=300, gone=('C:0:A0.TXT',), kept={'A:0:A0.TXT': MID}),
+    # то же с квазидиска C: на A: - битая запись 40
+    S('err-cpkd', [(0, '5'), (100, 'Return'), (60, 'Return'), (700, 'Return')], [(0, 'C: ')],
+      files={'A.TXT': LINES}, badsum=['A.TXT+20'], wait=300, gone=('A:0:A.TXT',), kept={'C:0:A.TXT': LINES}),
+    # запись: отказ сектора приёмника
+    S('err-cpwr', [(0, '5'), (100, 'Return'), (60, 'Return')], [], files={'A.TXT': MID400},
+      fault='W:0:{free+3}', wait=1200, junk=True),
+    S('err-cpwr2', [(0, '5'), (100, 'Return'), (60, 'Return'), (1200, 'Return'), (200, 'Down')], [(0, 'C: ')], files={'A.TXT': MID400},
+      fault='W:0:{free+3}', wait=300, gone=('A:0:A.TXT',), kept={'C:0:A.TXT': MID400}),
+    # отказ последнего сектора файла: ошибка видна только при закрытии
+    S('err-cplast', [(0, '5'), (100, 'Return'), (60, 'Return'), (900, 'Return')], [(0, 'C: ')], files={'A.TXT': LINES[:2400] + b'\x1a'},
+      fault='W:0:{free+2}', wait=300, gone=('A:0:A.TXT',)),
+    S('err-cplast0', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Ошибка записи')], files={'A.TXT': LINES[:2400] + b'\x1a'},
+      fault='W:0:{free+2}', wait=1200, absent=[(23, 'Копия')]),
+    # сектор, который не записался, не должен лечь на другую дискету (сбой кончился на @5,
+    # будто её сменили): после сообщения - C:, просмотр, снова A:
+    S('err-stale', [(0, '5'), (100, 'Return'), (60, 'Return'), (1200, 'Return'), (400, 'Tab'), (60, '7'), (60, 'Return')],
+      [(0, 'A: 32 файла')], files={'A.TXT': MID400}, fault='W:0:*:*:*:0:@5', wait=400, same=('free+3', 'dir+1')),
+    S('err-staleb', [(0, '5'), (100, 'Return'), (60, 'Return'), (1200, 'Return'), (400, 'Tab'), (60, '7'), (60, 'Return')],
+      [(0, 'A: 32 файла')], files={'A.TXT': MID400}, fault='W:0:{free+3}:0:@5', wait=400, same=('free+3',)),
+    # группа: сбой в первом файле, второй копируется
+    S('err-group', [(0, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (900, 'Return')], [(0, 'C: ')], c=False,
+      afiles={'A0.TXT': (0, MID), 'A1.TXT': (0, LINES)}, fault='R:0:{A0.TXT+5}', wait=900,
+      gone=('C:0:A0.TXT',), kept={'C:0:A1.TXT': LINES}),
+    # удаление и имя: каталог не пишется / не читается
+    S('err-del', [(0, '8'), (100, 'Left'), (40, 'Return')], [], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='W:0:{dir+1}', wait=900, junk=True, kept={'A:0:A0.TXT': LINES}),
+    S('err-ren', [(0, '6'), (60, 'Q'), (20, 'Q'), (20, 'Return')], [], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='W:0:{dir+1}', wait=900, junk=True, kept={'A:0:A0.TXT': LINES}),
+    # копия под RDS/T-72 с C: на A:, когда каталог A: не читается: замены без вопроса быть не должно
+    S('err-cpdirr', [(0, '5'), (100, 'Return'), (60, 'Return')], [], files={'A0.TXT': LINES},
+      afiles={'A0.TXT': (0, LINES2)}, fault='R:0:{dir+1}:@1', wait=1500, junk=True, kept={'A:0:A0.TXT': LINES2}),
+    # просмотр и поиск текста через битое место; выход и второй запуск
+    S('err-text', [(0, ss('6')), (40, 'q'), (5, 'u'), (5, 'i'), (5, 'c'), (5, 'k'), (5, 'Return')],
+      [(23, 'Текст найден в файлах')], c=False, afiles={'A0.TXT': (0, MID), 'A1.TXT': (0, LINES)}, fault='R:0:{A0.TXT+0}', wait=6000),
+    S('err-view', [(0, '3'), (300, 'End'), (600, 'Escape'), (100, 'Tab'), (40, '3')], [(0, 'Просмотр  C:')], c=False,
+      afiles={'A0.TXT': (0, MID)}, fault='R:0:{A0.TXT+14}', wait=200),
+    S('err-again', [(0, '3'), (300, 'Escape'), (100, 'Escape'), (60, '0'), (60, 'Y'), (300, 'F'), (10, 'M'), (10, 'Return'),
+                       (500, 'Tab')], [(0, 'C: '), (0, 'A: ')], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='R:0:{A0.TXT+0}', wait=200, trap=True, os_=('rds',)),
+    S('err-again-t', [(0, '3'), (300, 'Escape'), (100, 'Escape'), (60, '0'), (60, 'Y'), (300, 'F'), (10, 'M'), (10, 'Return'),
+                       (500, 'Tab')], [(0, 'C: '), (0, 'A: ')], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='R:0:{A0.TXT+0}', wait=200, os_=('t72',)),
+    # программа из FM с возвратом, потом сбой: перехват стоит снова
+    S('err-run', [(0, 'D'), (10, 'I'), (10, 'R'), (10, 'Return'), (700, 'Return'), (600, '3')], [(0, 'C: ')], c=False,
+      afiles={'A0.TXT': (0, LINES)}, fault='R:0:{A0.TXT+0}:@5', wait=400),
+    # дискету вынули: просмотр, потом клавиши работают
+    S('err-ejview2', [(0, '3'), (500, 'Tab'), (60, '3')], [(0, 'Просмотр  C:')], c=False,
+      afiles={'A0.TXT': (0, LINES)}, fault='E:0:@0', wait=300),
+    # дискету вынули и вернули: панель снова читается
+    S('err-ejback', [(0, '3'), (500, '7'), (100, 'Return'), (500, '3')], [(0, 'Просмотр  A:A0.TXT')], c=False,
+      afiles={'A0.TXT': (0, LINES)}, fault='E:0:@0:@1', wait=300),
+    # выход после сбоя записи: система не пишет сектор на дискету
+    S('err-exit', [(0, '5'), (100, 'Return'), (60, 'Return'), (1200, 'Return'), (400, 'Escape'), (60, '0'), (60, 'Y'), (400, 'A'), (10, 'Shift+;'), (10, 'Return')],
+      [], files={'A.TXT': MID400}, fault='W:0:{free+3}:0:@5', wait=600, junk=True, same=('free+3',)),
+    # второй запуск FM: заплатка T-72 (ovhdd.asm tdpat) уже стоит, FM её узнаёт
+    S('err-again2', [(0, 'Escape'), (60, '0'), (60, 'Y'), (300, 'F'), (10, 'M'), (10, 'Return'),
+                    (900, 'Tab'), (100, '3'), (500, 'Tab'), (60, '3')], [(0, 'Просмотр  ')],
+      afiles={'A0.TXT': (0, LINES)}, fault='E:0:@6', wait=300),
+    S('err-ejcopy1', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'A0.TXT - Файл не читается')], c=False,
+      afiles={'A0.TXT': (0, LINES)}, fault='E:0:@2', wait=600),
+    S('err-ejcopy2', [(0, '5'), (100, 'Return'), (60, 'Return'), (600, 'Return'), (300, 'Tab'), (100, '3')], [(0, 'Просмотр  C:')], c=False,
+      afiles={'A0.TXT': (0, LINES)}, fault='E:0:@2', wait=300),
+    S('err-drvb', [(0, '7'), (60, 'Left'), (30, 'Return')], [(8, 'Ошибка диска'), (0, 'B: 0 файлов,')], wait=150),
+    # отказ записи каталога
+    S('err-cpdir', [(0, '5'), (100, 'Return'), (60, 'Return')], [], files={'A.TXT': LINES},
+      fault='W:0:{dir+0},W:0:{dir+1},W:0:{dir+2},W:0:{dir+3}', wait=900, junk=True, gone=('A:0:A.TXT',)),
+    # правка: битый сектор в середине, правка и запись - хвост не должен пропасть
+    S('err-edrd', [(0, '4'), (300, 'X'), (20, 'F2')], [], c=False, afiles={'A0.TXT': (0, MID)},
+      fault='R:0:{A0.TXT+14}', wait=1800, junk=True, kept={'A:0:A0.TXT': MID}),
+    S('err-edrdc', [(0, '4'), (300, 'X'), (20, 'F2')], [], files={'A.TXT': MID400}, badsum=['A.TXT+100'],
+      wait=900, junk=True, kept={'C:0:A.TXT': MID400}),
+    S('err-edwr', [(0, '4'), (300, 'X'), (20, 'F2')], [], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='W:0:{free+1}', wait=900, junk=True, kept={'A:0:A0.TXT': LINES}),
+    S('err-eddir', [(0, '4'), (300, 'X'), (20, 'F2')], [], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='W:0:{dir+0}:@1,W:0:{dir+1}:@1,W:0:{dir+2}:@1,W:0:{dir+3}:@1', wait=900, junk=True, kept={'A:0:A0.TXT': LINES}),
+    # hex: запись не прошла - сказать
+    S('err-hexwr', [(0, '4'), (300, 'F5'), (300, '4'), (20, '1'), (20, 'F2')], [(23, 'Ошибка записи')], c=False,
+      afiles={'A0.TXT': (0, LINES)}, fault='W:0:{A0.TXT+0}', wait=600, kept={'A:0:A0.TXT': LINES}),
+    # каталог: битый сектор, потом работа с другой панелью
+    S('err-dir1', [(0, '7'), (60, 'Return'), (300, 'Tab'), (40, '3')], [(0, 'Просмотр  C:A.TXT')],
+      files={'A.TXT': LINES}, fault='R:0:{dir+1}:@0', c=False, wait=300),
+    S('err-dir0', [(0, '7'), (60, 'Return')], [(0, 'C: '), (0, 'A: 0 файлов')],
+      files={'A.TXT': LINES}, fault='R:0:{dir+1}:@0', c=False, wait=300),
+    S('err-dir2', [(0, 'Tab'), (40, '3'), (200, 'Escape'), (100, '7'), (60, 'Return')], [(0, 'C: '), (2, '║A        TXT')],
+      files={'A.TXT': LINES}, fault='R:0:{dir+1}', c=False, wait=300, os_=('t72',)),
+    # дискету вынули после старта
+    S('err-ejview', [(0, '3')], [(23, '')], c=False, afiles={'A0.TXT': (0, LINES)}, fault='E:0:@0', wait=900, junk=True),
+    S('err-ejmid', [(0, '5'), (100, 'Return'), (60, 'Return'), (1500, 'Return')], [(0, 'C: ')], files={'A.TXT': MID400},
+      fault='E:0:1240', wait=900, kept={'C:0:A.TXT': MID400}),
+    S('err-ejedit', [(0, '4'), (300, 'X'), (20, 'F2')], [], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='E:0:@1', wait=1500, junk=True, kept={'A:0:A0.TXT': LINES}),
+    S('err-ejdel', [(0, '8'), (100, 'Left'), (40, 'Return')], [], c=False, afiles={'A0.TXT': (0, LINES)},
+      fault='E:0:@1', wait=1500, junk=True, kept={'A:0:A0.TXT': LINES}),
+    # защита включена посреди (после вопроса готовности)
+    S('err-wpmid', [(0, '5'), (100, 'Return'), (60, 'Return'), (1500, 'Return')], [(0, 'C: ')], files={'A.TXT': MID400},
+      fault='P:0:1240', wait=900, kept={'C:0:A.TXT': MID400}),
     # битый файл: ошибка диска у T-72 - без её вопроса, FM говорит сам, группа - дальше
     S('copy-bad', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, ' C>A.TXT - Файл не читается   ')],
       files={'A.TXT': LINES}, badsum=['A.TXT'], os_=('t72',), wait=400, touch=('A:0:A.TXT',)),
     S('copy-bad2', [(0, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (400, 'Return')],
-      [(0, 'A: 34 файла,'), (23, ' C>        ')], absent=[(23, 'и K-8'), (23, 'Копия')],
+      [(0, 'A: 33 файла,'), (23, ' C>        ')], absent=[(23, 'и K-8'), (23, 'Копия')],
       files={'A.TXT': LINES, 'B.TXT': LINES}, badsum=['A.TXT'], os_=('t72',), wait=500,
       out={'A:0:B.TXT': LINES}, touch=('A:0:A.TXT',)),
     S('view-bad', [(0, '3'), (300, 'Escape')], [(0, 'C: '), (2, '║A        TXT')], files={'A.TXT': LINES},
@@ -859,7 +1125,7 @@ SCEN = [
     # на C: места меньше файла: «Диск заполнен», недописанной копии нет (--fsck:
     # она была бы «не копией»), прочие файлы целы
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
-      [(23, 'Диск заполнен')], c=False,
+      [(23, '>Диск заполнен   ')], c=False,
       files={'B.DAT': {'t72': _R.randbytes(80 * 1024), 'rds': _R.randbytes(42 * 1024)}},
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
@@ -965,7 +1231,7 @@ SCEN = [
       junk=True),   # T-72: её курсор (черта в строке 1, колонке 0) после чтения пустого B:
     S('cp-nob-fdd', [(0, '7'), (60, 'Right'), (40, 'Return'), (200, 'Tab'), (40, '5'),
                      (100, 'Return'), (60, 'Return')],
-      [(23, 'C>Ошибка диска')], c=False, wait=600, junk=True),
+      [(23, 'C>Ошибка диска')], c=False, wait=600),
     S('hdd-up', [], [(0, 'A: 1 файл,'), (2, '║..          │')], hdd=True, c=False),
     # мышь в списке дискет: щелчок - курсор на строку (0003), двойной - открыть
     S('hdd-click', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (0, 'm:340:203:0')],
@@ -1147,7 +1413,7 @@ SCEN = [
       [(23, 'Текст найден в файлах: 1')], files={'A.TXT': LINES, 'Q.TXT': LINES2}, badsum=['A.TXT'], wait=1100),
     S('text-two', [(0, ss('6')), (40, 'Q'), (5, 'U'), (5, 'I'), (5, 'C'), (5, 'K'), (5, 'Return')],
       [(23, 'Текст найден в файлах: 2')], files={'A.TXT': LINES, 'B.TXT': b'.' * 9000, 'Q.TXT': LINES2},
-      wait=1100),
+      wait=1500),
     # отмечен только B.TXT - ищем в нём одном, не нашли - метка снята
     S('text-mark', [(0, 'Down'), (20, 'F8'), (20, ss('6')), (40, 'q'), (5, 'u'), (5, 'Return')],
       [(23, 'Текст не найден')], absent=[(22, '  1/ ')], files={'A.TXT': LINES, 'B.TXT': b'.' * 9000}, wait=200),
@@ -1162,6 +1428,108 @@ SCEN = [
     # ВК на находке: панель C: уходит на A: с этой дискетой, курсор на файле
     S('hdd-find-go', [(0, ss('7')), (60, 'A'), (20, 'Return'), (200, 'Down'), (20, 'Return')],
       [(0, 'A: '), (1, '0003'), (2, '║..'), (3, '║A        TXT'), (23, 'A>')], hdd=True, wait=200),
+]
+
+
+# ---- панели, меню, строка команды ----
+SCEN += [
+    # без часов платы колонки 74-79 шапки никто не чистит после просмотра и правки
+    S('ui-hdr-view', [(0, '3'), (150, 'Escape')], [(0, 'C: ')], absent=[(0, 'свободно   1')], files={'A.TXT': LINES}, wait=150),
+    S('ui-hdr-edit', [(0, '4'), (150, 'Escape')], [(0, 'C: ')], absent=[(0, 'свободно   1')], files={'A.TXT': LINES}, wait=150),
+    S('ui-hdr-menu', [(0, '2'), (150, 'Escape')], [(0, 'C: ')], files={'FM.MNU': '@'}, wait=150),
+    # правая кнопка на строке «. user 1 dir» (не отмечается), потом СТР, СТР: две отметки
+    S('ui-rmb-user', [(20, 'm:270:230:0'), (0, 'm:270:230:2'), (0, 'm:270:230:0'), (40, 'Down'), (40, 'F8'), (40, 'F8')],
+      [(22, '  2/')], c=False, afiles={'U1.TXT': (1, b'x' * 300)}, wait=60),
+    # FM.EXT: шесть «!.!» с длинным именем, программы нет - потом «2»
+    S('ui-ext-long', [(0, 'Return'), (150, 'Space'), (60, '2')], [(None, 'Меню пользователя')],
+      files={'A2345678.TXT': LINES, 'FM.MNU': '@',
+             'FM.EXT': b'TXT:NOPROG !.! !.! !.! !.! !.! !.! !.!\r\n.\r\n\x1a'}, wait=150),
+    # FM.MNU: пустая строка после подписи пункта
+    # пункт без команд для этой ОС (и подпись-разделитель): FM остаётся на экране
+    S('ui-mnu-os', [(0, '2'), (100, 'G'), (300, 'Escape'), (60, 'Tab')], [(0, 'C: '), (23, 'A>')], os_=('t72',),
+      files={'A.TXT': LINES, 'FM.MNU': b'G) Rds\r\nRDS:DIR\r\n0) Back\r\n\x1a'}, wait=200),
+    # НЖМД из трёх дискет, на B: - 0005: ошибка B: при поиске программы и при
+    # чтении каталога оставляла курсор T-72 на рамке (строка 1, колонка 0)
+    S('ui-cur-find', [(0, ss('4')), (500, 'space'), (60, 'Tab')], [(1, '╔════'), (23, 'A>')], hdd=True,
+      files={'A.TXT': LINES}, wait=60),
+    S('ui-cur-dir', [(0, '7'), (60, 'Right'), (30, 'Return')], [(1, '╔════'), (8, 'Ошибка диска')], hdd=True, c=False,
+      files={'A.TXT': LINES}, wait=600),
+    S('ui-cur-exit', [(0, 'Return')], [(1, '╔════'), (23, 'не найден')], hdd=True,
+      files={'A.TXT': LINES, 'FM.EXT': b'TXT:QQ !.!\r\n.\r\n\x1a'}, wait=500),
+    # меню строки 23 (omenu) портило байт кода ядра (CLDEL): «7», АР2, строка, ЗБ
+    S('ui-omenu-7', [(0, '7'), (100, 'Escape'), (100, 'Q'), (30, 'X'), (30, 'Z'), (30, 'Left'), (30, 'Backspace')],
+      [(23, 'C>QZ  ')], files={'A.TXT': LINES}, wait=100),
+    S('ui-omenu-7d', [(0, '7'), (100, 'Escape'), (100, 'Q'), (30, 'X'), (30, 'Z'), (30, 'Left'), (30, 'Backspace')],
+      [(23, 'C>QZ  ')], files={'A.TXT': LINES}, kd2=True, wait=100),
+    S('ui-omenu-9', [(0, '9'), (100, 'Escape'), (100, 'Q'), (30, 'X'), (30, 'Z'), (30, 'Left'), (30, 'Backspace')],
+      [(23, 'C>QZ  ')], files={'A.TXT': LINES}, wait=100),
+    S('ui-omenu-8', [(0, '8'), (100, 'Escape'), (100, 'Q'), (30, 'X'), (30, 'Z'), (30, 'Left'), (30, 'Backspace')],
+      [(23, 'C>QZ  ')], files={'A.TXT': LINES}, wait=100),
+    S('ui-mnu-blank', [(0, '2')], [(2, 'G) First'), (3, 'H) Second')],
+      files={'A.TXT': LINES, 'FM.MNU': b'G) First\r\n\r\nDIR\r\nH) Second\r\nDIR\r\n0) Back\r\n\x1a'}, wait=100),
+]
+
+
+# ---- редактор, hex, просмотр ----
+def BIG(n):
+    return b''.join(b'%05d The quick brown fox jumps over lazy dog\r\n' % i for i in range(n)) + b'\x1a'
+
+
+def _at(p, n, t):
+    b = bytearray(b'.' * n)
+    b[p:p + len(t)] = t
+    return bytes(b)
+
+
+SCEN += [
+    # битая запись посреди файла: запись правки не должна стереть исходный (хвост
+    # текста за ней пропал бы): 10 - читается в окно, 100 - только при записи
+    S('edit2-badrec', [(0, '4'), (200, 'X'), (30, 'F2')], [(0, 'Правка'), (23, 'не читается')], files={'A.TXT': LINES},
+      badsum=['A.TXT+10'], strict=True, out={'C:0:A.TXT': LINES}, wait=400),
+    S('edit2-badrec-tail', [(0, '4'), (200, 'X'), (30, 'F2')], [(0, 'Правка'), (23, 'не читается')], files={'A.TXT': MID400},
+      badsum=['A.TXT+100'], strict=True, out={'C:0:A.TXT': MID400}, wait=600),
+    S('edit2-badall', [(0, '4'), (200, 'X'), (30, 'F2')], [(0, 'Правка'), (23, 'не читается')], files={'A.TXT': LINES},
+      badsum=['A.TXT'], strict=True, out={'C:0:A.TXT': LINES}, wait=400),
+    # ↖ в hex-правке, окно и так на начале файла: курсор и адрес - на 00000
+    S('hex2-home', [(0, '4'), (150, 'F5'), (200, 'Down'), (30, 'Down'), (30, 'F7')],
+      [(0, 'Адрес 00000')], files={'A.TXT': LINES}, neg=[(1, '3')], wait=80),
+    S('hex2-home-type', [(0, '4'), (150, 'F5'), (200, 'Down'), (30, 'F7'), (30, '4'), (30, '1'), (30, 'F2')],
+      [(0, 'Адрес 00001')], files={'A.TXT': LINES}, out={'C:0:A.TXT': b'A' + LINES[1:]}, wait=150),
+    # панели после правки: в строке 0 ничего от шапки редактора (колонки 74-79)
+    S('edit2-hdr-esc', [(0, '4'), (150, 'Right'), (100, 'Escape')], [(0, 'C: ')], absent=[(0, '  2')], files={'A.TXT': LINES}, wait=300),
+    S('edit2-hdr-save', [(0, '4'), (150, 'X'), (100, 'F2')], [(0, 'C: ')], absent=[(0, '*')], files={'A.TXT': LINES}, out={'C:0:A.TXT': b'X' + LINES}, wait=600),
+    S('edit2-hdr-hex', [(0, '4'), (150, 'F5'), (200, '4'), (40, 'Escape'), (40, 'Y')], [(0, 'C: ')], absent=[(0, '*')], files={'A.TXT': LINES}, wait=300),
+    S('view2-hdr', [(0, '3'), (200, 'Escape')], [(0, 'C: ')], absent=[(0, '  1')], files={'A.TXT': LINES}, wait=300),
+    S('view2-hdr-sav', PAUSE1 + [(60, '3'), (900, 'space'), (100, 'Escape')], [(0, 'C: ')], absent=[(0, '  1')], files={'A.TXT': LINES}, wait=300),
+    # поиск текста (СС+6): образец «AAB» на стыке порций по 8 КБ, в начале, в самом
+    # конце, с повтором первого знака; A5 - нет (AA в конце порции, дальше XB)
+    S('find2-text', [(0, ss('6')), (60, 'A'), (30, 'A'), (30, 'B'), (30, 'Return')],
+      [(23, 'найден в файлах: 7'), (2, '║A1      ·'), (6, '║A5       '), (9, '║A8      ·')],
+      files={'A1.TXT': _at(8190, 9000, b'AAB'), 'A2.TXT': _at(0, 256, b'aab'), 'A3.TXT': _at(16381, 16384, b'AAB'),
+             'A4.TXT': _at(8189, 9000, b'AAAB'), 'A5.TXT': _at(8190, 9000, b'AAXB'), 'A6.TXT': _at(125, 128, b'aAb'),
+             'A7.TXT': _at(200, 384, b'\x1aAAB'), 'A8.TXT': _at(8317, 8320, b'AAB')}, wait=2500, blit=[(23, 'найден в файлах: 7')]),
+    # F2 без правок на двоичном файле (1Ah внутри): файл не обрезается
+    S('edit2-f2-bin', [(0, '4'), (200, 'F2')], [(0, 'C: ')], files={'A.TXT': b'ABC\x1a' + bytes(range(256)) * 8},
+      strict=True, out={'C:0:A.TXT': b'ABC\x1a' + bytes(range(256)) * 8}, wait=300),
+    # заставка в прокрученном редакторе: экран на месте, дальше прокрутка и правка
+    S('sav2-edit', PAUSE1 + [(60, '4'), (200, 'Down')] + [(12, 'Down')] * 29 + [(900, 'space'), (60, 'Down'), (30, 'Down'), (30, 'Q')],
+      [(0, 'Строка    33  Колонка   2  *'), (1, '012 The'), (21, '032 The'), (22, 'Q033 The'), (24, 'F1')], files={'A.TXT': LINES},
+      wait=120),
+    S('sav2-view', PAUSE1 + [(60, '3'), (200, 'F4')] + [(30, 'F4')] * 9 + [(900, 'space'), (60, 'F4'), (40, 'F4'), (40, 'F1')],
+      [(0, 'Строка    12'), (1, '012 The'), (22, '033 The'), (24, 'F1')], files={'A.TXT': LINES}, wait=120),
+    # 127 и 146 КБ на A:: правка в начале и в конце, запись
+    S('edit2-big', [(0, '4'), (300, 'X'), (60, 'F8'), (2500, 'Z'), (60, 'F2')], [(0, 'A: ')], c=False,
+      afiles={'AA.TXT': (0, BIG(2700))}, out={'A:0:AA.TXT': b'X' + BIG(2700)[:-1] + b'Z'}, wait=9000),
+    S('edit2-big2', [(0, '4'), (300, 'X'), (60, 'F2')], [(0, 'A: ')], c=False,
+      afiles={'AA.TXT': (0, BIG(3100))}, out={'A:0:AA.TXT': b'X' + BIG(3100)}, wait=9000),
+    # строки по 160 и 200 знаков: 22 строки не влезали в окно текста - низ пустой
+    S('edit2-wide', [(0, '4')], [(1, '0000 x'), (14, '0013 x'), (22, '0021 x')], wait=300,
+      files={'A.TXT': b''.join(b'%04d ' % i + b'x' * 153 + b'\r\n' for i in range(150))}),
+    # FM.OVL и FM.SWP самого FM редактором не переписывать
+    # (F2 стирает файл и пишет новый; FM читает и пишет их прямо по прежним блокам)
+    *[S('edit2-%s%s' % (nm, '' if o == 't72' else '-r'), [(0, 'Down')] + [(20, 'Down')] * (k - 1) + [(30, '4'), (150, 'F2'), (400, '3'), (1000, 'Escape')],
+        [(23, 'C>'), (24, '1Помощь')], strict=True, wait=300, os_=(o,))
+      for nm, o, k in (('ovl', 't72', 7), ('swp', 't72', 8), ('ovl', 'rds', 9), ('swp', 'rds', 10))],
 ]
 
 
@@ -1225,6 +1593,87 @@ def mkfdd(d, afiles, dirjunk=False):
     return f
 
 
+def iput(img, g, user, name, data, attr=0, base=0):
+    """Файл в образ дискеты: пользователь, признаки (1 - R/O, 2 - SYS)."""
+    import cpmimg
+    data = data + b'\x1a' * (-len(data) % 128)
+    at = lambda i: base + g.data_start + i * 32
+    used = set(range(g.dir_blocks))
+    for i in range(g.dir_entries):
+        if img[at(i)] != 0xE5:
+            used |= set(cpmimg.entry_blocks(img[at(i):at(i) + 32], g))
+    free = [b for b in range(g.dir_blocks, g.blocks) if b not in used]
+    slots = [i for i in range(g.dir_entries) if img[at(i)] == 0xE5]
+    nr, x = len(data) // 128, 0
+    nm, ext = (name.split('.') + [''])[:2]
+    e11 = bytearray((nm.ljust(8) + ext.ljust(3)).encode('latin1'))
+    e11[8] |= 0x80 * (attr & 1)
+    e11[9] |= 0x80 * (attr >> 1 & 1)
+    while True:
+        e = bytearray(32)
+        e[0], e[1:12], e[12], e[14] = user, e11, x & 31, x >> 5
+        e[15] = min(128, nr - x * 128)
+        for k in range((e[15] + 15) // 16):
+            b = free.pop(0)
+            e[16 + 2 * k], e[17 + 2 * k] = b & 255, b >> 8
+            c = data[(x * 128 + k * 16) * 128:][:2048].ljust(2048, b'\x1a')
+            o = base + g.blk_off(b)
+            img[o:o + 2048] = c
+        o = at(slots.pop(0))
+        img[o:o + 32] = e
+        x += 1
+        if x * 128 >= nr:
+            return
+
+
+def prep(path, items, geom):
+    """items - [(пользователь, имя, байты[, признаки[, дискета]])]; None в имени - чистый каталог."""
+    if not items:
+        return
+    sys.path.insert(0, os.path.join(FM, 'tools'))
+    import cpmimg
+    import mkhdd
+    g = getattr(cpmimg, geom)
+    img = bytearray(open(path, 'rb').read())
+    for u, n, data, *r in items:
+        attr, disk = (r + [0, 1])[:2] if len(r) < 2 else r
+        base = mkhdd.data_lba(disk) * 512 if geom == 'HDD' else 0
+        if n is None:
+            o = base + g.data_start
+            img[o:o + g.dir_entries * 32] = b'\xe5' * (g.dir_entries * 32)
+        else:
+            iput(img, g, u, n, data, attr, base)
+    open(path, 'wb').write(img)
+
+
+def mkfault(t, img, fr):
+    import cpmimg
+    im, g = open(img, 'rb').read(), cpmimg.FDD
+    ents = [im[g.data_start + i * 32:g.data_start + i * 32 + 32] for i in range(g.dir_entries)]
+    live = [e for e in ents if e[0] < 32]
+    used = set(range(2)) | {e[16 + j] | e[17 + j] << 8 for e in live for j in range(0, 16, 2)}
+    free = [b for b in range(g.blocks) if b not in used]
+
+    def sub(m):
+        n, k = m.group(1).rsplit('+', 1)
+        k = int(k)
+        if n == 'dir':
+            o = g.data_start + k * 1024
+        else:
+            if n == 'free':
+                bl = free
+            else:
+                a, b = cpmimg.parse_name(n)
+                bl = []
+                for e in sorted((e for e in live if bytes(c & 0x7f for c in e[1:12]) == (a + b).encode()), key=lambda e: e[12]):
+                    bl += [x for x in (e[16 + j] | e[17 + j] << 8 for j in range(0, 16, 2)) if x]
+            o = g.blk_off(bl[k // 2]) + k % 2 * 1024
+        n = o // 1024
+        return '%d:%d:%d' % (n // 10, n // 5 % 2, n % 5 + 1)
+    t = re.sub(r'\{([^}]+)\}', sub, t)
+    return re.sub(r'@(\d+)', lambda m: str(fr[int(m.group(1))]), t)
+
+
 def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=False):
     d = tempfile.mkdtemp(prefix='fmchk-', dir=keep)
     t = READY[osn]
@@ -1246,6 +1695,16 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--mouse', m]
     if osn == 'rds':
         cmd += ['--hold', '6']
+    fenv = {}
+    if sc.fault:
+        fr, tt = [], READY[osn]
+        for gap, k in sc.keys:
+            tt += gap
+            fr.append(tt)
+            tt += 20 * (len(k) if isinstance(k, tuple) else 1)
+        af = mkfdd(d, sc.afiles, sc.dirjunk)
+        fenv['V06X_FDD_FAULT'] = mkfault(sc.fault, af, fr)
+        fenv['V06X_FDD_FAULT_LOG'] = '1'
     if sc.fblit:
         blit = True
     if sc.vblit:
@@ -1253,7 +1712,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--blit']
     if blit:                            # кадр VGA ровно в кадр снимка
         cmd += ['--blit', '--vga-every', str(shot)]
-    if (blit or sc.vblit) and mice and mice[-1].endswith(':0'):
+    if (blit or sc.vblit) and mice and mice[-1].endswith(':0') and not sc.ptr:
         # стрелку блиттера - за правый край текста (строка 0, колонка 80):
         # иначе она остаётся на месте щелчка и закрывает проверяемые знаки
         mice.append('%d:496:255:0' % (shot - 10))
@@ -1265,6 +1724,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     if sc.hdd:
         h = os.path.join(d, 'h.hdd')
         shutil.copy(hdd, h)
+        prep(h, sc.hprep, 'HDD')
         cmd += ['--hdd', h]
     if sc.on_a:
         cmd += ['--on-a']
@@ -1276,8 +1736,10 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             cmd += ['--d-cmd']
     if sc.rom:
         cmd += ['--rom', os.path.join(FM, 'base', 't72', sc.rom)]
-    if sc.afiles or sc.dirjunk:
-        cmd += ['--afdd', mkfdd(d, sc.afiles, sc.dirjunk)]
+    if sc.afiles or sc.dirjunk or sc.aprep:
+        af = mkfdd(d, sc.afiles, sc.dirjunk)
+        prep(af, sc.aprep, 'FDD')
+        cmd += ['--afdd', af]
     if sc.kd2 and not (on_d or sc.on_d):
         e2 = os.path.join(d, 'd.edd')
         if sc.kd2 == 'junk':
@@ -1292,6 +1754,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         bf = os.path.join(d, 'b.fdd')
         subprocess.run([sys.executable, cpmimg.__file__, '--geom', 'fdd', 'create', bf],
                        check=True, stdout=subprocess.DEVNULL)
+        prep(bf, sc.bprep, 'FDD')
+        shutil.copy(bf, os.path.join(d, 'b.before'))
         cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
     if sc.vfd:
         cmd += ['--combo', mksd(d, os.path.join(d, 'h.hdd'))]
@@ -1307,6 +1771,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     env = dict(os.environ, V06X_EDD_SAVE=os.path.join(d, 'e.saved'), V06X_EDD_SAVE2=os.path.join(d, 'd.saved'))
     env['COMBOLITE_TIME'] = sc.rtc or '12:00:00'   # время платы постоянное: снимки не плавают
     env.update(sc.env)
+    env.update(fenv)
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     if blit:
         v = os.path.join(d, 'vga', 'vga%06d.ppm' % shot)
@@ -1348,14 +1813,47 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             bad.append('лишнее «%s»%s' % (sub, '' if row is None else ' в строке %d' % row))
     for row, sub in sc.neg:
         got = [text[row][m.start():m.end()] for m in re.finditer('#+', scrtext.bgmask(pix, row) if blit else inv[row])]
-        if [scrtext.fold(x) for x in got] != [scrtext.fold(sub)]:
+        if [scrtext.fold(x) for x in got] != ([] if sub is None else [scrtext.fold(sub)]):
             bad.append('негатив в строке %d: %r' % (row, got))
+    if sc.ptr:                          # точек стрелки (или негатива клетки) в прямоугольнике
+        def dots(x, y):
+            x0, y0, x1, y1 = scrtext.pointer(x, y)
+            v = [pix[j + (0 if blit else scrtext.OY)][i + (0 if blit else scrtext.OX)]
+                 for j in range(y0, y1) for i in range(x0, x1)]
+            return len(v) - max(v.count(c) for c in set(v))
+        was, now = dots(*sc.ptr), dots(mx, my)
+        if was or not now:
+            bad.append('стрелка мыши: на прежнем месте %d точек, на новом %d' % (was, now))
     if sc.trap is not None:             # страница резидента RDS - начало квазидиска, адрес = место в образе
         ie = open(os.path.join(d, 'e.saved'), 'rb').read()
         for ad, was in ((0xA0E5, 'e5cd48'), (0xB5AF, '3a3f00'), (0xB6DC, 'cd18ca')):
             on = ie[ad] == 0xC3 and ie[ad + 2] == 0xE0
             if on != sc.trap or (not on and ie[ad:ad + 3].hex() != was):
                 bad.append('перехват RDS в %04X: %s' % (ad, ie[ad:ad + 3].hex()))
+    for x in sc.same:
+        ia, ib = (open(os.path.join(d, n), 'rb').read() for n in ('a.fdd', 'a.before'))
+        t, h, n = (int(v) for v in mkfault('{%s}' % x, os.path.join(d, 'a.before'), []).split(':'))
+        o = ((t * 2 + h) * 5 + n - 1) * 1024
+        if ia[o:o + 1024] != ib[o:o + 1024]:
+            bad.append('место %s дискеты записано: %r' % (x, ia[o:o + 24]))
+    if sc.gone or sc.kept:
+        have, bfs = {}, []
+        for f, drv in (('e.saved', 'C'), ('d.saved', 'D'), ('a.fdd', 'A')):
+            f = os.path.join(d, f)
+            if os.path.exists(f):
+                fa, er = fsck.scan_any(f)
+                bfs += ['%s: %s' % (drv, x) for x in er if not (sc.badsum and 'сумма' in x)]
+                have.update({'%s:%d:%s' % (drv, u, n): v for (u, n), v in fa.items()})
+        bad += ['ФС ' + x for x in bfs]
+        for n in sc.gone:
+            if n in have:
+                bad.append('%s остался (%d байт)' % (n, len(have[n])))
+        for n, w in sc.kept.items():
+            g = have.get(n)
+            if g is None:
+                bad.append('%s пропал' % n)
+            elif g.rstrip(b'\x1a') != w.rstrip(b'\x1a'):
+                bad.append('%s испорчен (%d байт вместо %d)' % (n, len(g), len(w)))
     if sc.bfdd is True:
         ia = open(os.path.join(d, 'a.fdd'), 'rb').read()
         ib = open(os.path.join(d, 'b.fdd'), 'rb').read()
@@ -1400,7 +1898,7 @@ def fscheck(d, sc):
     bad, info, new = [], [], []
     prior = set()                       # содержимое всех файлов до прогона
     pairs = []
-    for before, after, drv in (('e.edd', 'e.saved', 'C'), ('d.edd', 'd.saved', 'D'), ('a.before', 'a.fdd', 'A')):
+    for before, after, drv in (('e.edd', 'e.saved', 'C'), ('d.edd', 'd.saved', 'D'), ('a.before', 'a.fdd', 'A'), ('b.before', 'b.fdd', 'B')):
         a, b = os.path.join(d, after), os.path.join(d, before)
         if os.path.exists(a) and os.path.exists(b):
             pairs.append((drv, lambda a=a: fsck.scan_any(a), lambda b=b: fsck.scan_any(b)))
@@ -1435,6 +1933,9 @@ def fscheck(d, sc):
         elif got.rstrip(b'\x1a') != want.rstrip(b'\x1a'):
             i = next((j for j in range(min(len(got), len(want))) if got[j] != want[j]), min(len(got), len(want)))
             bad.append('%s: не то содержимое (байт %d: %r вместо %r)' % (k, i, got[i:i + 12], want[i:i + 12]))
+    for k in sc.gone:
+        if k in after:
+            bad.append('%s: файл остался' % k)
     # новый или изменённый файл - копия какого-то прежнего, байт в байт
     # (редактор свои файлы называет в touch)
     for drv, n, data in new:

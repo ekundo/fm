@@ -122,7 +122,8 @@ mnf:    LXI  H,mfcb+1           ; «Файл FM      ?MNU не найден»
         JMP  NOTFND
 
 ; Выход: панель на месте меню - заново (CO mnuout).
-mout:   CALL mother
+mout:   CALL CLKFLD
+        CALL mother
         CALL DRAWPAN
         JMP  SC_SHOW
 
@@ -436,6 +437,8 @@ mg3:    INX  H                  ; ПС
         SHLD mptr
         XRA  A
         STAX D
+        INX  D                  ; и за нулём: у пустой строки второй знак
+        STAX D                  ; остался бы от прошлой - «)»
         LXI  D,-(MLINE)         ; CY - дочитали до MLINE: файл кончился
         DAD  D
         RET
@@ -577,6 +580,8 @@ mrun:   MOV  A,M
         INX  H
         MOV  A,M
         STA  mncmd
+        ORA  A                  ; команд для этой ОС нет (или пункт - разделитель):
+        JZ   mkey               ; пустой пакет выбросил бы из FM в систему
         CALL CURREC             ; файл для «!»: под курсором; нет его, «..»
         JZ   mrb                ; или строка пользователя - пусто
         PUSH H

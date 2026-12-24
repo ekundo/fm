@@ -38,8 +38,10 @@
         PUSH PSW
         MVI  A,WIN
         OUT  10h
-        POP  PSW
-        RET
+MPSW:   .db  3Ah                ; LDA - ничего; 0CDh (CALL) - указатель за мышью
+        .dw  MPTR               ; после каждого вызова БДОС: включают долгие
+        POP  PSW                ; операции (копия, поиск), но не на время GETKEY -
+        RET                     ; там заставка и SCRSAVE, стрелка попала бы в копию экрана
         .ds  ROLES-$
 
 ; ---- роли (ROLES): знак, фон (номера цветов 0..3), негатив без блиттера ------
@@ -391,8 +393,7 @@ kv1:    MOV  M,A
         STA  DPAN
         MVI  A,1
         CALL HILITE
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 
 kmark:  CALL CURREC             ; HL - запись под курсором
         JZ   MAIN
@@ -402,7 +403,7 @@ kmark:  CALL CURREC             ; HL - запись под курсором
         MOV  A,M
         POP  H
         ORA  A
-        JM   MAIN               ; строку пользователя не отмечают
+        JM   kmx                ; строку пользователя не отмечают
         LXI  D,E_MARK
         DAD  D
         MOV  A,M
@@ -457,6 +458,9 @@ km2:    LDA  ACTIVE
         INR  A
 km9:    CALL SETCUR
         JMP  ksh
+kmx:    XRA  A                  ; правая кнопка на строке пользователя
+        STA  MRMARK
+        JMP  MAIN
 MRMARK: .db  0
 
 ; HL - запись под курсором активной панели (DPAN, DLIST выставлены); Z -
@@ -504,8 +508,7 @@ ku1:    MVI  M,' '
         CALL DRAWSEL
         MVI  A,1
         CALL HILITE
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 
 CMDBUF: .ds  82
 
@@ -515,14 +518,12 @@ kset:   MVI  A,M_SET
 kset1:
         MVI  B,0
         CALL OVLCALL
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 khd1:   MVI  A,M_HDD
         JMP  kset1+2
 kvw:    MVI  A,M_VIEW
         CALL OVLCALL
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 kkeys:  MVI  A,M_KEYS
         JMP  kvw+2
 kedt:   MVI  A,M_EDIT
@@ -532,8 +533,7 @@ KOTABN  EQU  12                 ; СС+7, MEDIT, (магнитофон - FM.MNU)
 CLRUN   EQU  clrun
 kfop:   MVI  A,M_FILE           ; файловые операции - накладка
         CALL OVLCALL
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 
 kh1:    CALL CLNEW
         JMP  clh1
@@ -567,11 +567,9 @@ kenter: CALL CURREC
         MVI  A,1
         CALL HILITE
         CALL DRAWCMD
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 kbar:   CALL BARTGL
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 kspace: LDA  KMOD               ; СС нажата - вопрос о выходе (CO 036D)
         ANI  20h
         JZ   kexit
@@ -636,8 +634,7 @@ ktab:   LDA  ACTIVE             ; курсор старой - снять, шап
         MVI  A,1
         CALL HILITE
         CALL DRAWCMD
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 kexit:  LXI  D,1700h            ; строка 23 - вопрос
         MVI  B,1
         MVI  C,80
@@ -658,8 +655,7 @@ kexit:  LXI  D,1700h            ; строка 23 - вопрос
         CPI  'н'
         JZ   EXIT
         CALL DRAWCMD
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  ksh
 
 ; ==== выполнить команду ОС и вернуться ===========================================
 ; HL - команда (до 0). Состояние - в подкачку, экран - системе, команду -
@@ -1198,11 +1194,22 @@ REDRAW: MVI  A,20               ; стенду: перерисовка (20 - н�
         MVI  C,80               ; командная строка и подсказка
         MVI  A,R_CMD
         CALL SC_FILL
+        CALL CLKFLD
         CALL DRAWALL
         CALL SC_SHOW
         MVI  A,21
         STA  PHASE
         RET
+
+; Место часов (строка 0, колонки 74-79): шапка правой панели до него не
+; доходит, а без часов платы его никто не чистит.
+CLKFLD: MVI  A,1                ; часы платы - в следующем же кадре
+        STA  clfr
+        LXI  D,004Ah
+        MVI  B,1
+        MVI  C,6
+        MVI  A,R_CMD
+        JMP  SC_FILL
 
 DRAWALL:
         XRA  A

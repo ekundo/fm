@@ -24,6 +24,7 @@
 ROWD    EQU  23
         INCLUDE ovui.inc
 
+elb     EQU  HSHD+80            ; строка на вывод, 81 байт: до esh свободно 96
 esh     EQU  WBUFEND-ERW*80     ; копия экрана - в конце рабочего буфера
 W0      EQU  WBUF
 W1      EQU  ESCR               ; за буфером - модуль M_ESCR, затем копия экрана
@@ -37,6 +38,7 @@ NI      EQU  8                  ; областей правок
 
 eedit:  XRA  A                  ; не из hex
         STA  HXA
+        STA  esbad              ; накладка могла остаться в окне с прошлого раза
 eed2:   MVI  A,M_ESCR           ; сдвиг строк - модуль в хвосте буфера
         CALL OVLOAD
         JNZ  OVBAD              ; копии шапки и экрана - заново в ezall
@@ -1241,6 +1243,10 @@ eb3:    CALL rfb
         JMP  ebal
 eb4:    CALL emore              ; после курсора мало, а текст дальше есть
         RZ
+        CALL egap               ; место есть - читать дальше: 22 длинные строки
+        LXI  D,CHK+1536         ; в KEEP не влезают (низ экрана был пуст)
+        CALL ecmp
+        JNC  eb5
         CALL ealen
         LXI  D,KEEP
         CALL ecmp
@@ -1438,17 +1444,11 @@ rs1:    PUSH B
         LHLD esrec
         CALL ecmp
         JNC  rs8
+        LHLD esrec
+        SHLD esr
         LHLD eptr
         XCHG
-        MVI  C,26
-        CALL BDOS
-        LHLD esrec
-        SHLD esf+33
-        XRA  A
-        STA  esf+35
-        MVI  C,33
-        CALL ebsf
-        ORA  A
+        CALL esrd
         JNZ  rs8
         LHLD esrec
         INX  H
@@ -2190,7 +2190,12 @@ esrd:   MVI  C,26
         LHLD esr
         INX  H
         SHLD esr
+        CPI  0FFh               ; 1, 4 - конец файла; FFh - ошибка диска:
+        JNZ  esrd1              ; файл прочитан не весь, записывать нельзя
+        STA  esbad
+esrd1:  ORA  A
         RET
+esbad:  .db  0
 ; HL = A * 16 (первая запись ячейки A).
 er16:   MOV  L,A
         MVI  H,0
@@ -2362,7 +2367,10 @@ ez1:    MVI  C,35
 ; ИМЯ.$$$ на диске файла: нижняя область, окно, верхняя область (куски в
 ; обратном порядке), хвост исходного; потом старый - стереть, новый -
 ; переименовать, признаки - вернуть. Удалась - выход из редактора.
-esave:  LDA  esf                ; дискета защищена - не писать (ovwp.inc)
+esave:  LDA  emod               ; правок нет - не писать: текст - только до 1Ah,
+        ORA  A                  ; двоичный файл обрезался бы
+        JZ   kq
+        LDA  esf                ; дискета защищена - не писать (ovwp.inc)
         DCR  A
         CALL owpchk
         LXI  H,twprot
@@ -2443,17 +2451,11 @@ esv6:   PUSH H
         XCHG
         CALL ecmp
         JNC  esv7
-        LXI  D,ebuf
-        MVI  C,26
-        CALL BDOS
         POP  H
         PUSH H
-        SHLD esf+33
-        XRA  A
-        STA  esf+35
-        MVI  C,33
-        CALL ebsf
-        ORA  A
+        SHLD esr
+        LXI  D,ebuf
+        CALL esrd
         JNZ  esv7
         LXI  H,ebuf
         MVI  B,128
@@ -2483,11 +2485,16 @@ esv10:  MVI  C,16
         INR  A
         STA  eoerr
 esv11:  LDA  eoerr
-        ORA  A
+        LXI  H,esbad
+        ORA  M
         JZ   esv12
         MVI  C,19             ; не вышло - новый долой, правка дальше
         CALL ebofc
         LXI  H,mfull2
+        LDA  esbad
+        ORA  A
+        JZ   emsg
+        LXI  H,mbadr
         JMP  emsg
 esv12:  XRA  A                  ; старый - стереть
         STA  esf+12
@@ -3242,6 +3249,7 @@ tedt:   .db  'FM      EDT'
 mro:    .db  'Файл только для чтения',0
 mdir:   .db  'Нет места в каталоге',0
 mfull:  .db  'FM.EDT: нет места на рабочем диске',0
+mbadr:  .db  'Файл не читается - не записан',0
 mfull2: .db  'Нет места - файл не записан',0
 msav:   .db  'Запись...',0
 mquit:  .db  'Правки не записаны. Выйти? (Y/N) ',0
@@ -3340,7 +3348,6 @@ eef:    .ds  36
 eofc:   .ds  36
 ebuf:   .ds  128
 eobuf:  .ds  128
-elb:    .ds  81
 eprr:   .db  0
 eprf:   .db  0
 eprs:   .db  0

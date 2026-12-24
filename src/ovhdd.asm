@@ -32,6 +32,7 @@ NROWS   EQU  20
 ; Подписи второго набора, которым нужно устройство: без дисководов и дискет
 ; НЖМД (A:, B:) - «3» (копия дискеты) пустая, без НЖМД - «7» (поиск на нём).
 hboot:  CALL rdtins
+        CALL tdpat
         CALL hvfget
         CALL hwprb
         LDA  DRVAB
@@ -63,6 +64,81 @@ hb2:    MOV  A,H
         DCX  H
         JMP  OS_HDS
         INCLUDE rdstrap.inc
+; T-72 на пустом дисководе спрашивает сама, внутри драйвера (« ошибка диска.»,
+; ф. 9 и 1, _E200h.asm LeE852): вывод идёт под номером ф. 9, и TERR его
+; пропускает. Перед вопросом печатаем ВК прямо через F809 - номер функции ещё
+; дисковый, TERR её кончает. Место - за счёт ответа: «N» - сброс, прочее -
+; повтор (было: прочее - спросить снова). Без FM вопрос прежний, поэтому
+; заплатка остаётся в T-72 до её перезагрузки; новый запуск FM её узнаёт.
+; TE3 в TERR - конец L_IFHD: буфер сектора забыть. Иначе T-72 держит
+; несписанный сектор после отказа, каждый следующий обмен снова кончается
+; отказом, а на смененную дискету сектор ложится чужими данными.
+tdpat:  LDA  OSKIND
+        DCR  A
+        RNZ
+        LHLD 0E204h             ; L_IFHD: LDA, ORA A, CNZ, затем MVI A,E2h
+        LXI  D,7
+        DAD  D
+        MOV  A,M
+        CPI  3Eh
+        JNZ  tdp0
+        INX  H
+        MOV  A,M
+        DCX  H
+        CPI  0E2h
+        JNZ  tdp0
+        SHLD TE3OP
+tdp0:   LXI  H,0E700h           ; уже исправленный по tdsig не найдётся
+tdp1:   PUSH H
+        LXI  D,tdsig
+        MVI  B,18
+tdp2:   LDAX D
+        ORA  A
+        JZ   tdp3
+        CMP  M
+        JNZ  tdp4
+tdp3:   INX  H
+        INX  D
+        DCR  B
+        JNZ  tdp2
+        LXI  D,9                ; +27: адрес повтора - в последний JMP (+30)
+        DAD  D
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        INX  H
+        INX  H
+        MOV  M,E
+        INX  H
+        MOV  M,D
+        POP  H
+        PUSH H
+        LXI  D,23
+        DAD  D
+        XCHG                    ; DE - +23, HL - +28
+        LXI  H,5
+        DAD  D
+        MVI  B,23               ; байты +1..+23 - на 5 дальше
+tdp5:   LDAX D
+        MOV  M,A
+        DCX  D
+        DCX  H
+        DCR  B
+        JNZ  tdp5
+        POP  D
+        INX  D
+        LXI  H,tdpe
+        MVI  B,5
+        JMP  hb0
+tdp4:   POP  H
+        INX  H
+        MOV  A,H
+        CPI  0EFh
+        JC   tdp1
+        RET
+tdsig:  .db  0C5h,11h,0,0,0CDh,0,0,11h,0,0,0CDh,0,0,0Eh,1,0CDh,5,0
+tdpe:   MVI  C,0Dh
+        CALL 0F809h
 
 ; Проба оборудования (CO hdprobe.asm). Второй квазидиск: BIOS «выбрать диск»
 ; с номером 3 возвращает 0, если его нет; выбор потом вернуть - на текущий

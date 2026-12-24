@@ -195,12 +195,13 @@ xtab:   CALL xbeg
         XRA  A
         STA  vxn
         JMP  xmove
-xhome:  LXI  H,0
+xhome:  CALL xbeg               ; не hwide: окно и так в начале - он не рисует
+        LXI  H,0
         SHLD vxr
         XRA  A
         STA  vxb
         STA  vxn
-        JMP  hwide
+        JMP  xmove
 ; F1, F4 - курсор и окно на экран.
 xpgd:   MVI  C,VROWS-1
 xpd1:   PUSH B
@@ -805,17 +806,23 @@ xw1:    PUSH B
         JNZ  xw8
         DCR  B
         JNZ  xw1
-        XRA  A
-        STA  vdn
         CALL xw9
         LXI  D,vfcb
         MVI  C,16
         CALL BDOS
+        PUSH PSW
         XRA  A
         STA  vfcb+12
         LXI  D,vfcb
         MVI  C,15
         CALL BDOS
+        POP  B
+        INR  A                  ; буфер сектора ушёл на диск только сейчас
+        JZ   xw8
+        INR  B
+        JZ   xw8
+        XRA  A
+        STA  vdn
         CALL xmclr
         JMP  hhdr
 xw8:    CALL xw9

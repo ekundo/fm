@@ -677,11 +677,9 @@ exnfp:  LHLD EXREC              ; разделитель - байт метки �
         JMP  NOTFND
 
 ; Знак A - в CMDBUF (DE), не больше CLMAX (C).
-EXPUT:  MOV  B,A
-        MOV  A,C
-        ORA  A
+EXPUT:  INR  C
+        DCR  C
         RZ
-        MOV  A,B
         STAX D
         INX  D
         DCR  C
@@ -703,9 +701,7 @@ EXNAME: PUSH H
 en1:    MOV  A,M
         CPI  ' '
         JZ   en2
-        PUSH B
         CALL EXPUT
-        POP  B
         INX  H
         DCR  B
         JNZ  en1
@@ -721,9 +717,7 @@ en2:    LDA  NAMX
         CALL EXPUT
         MVI  B,3
 en3:    MOV  A,M
-        PUSH B
         CALL EXPUT
-        POP  B
         INX  H
         DCR  B
         JNZ  en3

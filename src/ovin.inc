@@ -100,7 +100,8 @@ om3:    STA  omrol
         LDA  omn
         CMP  C
         JNZ  om2
-        LXI  H,omcl-1           ; конец последнего
+        LXI  H,omcl-1           ; конец последнего; B здесь - чужой (от
+        MVI  B,0                ; oputr), без нуля запись ушла бы в код ядра
         DAD  B
         LDA  ocx
         MOV  M,A

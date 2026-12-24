@@ -26,6 +26,13 @@ BASE = os.path.join(FM, 'base')
 # v06x (github.com/svofski/vector06sdl): обычная сборка и сборка с блиттером ComboLite
 VSDL = os.environ.get('V06X_SRC', os.path.expanduser('~/src/vector06c-co-t72/tools/vector06sdl'))
 V06X = os.environ.get('V06X', os.path.join(VSDL, 'build', 'v06x'))
+# v06x со сбоями дискеты (V06X_FDD_FAULT): исходник + stand/v06x-fault.patch, собран в work/v06x -
+# для сценариев err-*
+V06XF = os.path.join(FM, 'work', 'v06x', 'build', 'v06x')
+if os.environ.get('V06X_FDD_FAULT'):
+    if not os.path.exists(V06XF):
+        sys.exit('нет %s: соберите v06x с stand/v06x-fault.patch' % V06XF)
+    V06X = V06XF
 V06X_BLIT = os.environ.get('V06X_BLIT', os.path.join(VSDL, '.worktrees', 'blit', 'build', 'v06x'))
 ROBOT = os.path.join(VSDL, 'scripts', 'robotnik.chai')
 ROM = os.path.join(BASE, 't72', 'os-t72f.rom')
@@ -178,8 +185,17 @@ def main():
         import kdimg
         img = bytearray(open(edd, 'rb').read())
         for n in a.badsum:
+            if n.startswith('DIR'):         # DIR:n - запись n каталога
+                r = int(n[4:] or 0)
+                img[kdimg.CKS_BASE + r * 2] ^= 0x55
+                img[kdimg.CKS_BASE + r * 2 + 1] ^= 0x55
+                continue
+            n, _, only = n.partition('+')   # ИМЯ+n - только запись n файла
             for _, e, _ in kdimg.find_entries(img, *kdimg.parse_name(n)):
-                for r in [b * kdimg.RECS_PER_BLOCK + i for b in e[16:32] if b for i in range(kdimg.RECS_PER_BLOCK)]:
+                ex = e[12] * 128
+                for j, r in enumerate([b * kdimg.RECS_PER_BLOCK + i for b in e[16:32] if b for i in range(kdimg.RECS_PER_BLOCK)]):
+                    if only and ex + j != int(only):
+                        continue
                     img[kdimg.CKS_BASE + r * 2] ^= 0x55
                     img[kdimg.CKS_BASE + r * 2 + 1] ^= 0x55
         open(edd, 'wb').write(img)

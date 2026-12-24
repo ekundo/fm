@@ -327,6 +327,7 @@ hcp6:   PUSH B
         MOV  C,A
 hcp7:   PUSH B
         PUSH H
+        CALL MPTR               ; HDWR его не зовёт (HDRD - да)
         CALL HDWR
         POP  H
         POP  B

@@ -1,0 +1,146 @@
+--- /Users/ykundo/src/vector06c-co-t72/tools/vector06sdl/src/fd1793.h	2026-12-21 00:51:48.401554212 +0200
++++ /private/tmp/claude-504/s/497972871967/scratchpad/bh4/err/work/v06x/src/fd1793.h	2026-12-24 09:32:12.784650297 +0200
+@@ -433,9 +433,62 @@
+ };
+ 
+ 
++// Стенд: сбои дискеты. V06X_FDD_FAULT = список через запятую:
++//   R:диск:дорожка:сторона:сектор[:с кадра[:по кадр]]  чтение - «сектор не найден»
++//   C:...                                            чтение - данные есть, сумма не та
++//   W:...                                            запись - отказ
++//   E:диск[:с кадра[:по кадр]]                       дискеты нет (не готов)
++//   P:диск[:с кадра[:по кадр]]                       защищена от записи
++// «*» - любой.
++inline int g_v06x_frame = 0;
++struct FddFault {
++    struct F { char t; int v[4]; int from, to; };
++    std::vector<F> list;
++    FddFault() {
++        const char * e = getenv("V06X_FDD_FAULT");
++        if (!e) return;
++        std::string s(e); size_t p = 0;
++        while (p < s.size()) {
++            size_t q = s.find(',', p); if (q == std::string::npos) q = s.size();
++            std::string x = s.substr(p, q - p); p = q + 1;
++            std::vector<int> n; size_t a = 2;
++            while (a <= x.size()) {
++                size_t b = x.find(':', a); if (b == std::string::npos) b = x.size();
++                std::string y = x.substr(a, b - a); a = b + 1;
++                n.push_back(y == "*" ? -1 : atoi(y.c_str()));
++            }
++            F f{x[0], {-1, -1, -1, -1}, 0, 1 << 30};
++            size_t k = (f.t == 'E' || f.t == 'P') ? 1 : 4;
++            for (size_t i = 0; i < k && i < n.size(); ++i) f.v[i] = n[i];
++            if (n.size() > k) f.from = n[k];
++            if (n.size() > k + 1) f.to = n[k + 1];
++            list.push_back(f);
++        }
++    }
++    bool hit(char t, int d, int tr = -1, int sd = -1, int sc = -1) {
++        int g[4] = {d, tr, sd, sc};
++        for (auto & f : list) {
++            if (f.t != t || g_v06x_frame < f.from || g_v06x_frame > f.to) continue;
++            bool ok = true;
++            for (int i = 0; i < 4; ++i) if (f.v[i] >= 0 && g[i] >= 0 && f.v[i] != g[i]) ok = false;
++            if (ok) {
++                if (getenv("V06X_FDD_FAULT_LOG") && t != 'E' && t != 'P')
++                    fprintf(stderr, "FAULT %c d%d t%d s%d n%d frame %d\n", t, d, tr, sd, sc, g_v06x_frame);
++                return true;
++            }
++        }
++        return false;
++    }
++    static FddFault & get() { static FddFault f; return f; }
++};
++
+ class FD1793
+ {
+ private:
++    bool _crc = false;
++    int _fn = 0, _fst = 0;      // сбой: ещё _fn чтений состояния - «занят», потом _fst
++    bool wprot() { return getenv("V06X_FDD_WP") || FddFault::get().hit('P', _dsksel); }
++    bool ready() { return dsk().isReady() && !FddFault::get().hit('E', _dsksel); }
+     FDisk _disks[4];
+     int _pr;    // port 4, parameter register: SS,MON,DDEN,HLD,DS3,DS2,DS1,DS0
+                 // motor on: 1: motor on
+@@ -524,6 +577,7 @@
+             finished = this->dsk().read();
+             if (finished) {
+                 this->_status &= ~ST_BUSY;
++                if (this->_crc) this->_status |= ST_CRCERR;
+                 this->_intrq = PRT_INTRQ;
+             } else {
+                 this->_status |= ST_DRQ;
+@@ -562,11 +616,18 @@
+     {
+         if (Options.nofdc) return 0xff;
+         int result = 0;
+-        if (this->dsk().isReady()) this->_status &= ~ST_NOTREADY;
++        if (this->ready()) this->_status &= ~ST_NOTREADY;
+         else this->_status |= ST_NOTREADY;
+         int returnStatus;
+         switch (addr) {
+             case 0: // status
++                if (this->_fn > 0) {
++                    if (--this->_fn) { result = ST_BUSY; break; }
++                    this->_status = this->_fst;
++                    this->_intrq = 0;
++                    result = this->_status;
++                    break;
++                }
+                 // if ((this->_status & ST_BUSY) && this->_lingertime > 0) {
+                 //         if (--this->_lingertime == 0) {
+                 //             this->exec();
+@@ -670,13 +731,33 @@
+         this->_intrq = 0;
+         this->_command = val;
+         this->_commandtr = 0;
++        this->_crc = false;
++        this->_fn = 0;
++        this->_status &= ~ST_CRCERR;
++        if (cmd >= 8 && cmd <= 0x0C) {
++            this->_status &= ~(ST_RECNF | ST_WRFAULT);
++            if (!this->ready()) {
++                this->_status = ST_NOTREADY;
++                this->_intrq = PRT_INTRQ;
++                return;
++            }
++            char t = cmd < 0x0A ? 'R' : cmd < 0x0C ? 'W' : 0;
++            if (t == 'W' && this->wprot()) t = 0;
++            if (t && FddFault::get().hit(t, _dsksel, _track, _side, _sector)) {
++                this->_fst = ST_RECNF;      // ВГ93: занят (5 оборотов), потом «не найден»
++                this->_fn = 200;
++                this->_status = ST_BUSY;
++                return;
++            }
++            if (t == 'R') this->_crc = FddFault::get().hit('C', _dsksel, _track, _side, _sector);
++        }
+         switch (cmd) {
+             case 0x00: // restor, type 1
+                 if (Options.log.fdc) {
+                     printf("CMD restore\n");
+                 }
+                 this->_intrq = PRT_INTRQ;
+-                if (this->dsk().isReady()) {
++                if (this->ready()) {
+                     this->_track = 0;
+                     this->dsk().seek(this->_track, 1, this->_side);
+                 } else {
+@@ -751,7 +832,7 @@
+             case 0x0A: // write sector, m = 0
+             case 0x0B: // write sector, m = 1
+                 {
+-                if (getenv("V06X_FDD_WP")) {    // стенд: дискета защищена от записи
++                if (this->wprot()) {    // стенд: дискета защищена от записи
+                     this->_status = ST_READONLY;
+                     this->_intrq = PRT_INTRQ;
+                     break;
+@@ -795,7 +876,7 @@
+         // стенд: защита записи видна в состоянии типа I (поиск, шаг,
+         // прерывание D0), как у WD1793 - бит 6
+         if (cmd <= 0x07 || cmd == 0x0D) {
+-            if (getenv("V06X_FDD_WP")) this->_status |= ST_READONLY;
++            if (this->wprot()) this->_status |= ST_READONLY;
+             else this->_status &= ~ST_READONLY;
+         } else if (cmd != 0x0A && cmd != 0x0B) {
+             this->_status &= ~ST_READONLY;     // у чтения разряд 6 - 0

@@ -52,6 +52,11 @@ ox3:    DCR  A
         JNZ  ox1
         POP  H
         RET
+; CY - onew начинается с пробела (или знака меньше): такого файла панель не покажет.
+oblnk:  LDA  onew
+        ANI  7Fh
+        CPI  21h
+        RET
 ocnt:   .db  0
 onew:   .ds  11
 
@@ -186,14 +191,19 @@ odbuf:  .ds  128
 ; пользователь, oattr - признаки. Z - заменять (признаки сняты, файл
 ; удалён), NZ - пропустить.
 oreplace:
-        STA  orusr
+        CALL orask
+        RNZ
+        JMP  ordel
+; Только вопрос: Z - заменять (файл ещё цел).
+orask:  STA  orusr
         CALL oself              ; FM.SWP, FM.OVL дома - не заменять
         JZ   oselfm
         PUSH D
         CALL oqname
         POP  D
-        RNZ
-        LDA  orusr
+        RET
+; Удалить файл ФУБ DE у пользователя orusr. Z.
+ordel:  LDA  orusr
         PUSH D
         CALL ouser
         POP  D
@@ -242,7 +252,7 @@ oselfm: CALL oclr
         LXI  H,tself
         CALL oputs
         CALL SC_SHOW
-        CALL GETKEY
+        CALL ogetk
         CALL oclr
         ORI  1
         RET
@@ -265,7 +275,7 @@ oqname: XCHG                    ; имя ФУБ - вывод DE портит
         LXI  H,trepl
         CALL oputs
         CALL SC_SHOW
-        CALL oyn
+        CALL oynp
         PUSH PSW
         CALL oclr
         LDA  ohon
@@ -320,6 +330,29 @@ tatr1:  .db  ' (защищен)',0
 tatr2:  .db  ' (системный)',0
 tatr3:  .db  ' (защищен, системный)',0
 
+
+; Указатель мыши - за мышью после каждого вызова БДОС (MPSW в ядре), пока
+; идёт операция; на время ожидания клавиши - нет (заставка снимает экран).
+ompoff: MVI  A,3Ah
+        JMP  omp1
+ompon:  MVI  A,0CDh
+omp1:   STA  MPSW
+        RET
+oynp:   CALL ompoff             ; вопросы - только посреди операции
+        CALL oyn
+        PUSH PSW
+        CALL ompon
+        POP  PSW
+        RET
+ogetk:  LDA  MPSW
+        PUSH PSW
+        CALL ompoff
+        CALL GETKEY
+        MOV  B,A
+        POP  PSW
+        STA  MPSW
+        MOV  A,B
+        RET
 
 ; ==== перечитать панели ===========================================================
 ; Панель A - каталог заново, нарисовать; у активной - курсор (на 1).
@@ -418,6 +451,7 @@ fc1:    LDA  oddrv              ; дискета-приёмник защищен
         LXI  H,0                ; сколько файлов и записей (по КБ панели) -
         SHLD osum               ; для градусника всей копии
         SHLD oacc
+        CALL ompon
         LXI  H,ocntf
         CALL owalk
         LDA  ocnum
@@ -445,6 +479,7 @@ fc1:    LDA  oddrv              ; дискета-приёмник защищен
         CALL PANSET
         LDA  ocur
         CALL SETCUR
+        CALL ompoff
         CALL oclr
         JMP  SC_SHOW
 okszi:  .db  0
@@ -632,27 +667,16 @@ ocopy1: SHLD orec
         CALL ohead              ; СС+5: шапка целиком на каждом файле
         LHLD orec
         CALL oexpand            ; имя - по маске
+        CALL oblnk
+        JC   oc1x
         CALL osame              ; в самого себя - пропустить (у CO 1638 там
         JZ   oc1x               ; файл стирается и создаётся пустым)
         LXI  H,onew
         JMP  oc1m
 oc1n:   CALL ocount
         LXI  H,orname
-oc1m:   PUSH H                  ; ФУБ приёмника: имя без признаков
-        LXI  D,ofcbd
-        LDA  oddrv
-        MVI  B,0
-        CALL ofcb
-        POP  H
-        LXI  D,ofcbd
-        LDA  odusr
-        CALL oexist
-        JZ   oc1a
-        LXI  D,ofcbd
-        LDA  odusr
-        CALL oreplace
-        JNZ  oc1x
-oc1a:   LHLD orec               ; ФУБ источника
+oc1m:   PUSH H                  ; источник открыть до замены: нет его (сменили
+        LHLD orec               ; дискету) - прежний файл приёмника цел
         CALL orecnm
         LXI  H,orname
         LXI  D,ofcbs
@@ -665,14 +689,33 @@ oc1a:   LHLD orec               ; ФУБ источника
         MVI  C,15
         CALL BDOS
         CPI  0FFh
-        JZ   oc1x
+        POP  H
+        JZ   obad
+        PUSH H                  ; ФУБ приёмника: имя без признаков
+        LXI  D,ofcbd
+        LDA  oddrv
+        MVI  B,0
+        CALL ofcb
+        POP  H
+        LXI  D,ofcbd
         LDA  odusr
+        CALL oexist
+        JZ   oc1a
+        LXI  D,ofcbd
+        LDA  odusr
+        CALL orask
+        JNZ  oc1x
+        CALL ofits              ; не влезет - прежний файл не трогать
+        JC   onofit
+        LXI  D,ofcbd
+        CALL ordel
+oc1a:   LDA  odusr
         CALL ouser
         LXI  D,ofcbd
         MVI  C,22
         CALL BDOS
         CPI  0FFh
-        JZ   oc1x               ; каталог полон - молча, как CO
+        JZ   odfull             ; каталог полон (CO молчит: группа «скопирована» не вся)
         CALL oprog
         LDA  odusr
         CALL ouser
@@ -745,10 +788,13 @@ oc1w8:  SHLD odone
         JZ   oc1r
         CPI  1
         JZ   oc1c
-        CALL obad
+        CALL obad               ; источник не читается - недописанный долой
+        JMP  oc1d
 oc1c:   LXI  D,ofcbd            ; закрыть
         MVI  C,16
         CALL BDOS
+        INR  A
+        JZ   ofullw             ; последний сектор или каталог не записались
         CALL overify
         LHLD orec               ; признаки - как у источника
         LXI  D,9
@@ -782,6 +828,171 @@ oc1c:   LXI  D,ofcbd            ; закрыть
         CALL BDOS
 oc1x:   LXI  D,0080h
         JMP  odma
+; Новый файл не влез бы и на место прежнего: прежний цел, группа - стоп.
+onofit: CALL oclr
+        LXI  H,tnofit
+        CALL oputs
+        MVI  A,1
+        STA  oabort
+        CALL oc1x
+        CALL SC_SHOW
+        JMP  ogetk
+tnofit: .db  'Мало места - прежний файл не тронут',0
+
+; Влезет ли источник ofcbs в приёмник, если удалить там файл ofcbd: CY - нет.
+; Карта блоков - по каталогу, как DIRLOAD (вектор ОС не годится, см. DFREE), без
+; записей прежнего файла. WBUF между файлами свободен.
+ofits:  LXI  D,ofcbs            ; длина источника - ф. 35 на чистом ФУБ
+        LXI  H,FCBQ
+        MVI  B,12
+off1:   LDAX D
+        MOV  M,A
+        INX  D
+        INX  H
+        DCR  B
+        JNZ  off1
+        MVI  B,24
+        CALL off0
+        LDA  osusr
+        CALL ouser
+        LXI  D,FCBQ
+        MVI  C,35
+        CALL BDOS
+        LHLD FCBQ+33
+        SHLD offn
+        MVI  C,25               ; диск приёмника; текущий вернуть
+        CALL BDOS
+        PUSH PSW
+        LDA  oddrv
+        MOV  E,A
+        MVI  C,14
+        CALL BDOS
+        MVI  C,31
+        CALL BDOS
+        INX  H
+        INX  H
+        MOV  A,M
+        STA  DBSH
+        INX  H
+        INX  H
+        INX  H
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG
+        SHLD DDSM
+        XCHG
+        INX  H
+        INX  H
+        INX  H
+        MOV  A,M                ; AL0, AL1 - блоки каталога
+        INX  H
+        MOV  D,M
+        MOV  E,A
+        PUSH D
+        LXI  H,DBMP             ; карта - нули, до 512 байт
+        MVI  B,0
+        CALL off0
+        MVI  B,0
+        CALL off0
+        POP  H
+        SHLD DBMP
+        LXI  D,WBUF
+        CALL odma
+        LXI  H,FCBQ
+        MVI  B,13
+off2:   MVI  M,'?'
+        INX  H
+        DCR  B
+        JNZ  off2
+        MVI  B,23
+        CALL off0
+        MVI  C,17
+off3:   LXI  D,FCBQ
+        CALL BDOS
+        CPI  0FFh
+        JZ   off8
+        ADD  A
+        ADD  A
+        ADD  A
+        ADD  A
+        ADD  A
+        MOV  L,A
+        MVI  H,WBUF >> 8
+        MOV  A,M
+        CPI  0E5h               ; E5 E5 - каталог кончился
+        JNZ  off4
+        INX  H
+        CMP  M
+        DCX  H
+        JZ   off8
+off4:   LDA  odusr              ; запись прежнего файла - не в счёт
+        CMP  M
+        JNZ  off6
+        PUSH H
+        LXI  D,ofcbd+1
+        MVI  B,11
+off5:   INX  H
+        MOV  A,M
+        ANI  7Fh
+        MOV  C,A
+        LDAX D
+        CMP  C
+        JNZ  off5a
+        INX  D
+        DCR  B
+        JNZ  off5
+off5a:  POP  H
+        JZ   off7
+off6:   CALL DBLKS
+off7:   MVI  C,18
+        JMP  off3
+off8:   POP  PSW
+        MOV  E,A
+        MVI  C,14
+        CALL BDOS
+        CALL DFREE              ; HL - свободно КБ
+        PUSH H
+        LDA  DBSH               ; нужно: записей вверх до блока, в КБ
+        MOV  B,A
+        LHLD offn
+        MVI  C,1                ; записей в блоке
+off9:   MOV  A,C
+        ADD  A
+        MOV  C,A
+        DCR  B
+        JNZ  off9
+        DCR  C
+        MOV  E,C
+        MVI  D,0
+        DAD  D
+        MOV  A,C                ; младшие разряды - долой
+        CMA
+        ANA  L
+        MOV  L,A
+        MVI  B,3                ; / 8
+off10:  MOV  A,H
+        ORA  A
+        RAR
+        MOV  H,A
+        MOV  A,L
+        RAR
+        MOV  L,A
+        DCR  B
+        JNZ  off10
+        POP  D                  ; CY: DE (свободно) < HL (нужно)
+        MOV  A,E
+        SUB  L
+        MOV  A,D
+        SBB  H
+        RET
+; B нулей с HL (0 - 256).
+off0:   MVI  M,0
+        INX  H
+        DCR  B
+        JNZ  off0
+        RET
+offn:   .dw  0
 ; Градусник всей копии: до файла - obase, в нём - odone (не больше его
 ; записей по панели), всего - osum.
 oprog:  LHLD odone
@@ -853,36 +1064,49 @@ ov2:    LXI  H,WBUF
 ov8:
 ; «ИМЯ.ТИП - Файл не читается» (CO 1742) с начала строки: за градусником не
 ; помещается. Клавиша, шапка копии - снова.
-obad:   CALL oclr
+obad:   LXI  H,tbad
+obadm:  PUSH H
+        CALL oclr
         LXI  H,orname
         CALL onmput
-        LXI  H,tbad
+        POP  H
         CALL oputs
         CALL SC_SHOW
-        CALL GETKEY
+        CALL ogetk
         CALL oclr
         LDA  ohon
         ORA  A
         CNZ  ohead
         RET
 
-ofull:  MVI  A,3                ; «Диск заполнен» (CO 17CF): приёмник - долой
-        STA  ocx
-        LXI  H,tfull
+odfull: LXI  H,tdfull           ; «Каталог заполнен»
+        JMP  ofu1
+ofull:  INR  A                  ; FFh - ошибка диска, прочее - места нет
+        JZ   ofullw
+        LXI  H,tfull            ; «Диск заполнен» (CO 17CF): приёмник - долой
+ofu1:   PUSH H
+        CALL oclr
+        POP  H
         CALL oputs
-        LXI  D,ofcbd            ; закрыть, потом стереть: иначе блоки
+        MVI  A,1
+        STA  oabort
+        CALL oc1d
+        CALL SC_SHOW
+        JMP  ogetk
+oc1d:   LXI  D,ofcbd            ; закрыть, потом стереть: иначе блоки
         MVI  C,16               ; открытого экстента остаются занятыми
         CALL BDOS               ; в карте БДОС до сброса диска
         LXI  D,ofcbd
         MVI  C,19
         CALL BDOS
-        MVI  A,1
-        STA  oabort
-        CALL SC_SHOW
-        CALL GETKEY
         JMP  oc1x
+ofullw: LXI  H,terrw            ; «Ошибка записи»
+        JMP  ofu1
+terrd:  .db  ' - '
+terrw:  .db  'Ошибка записи',0
 tbad:   .db  ' - Файл не читается',0
 tfull:  .db  'Диск заполнен',0
+tdfull: .db  'Каталог заполнен',0
 orec:   .dw  0
 oreof:  .db  0
 onrec:  .db  0
@@ -908,16 +1132,20 @@ fren:   CALL ocango
         STA  osdrv
         MOV  A,C
         STA  osusr
+        CALL ompon
         LXI  H,oren1
         CALL owalk
         CALL oremap
         CALL orerd2             ; активная (курсор - на 1) и соседняя, если
-        CALL oclr               ; там тот же диск: в ней старое имя
+        CALL ompoff             ; там тот же диск: в ней старое имя
+        CALL oclr
         JMP  SC_SHOW
 tren:   .db  ' Новое имя или маска - ',0
 
 oren1:  SHLD orec
         CALL oexpand            ; новое имя -> onew
+        CALL oblnk              ; пустое - файл пропал бы из панели
+        RC
         LHLD orec
         CALL orecnm             ; старое -> orname
         LXI  H,orname           ; то же имя - нечего делать
@@ -1005,7 +1233,8 @@ fdel:   CALL ocango
         CPI  3
         JZ   fd3
         RET
-fd1:    LDA  ACTIVE
+fd1:    CALL ompon
+        LDA  ACTIVE
         CALL opdu
         MOV  A,B
         STA  osdrv
@@ -1014,7 +1243,8 @@ fd1:    LDA  ACTIVE
         LXI  H,odel1
         CALL owalk
         JMP  fd9
-fd3:    LDA  ACTIVE             ; все «BAK» панели, без меток
+fd3:    CALL ompon
+        LDA  ACTIVE             ; все «BAK» панели, без меток
         CALL opdu
         MOV  A,B
         STA  osdrv
@@ -1070,6 +1300,7 @@ fd5:    LDA  own
         JC   fd4
 fd9:    CALL oremap
         CALL orerd2
+        CALL ompoff
         CALL oclr
         JMP  SC_SHOW
 ; Каталог поменялся (удаление, переименование, копия, запись): карты блоков
@@ -1119,7 +1350,12 @@ odl3:   LXI  H,orname
         CALL BDOS
         LXI  D,ofcbs
         MVI  C,19
-        JMP  BDOS
+        CALL BDOS
+        INR  A
+        RNZ
+        STA  ohon               ; каталог не записался: «ИМЯ - Ошибка записи»
+        LXI  H,terrd
+        JMP  obadm
 ; «Удалить файл ИМЯ.ТИП» + признаки A + «? (Y/N)», ответ. Z - да.
 odlq:   PUSH PSW
         CALL oclr
@@ -1133,7 +1369,7 @@ odlq:   PUSH PSW
         LXI  H,tdq
         CALL oputs
         CALL SC_SHOW
-        CALL oyn
+        CALL oynp
         PUSH PSW
         CALL oclr
         CALL CURHIDE
@@ -1162,7 +1398,12 @@ fattr:  CALL ocango
         STA  osusr
         LXI  H,oatr1
         CALL owalk
-        LDA  ACTIVE             ; строки - заново, курсор
+        CALL osamed             ; тот же диск у соседней - и в ней новые признаки
+        JNZ  fa1
+        LDA  ACTIVE
+        XRI  1
+        CALL oreread
+fa1:    LDA  ACTIVE             ; строки - заново, курсор
         STA  DPAN
         CALL PANSET
         CALL DRAWROWS
@@ -1381,7 +1622,7 @@ owpm:   PUSH H
         POP  H
         CALL oputs
         CALL SC_SHOW
-        CALL GETKEY
+        CALL ogetk
         CALL oclr
         ORI  1
         RET

@@ -137,8 +137,12 @@ xkt0b:   XRA  A
         MOV  E,A
         MVI  C,32
         CALL BDOS
+        MVI  A,0CDh             ; указатель - за мышью
+        STA  MPSW
         LXI  H,xkt1
         CALL kfiles
+        MVI  A,3Ah
+        STA  MPSW
         LXI  D,0080h
         MVI  C,26
         CALL BDOS

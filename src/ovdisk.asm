@@ -1272,6 +1272,7 @@ dc2a:   XRA  A
         LXI  H,0
         SHLD dtrk
 dc3:    CALL dprog
+        CALL MPTR               ; указатель - за мышью
         CALL OS_KEY             ; АР2 - стоп
         CPI  1Bh
         JZ   dcstop
@@ -1417,6 +1418,7 @@ dcf:    LDA  dvd
         XRA  A
         STA  dpfl
 dcf1:   CALL dprog
+        CALL MPTR               ; указатель - за мышью
         CALL OS_KEY
         CPI  1Bh
         JZ   dcfstp
@@ -1582,6 +1584,7 @@ dca1:   LXI  H,(DCNT+DCHNK-1)/DCHNK
         XRA  A
         STA  dpfl
 dca2:   CALL dprog
+        CALL MPTR               ; указатель - за мышью
         CALL OS_KEY
         CPI  1Bh
         JZ   dcastp

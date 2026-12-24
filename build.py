@@ -85,6 +85,8 @@ def main():
             open(os.path.join(OUT, 'blit.sym'), 'w').write(
                 '\n'.join(l for l in ls if l.split()[0] in ('RPUT', 'PUBL')) + '\n')
         b = open(out, 'rb').read()
+        if src == 'os-t72.asm' and (b[0x54] != 0xCD or b[0x57:0x5A] != bytes([0x31, 0xBC, 0xE1])):
+            sys.exit('os-t72.asm: CALL в TERR не на месте - TE3OP в layout.inc')
         if len(b) > room:
             sys.exit('%s: %d байт, а места %d' % (src, len(b), room))
         mods.append((num, addr, b))
