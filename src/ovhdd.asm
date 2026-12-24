@@ -76,6 +76,20 @@ hb2:    MOV  A,H
 tdpat:  LDA  OSKIND
         DCR  A
         RNZ
+; FM запустили из FM: на горячем старте ПКК - возврат прежнего (T_RUN, JMP
+; DF63), и выход попадал бы снова в FM. Снять, как код возврата RETCODE (у RDS
+; свой CCP снимает OS_UNRG). После обычной программы он снят уже сам.
+        LHLD 0DA32h
+        LXI  D,-0DF63h
+        DAD  D
+        MOV  A,H
+        ORA  L
+        JNZ  tdpr
+        LXI  H,0E176h
+        SHLD 0DA32h
+        MVI  A,31h
+        STA  0DA31h
+tdpr:
         LHLD 0E204h             ; L_IFHD: LDA, ORA A, CNZ, затем MVI A,E2h
         LXI  D,7
         DAD  D

@@ -1294,6 +1294,8 @@ dc3:    CALL dprog
         MOV  A,D
         SBB  H
         JC   dc3
+        CALL dlast
+        JNZ  dcerr
         CALL dvfin
         LXI  H,tcok
         JMP  umsg
@@ -1357,7 +1359,8 @@ dcv2:
         INR  A
         CMP  B
         JNZ  dcvf               ; виртуальный дисковод занят - без него
-dcv3:   CALL dvsav
+dcv3:   CALL dfbuf              ; несписанное - на прежнюю дискету, не в образ
+        CALL dvsav
         MVI  A,1
         STA  dvon
         LDA  dvd                ; буфер ОС - на диск, на букве - дисковод
@@ -1455,7 +1458,13 @@ dcf3:   LHLD dk
         MOV  A,L
         CPI  164
         JC   dcf1
-        LXI  H,tcfok
+        LDA  dvd                ; на НГМД - последний сектор ещё в буфере
+        LXI  H,dsrc
+        CMP  M
+        JNZ  dcfe
+        CALL dlast
+        JNZ  dcferr
+dcfe:   LXI  H,tcfok
         JMP  dcf9
 dcfstp: LXI  H,tcstp
         JMP  dcf9
@@ -1479,6 +1488,7 @@ dvfin:  LDA  dvon
         JZ   dfin
         XRA  A
         STA  dvon
+        CALL dfbuf              ; несписанное - в образ, пока он на букве
         CALL vcopen             ; в виртуальный НГМД - что было до копии
         LDA  dvonl
         ORA  A
@@ -1512,6 +1522,19 @@ dvf1:   LDA  dvol               ; и прежняя буква (0 - снят)
         CALL OS_HDS
         JMP  dfin
 dcend:  JMP  oclr
+; T-72 держит последний записанный сектор НГМД (1 КБ) в буфере и пишет его при
+; следующем обмене с НГМД, на какой бы дискете буква к тому времени ни была.
+; dfbuf - записать и забыть (E203, L_IFHD). dlast - записать, прочитав с
+; приемника дорожку 0: ошибка этой записи - NZ.
+dfbuf:  LDA  OSKIND
+        DCR  A
+        RNZ
+        JMP  0E203h
+dlast:  LXI  H,0
+        SHLD dtrk
+        LDA  ddst
+        MVI  B,0
+        JMP  dtrack
 
 ; Что в виртуальном НГМД до копии: имя образа (STRGET 3) -> dvonm, dvonl
 ; (0 - не узнали, тогда имя не возвращаем), и что о нём знает рамка.

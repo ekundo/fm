@@ -53,6 +53,9 @@ LINES = b'\r\n'.join(('%03d The quick brown fox jumps over lazy dog' % i).encode
                      for i in range(1, 80)) + b'\r\n\x1a'
 
 LINES2 = LINES.replace(b'quick', b'QUICK')
+A0B2 = [(0, 'Return'), (200, '0'), (5, '0'), (5, '0'), (5, '0'), (5, 'Return'), (300, 'Tab'), (40, '7'), (60, 'Left'),
+        (30, 'Return'), (250, 'Return'), (200, '0'), (5, '0'), (5, '0'), (5, '2'), (5, 'Return'), (300, 'Tab'),
+        (60, ss('3')), (60, 'Y')]
 PRG = {**{'A%d.TXT' % i: b'x' * 9000 for i in range(3)}, **{'A%d.BAK' % i: b'x' * 9000 for i in range(3)}}
 
 LONG = b'\r\n'.join(('%04d The quick brown fox jumps over lazy dog' % i).encode()
@@ -100,7 +103,7 @@ class S:
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
                  noblit=False, fblit=False, rds_first=False, badsum=(), trap=None, neg=(), ptr=None,
-                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=()):
+                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -133,6 +136,8 @@ class S:
                                             # {ИМЯ+n} - n-й КБ файла, {dir+n} - каталога, {free+n} -
                                             # свободного места («дорожка:сторона:сектор»), @n - кадр
                                             # клавиши n (с c=True ТАБ - нулевая)
+        self.tail = tail                    # СС+3 с A:0000 на B:0002: в последнем КБ A: - свои байты; после
+                                            # прогона дискета НЖМД 0002 (и её .fdd) равна A:, B: НГМД - прежняя
         self.same = same                    # места дискеты A: («free+3»), которые прогон менять не должен
         self.gone = gone                    # файлы, которых после прогона быть не должно («A:0:A.TXT»)
         self.kept = kept or {}              # {файл: байты} - цел после прогона (сверка без --fsck)
@@ -702,10 +707,18 @@ SCEN = [
     S('install-d-run', [(450, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
                         (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150, c_home=True),
+    # FM из FM: выход - сразу в систему, в прежний FM не возвращаться; программа из второго - с возвратом
+    S('nested', [(0, 'F'), (20, 'M'), (20, 'Return'), (700, ss('0')), (80, 'Y')], [],
+      absent=[(24, '1Помощь'), (None, '╔'), (None, 'НГМД')], wait=600, junk=True),   # экран - системы
+    S('nested-again', [(0, 'F'), (20, 'M'), (20, 'Return'), (700, ss('0')), (80, 'Y'), (400, 'F'), (20, 'M'), (20, 'Return')],
+      [(24, '1Помощь'), (0, 'Диск C: ')], wait=600),
+    S('nested-in', [(0, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь'), (0, 'Диск C: ')], wait=600),
+    S('nested-run', [(0, 'F'), (20, 'M'), (20, 'Return'), (700, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')],
+      [(24, '1Помощь'), (0, 'Диск C: ')], wait=1200),
     # выход «0» и снова FM: C:FM.COM системный - T-72 должна его найти
-    S('rerun', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
+    S('rerun', [(0, ss('0')), (60, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), wait=400),
-    S('rerun-a', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
+    S('rerun-a', [(0, ss('0')), (60, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), c=False, on_a=True, wait=500),
     # FM -> выход -> RDS -> OS.COM -> T-72 с автозапуском FM: «РДС» по 000Bh осталось, но
     # система - T-72 (FM брал драйвер RDS, с блиттером экран был в чужих цветах)
@@ -714,10 +727,10 @@ SCEN = [
         files={'A.TXT': LINES, 'RDS.COM': open(os.path.join(FM, 'base', 'rds310.rom'), 'rb').read()},
         os_=('t72',), wait=100, fblit=b, junk=True, rds_first=True) for x, b in (('', False), ('-b', True))],
     # экран T-72 прокручен (сдвиг не FFh) - FM ставит свой, шапка в строке 0
-    S('rerun-scr', [(0, '0'), (40, 'Y'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
+    S('rerun-scr', [(0, ss('0')), (60, 'Y'), (150, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
                     (120, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (120, 'F'), (20, 'M'), (20, 'Return')],
       [(0, 'C: '), (24, '1Помощь')], os_=('t72',), wait=500),
-    S('rerun-hx', [(0, '0'), (40, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
+    S('rerun-hx', [(0, ss('0')), (60, 'Y'), (150, 'F'), (20, 'M'), (20, 'Return')], [(24, '1Помощь')],
       os_=('t72',), rom='os-t72hx.rom', wait=400),
     # команда с активной A: - RDS после своего CCP читал C: с дискеты A:
     S('ret-a', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')], [(23, 'A>'), (0, 'C: ')],
@@ -1387,6 +1400,13 @@ SCEN = [
                      (9000, 'Up'), (20, 'Return'), (300, 'Up'), (20, 'Up'), (20, 'Return')],
       [(0, 'A: 1 файл,'), (3, '║║B        COM'), (1, '╗╔══════════════════════════════ 0000 ══╗')],
       hdd=True, c=False, bfdd='blank', vfd=True, wait=300, os_=('t72',)),
+    # НГМД A: на дискету НЖМД 0002 на B: - без платы, с платой, с дискетой в НГМД B: (её не трогать)
+    S('dcopy-a0', A0B2, [(23, 'Дискета скопирована без системных дорожек'), (0, 'A: 32 файла'), (0, 'B: 32 файла')],
+      hdd=True, c=False, tail=True, wait=4000),
+    S('dcopy-a0v', A0B2, [(23, 'Дискета скопирована  '), (0, 'A: 32 файла'), (0, 'B: 32 файла')],
+      hdd=True, c=False, tail=True, vfd=True, wait=7000),
+    S('dcopy-a0b', A0B2, [(23, 'Дискета скопирована  '), (0, 'A: 32 файла'), (0, 'B: 32 файла')],
+      hdd=True, c=False, tail=True, vfd=True, bfdd='blank', wait=7000),
     # часы платы (запрос TIME раз в 2 с): «ЧЧ:ММ» в строке 0 справа, шапка правой - 34 знака
     # шапка: не влезла в 34 колонки правой панели - без «Диск »
     S('hdr-fit', [], [(0, 'Диск A: 110 файлов, 352K свободно')], c=False, wait=300,
@@ -1767,9 +1787,13 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             cmd += ['--d-cmd']
     if sc.rom:
         cmd += ['--rom', os.path.join(FM, 'base', 't72', sc.rom)]
-    if sc.afiles or sc.dirjunk or sc.aprep:
+    if sc.afiles or sc.dirjunk or sc.aprep or sc.tail:
         af = mkfdd(d, sc.afiles, sc.dirjunk)
         prep(af, sc.aprep, 'FDD')
+        if sc.tail:                         # последний КБ T-72 держит в буфере НГМД
+            with open(af, 'r+b') as f:
+                f.seek(-1024, 2)
+                f.write(bytes(range(1, 129)) * 8)
         cmd += ['--afdd', af]
     if sc.kd2 and not (on_d or sc.on_d):
         e2 = os.path.join(d, 'd.edd')
@@ -1892,7 +1916,20 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
             n = min(len(ia), len(ib))
             k = next((i for i in range(n) if ia[i] != ib[i]), n)
             bad.append('B: не равна A: (%d и %d байт, первое отличие - байт %d)' % (len(ia), len(ib), k))
-    if sc.vfd and sc.bfdd:
+    if sc.tail:
+        import mkhdd
+        ia = open(os.path.join(d, 'a.fdd'), 'rb').read()
+        o = mkhdd.data_lba(2) * 512
+        pairs = [('дискета НЖМД 0002', ia[40960:], open(os.path.join(d, 'h.hdd'), 'rb').read()[o:o + 156 * 5120])]
+        if sc.vfd:
+            pairs.append(('0002.fdd', ia, open(os.path.join(d, 'sd', 'fdd', '0002.fdd'), 'rb').read()))
+        if sc.bfdd:
+            pairs.append(('B: НГМД', *(open(os.path.join(d, n), 'rb').read() for n in ('b.before', 'b.fdd'))))
+        for n, x, y in pairs:
+            if x != y:
+                k = next((i for i in range(min(len(x), len(y))) if x[i] != y[i]), min(len(x), len(y)))
+                bad.append('%s: не то, первое отличие - байт %d' % (n, k))
+    if sc.vfd and sc.bfdd and not sc.tail:
         iv = open(os.path.join(d, 'sd', 'fdd', '0001_ПРОВЕРКА.fdd'), 'rb').read()
         ib = open(os.path.join(d, 'b.fdd'), 'rb').read()
         if iv != ib:
