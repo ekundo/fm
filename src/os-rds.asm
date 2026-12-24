@@ -24,9 +24,10 @@
         JMP  R_ETRP
         JMP  R_DRDY
 
-; Ошибку диска у RDS не перехватить: [003F] = 1 глушит ошибки чтения, а
-; пустой дисковод всё равно спрашивает.
-R_ETRP: STC
+; Перехват ошибок диска - rdstrap.inc в E000h. CY - пустой дисковод сперва
+; проверить R_DRDY: RDS ждёт его дольше.
+R_ETRP: CALL 0E006h
+        STC
         RET
 
 ; Готов ли дисковод - как RDS MOTOR (b7h.inc): выбрать его (порт 1Ch:
@@ -65,7 +66,10 @@ rdy1:   MOV  A,B
         STC
         RET
 
-R_INIT: XRA  A
+R_INIT: MVI  A,0C9h             ; перехват поставит hboot (rdstrap.inc), пока - RET
+        STA  0E003h
+        STA  0E006h
+        XRA  A
         STA  PALSET
         DI
         MVI  A,20h
@@ -168,7 +172,8 @@ rp1:    LHLD DBLK
         STA  PALSET
         RET
 
-R_DONE: LDA  PALSET
+R_DONE: CALL 0E003h             ; перехват ошибок диска - снять
+        LDA  PALSET
         ORA  A
         RZ
         LXI  H,PSAVE            ; PALSET = 1: R_PAL их не перезапишет

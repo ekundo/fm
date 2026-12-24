@@ -27,6 +27,7 @@ import argparse
 import multiprocessing
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -97,7 +98,7 @@ class S:
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
-                 noblit=False, fblit=False, badsum=()):
+                 noblit=False, fblit=False, badsum=(), trap=None, neg=()):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -122,6 +123,8 @@ class S:
         self.touch |= set(self.out)         # их содержимое сверяется байт в байт
         self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
         self.noblit = noblit                # не для --blit: v06x с платой без защиты дискеты
+        self.neg = neg                      # [(строка, текст)] - негативом ровно этот кусок строки
+        self.trap = trap                    # RDS: перехват ошибок диска в конце стоит (True) или снят (False)
         self.badsum = badsum                # файлы C: с неверными суммами секторов
         self.fblit = fblit                  # всегда с блиттером, как при --blit
                                             # от записи, текст ОС кадр VGA не читает
@@ -741,6 +744,17 @@ SCEN = [
     # под RDS - её собственный RDS.SYS (дорожки 180-195)
     S('copy-rdssys-r', [(0, 'Down')] + [(20, 'Down')] * 15 + [(20, '5'), (100, 'Return'), (60, 'Return')],
       [(23, ' C>        '), (None, 'RDS      SYS')], files={'A.TXT': LINES}, os_=('rds',), wait=700),
+    # RDS: ошибка диска - без её вопросов («ПРОДОЛЖИМ ?», «1-Повторить,2-Прервать ?» с JMP 0)
+    S('copy-bad-r', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, ' C>A.TXT - Файл не читается   ')],
+      files={'A.TXT': LINES}, badsum=['A.TXT'], os_=('rds',), wait=400, touch=('A:0:A.TXT',)),
+    S('copy-bad2-r', [(0, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (400, 'Return')],
+      [(23, ' C>        ')], absent=[(23, 'и K-8'), (23, 'Копия')],
+      files={'A.TXT': LINES, 'B.TXT': LINES}, badsum=['A.TXT'], os_=('rds',), wait=500,
+      out={'A:0:B.TXT': LINES}, touch=('A:0:A.TXT',)),
+    S('view-bad-r', [(0, '3'), (300, 'Escape')], [(0, 'C: '), (2, '║A        TXT')], files={'A.TXT': LINES},
+      badsum=['A.TXT'], os_=('rds',), wait=150),
+    S('edit-bad-r', [(0, '4'), (300, 'Escape')], [(0, 'C: '), (2, '║A        TXT')], files={'A.TXT': LINES},
+      badsum=['A.TXT'], os_=('rds',), wait=150),
     # битый файл: ошибка диска у T-72 - без её вопроса, FM говорит сам, группа - дальше
     S('copy-bad', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, ' C>A.TXT - Файл не читается   ')],
       files={'A.TXT': LINES}, badsum=['A.TXT'], os_=('t72',), wait=400, touch=('A:0:A.TXT',)),
@@ -885,19 +899,41 @@ SCEN = [
       absent=[(23, 'текст -'), (23, 'По типу')], files={'A.TXT': LINES}, junk=True, wait=60),
     S('sysprm', [(0, '9')], [(23, 'Реж.коп.  Диск"B"  Сорт.  Экран  Скрытые')]),
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
-    S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон 00  Символы 38  Звезды FF  Небо 00  Пауза 2:30')], c=False,
-      blit=[(23, 'Панели C0  Рамки F8  Символы FF  Фон 00  Звезды FF  Небо 00  Пауза 2:30')]),
+    S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон:00 Символы:38 Звезды:FF Небо:00 Пауза:02:30')], c=False,
+      blit=[(23, 'Панели:C0 Рамки:F8 Символы:FF Фон:00 Звезды:FF Небо:00 Пауза:02:30')]),
     # мышь в «Экране»: щелчок по полю выбирает его (↑ - +1 ему), колесо над
     # полем - выбирает и меняет; от себя - +1 (разряды 15:8 кнопок - колесо)
+    # 2:30, 45 шагов по 10 с - 10:00, дальше по минуте: 12:00, целиком перед «K-8»
+    S('screen-long', [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Up')] * 47, [(23, 'Пауза:12:00  ')], c=False, wait=120,
+      blit=[(23, 'Небо:00 Пауза:12:00      K-8')]),
+    # и обратно: 12:00, 11:00, 10:00, 9:50
+    S('screen-long2', [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Up')] * 47 + [(20, 'Down')] * 3, [(23, 'Пауза:09:50      ')],
+      c=False, wait=120, neg=[(23, ' Пауза:09:50 ')]),
+    # от «нет» вниз - самая длинная, 42:00; вверх - снова «нет»
+    S('screen-max', [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Down')] * 16, [(23, 'Пауза:42:00  ')], c=False, wait=120),
+    S('screen-max2', [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Down')] * 16 + [(20, 'Up')], [(23, 'Пауза:нет      ')],
+      c=False, wait=120, neg=[(23, ' Пауза:нет ')]),
+    # между полями один пробел, у выбранного он негативом с обеих сторон
+    S('screen-neg', [(0, '9'), (60, 'Right'), (30, 'Return')], [], c=False, wait=120, neg=[(23, ' Пауза:02:30 ')]),
+    S('screen-neg1', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'Left')], [(23, ' Небо:00 Пауза:02:30')], c=False, wait=120, neg=[(23, ' Небо:00 ')]),
+    S('screen-neg2', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'Left'), (60, 'Left')], [(23, 'FF Небо:00 Пауза:02:30')], c=False, wait=120,
+      neg=[(23, ' Звезды:FF ')]),
+    S('screen-neg3', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'Left'), (60, 'Left'), (60, 'Right')], [(23, 'FF Небо:00 Пауза:02:30')], c=False,
+      wait=120, neg=[(23, ' Небо:00 ')]),
+    S('screen-neg4', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'Left'), (60, 'Right'), (60, 'Right')], [(23, 'Небо:00 Пауза:02:30')], c=False,
+      wait=120, neg=[(23, ' Фон:00 ')], fblit=False, noblit=True),
+    # после «Экрана» с блиттером у «K-8» оставался последний знак «Пауза:02:30»
+    S('screen-exit', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'Up'), (60, 'Escape'), (60, 'Escape')],
+      [(23, ' C>' + ' ' * 72 + ' K-8')]),
     S('screen-mclk', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'm:126:20:0'), (0, 'm:126:20:1'), (0, 'm:126:20:0'), (30, 'Up'), (30, 'm:250:200:0')],
-      [(23, 'Фон 00  Символы 39  Звезды FF  Небо 00  Пауза 2:30')], c=False,
-      blit=[(23, 'Панели C0  Рамки F9  Символы FF  Фон 00  Звезды FF  Небо 00  Пауза 2:30')]),
+      [(23, 'Фон:00 Символы:39 Звезды:FF Небо:00 Пауза:02:30')], c=False,
+      blit=[(23, 'Панели:C0 Рамки:F9 Символы:FF Фон:00 Звезды:FF Небо:00 Пауза:02:30')]),
     S('screen-mwh', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'm:126:20:0'), (0, 'm:126:20:0x100'), (30, 'm:126:20:0x100'),
-      (30, 'm:126:20:0xff00'), (30, 'm:250:200:0')], [(23, 'Фон 00  Символы 39  Звезды FF  Небо 00  Пауза 2:30')], c=False,
-      blit=[(23, 'Панели C0  Рамки F9  Символы FF  Фон 00  Звезды FF  Небо 00  Пауза 2:30')]),
+      (30, 'm:126:20:0xff00'), (30, 'm:250:200:0')], [(23, 'Фон:00 Символы:39 Звезды:FF Небо:00 Пауза:02:30')], c=False,
+      blit=[(23, 'Панели:C0 Рамки:F9 Символы:FF Фон:00 Звезды:FF Небо:00 Пауза:02:30')]),
     S('screen-mwh2', [(0, '9'), (60, 'Right'), (30, 'Return'), (60, 'm:250:200:0'), (0, 'm:250:200:0x100')],
-      [(23, 'Фон 00  Символы 38  Звезды FF  Небо 00  Пауза 2:40')], c=False,
-      blit=[(23, 'Панели C0  Рамки F8  Символы FF  Фон 00  Звезды FF  Небо 00  Пауза 2:40')]),
+      [(23, 'Фон:00 Символы:38 Звезды:FF Небо:00 Пауза:02:40')], c=False,
+      blit=[(23, 'Панели:C0 Рамки:F8 Символы:FF Фон:00 Звезды:FF Небо:00 Пауза:02:40')]),
     # (SDL «;» и «=» - клавиши «;» и «-» Вектора)
     # «+» - отметить по маске (без точки - любое расширение), «/» - отметки
     # наоборот, «=» - отметить файлы, которые есть на другой панели
@@ -1073,8 +1109,17 @@ SCEN = [
       [(0, 'A: 1 файл,'), (3, '║║B        COM'), (1, '╗╔══════════════════════════════ 0000 ══╗')],
       hdd=True, c=False, bfdd='blank', vfd=True, wait=300, os_=('t72',)),
     # часы платы (запрос TIME раз в 2 с): «ЧЧ:ММ» в строке 0 справа, шапка правой - 34 знака
-    S('clock', [], [(0, ' 12:34'), (0, 'A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56', c=False),
-    S('clock-blit', [], [(0, ' 12:34'), (0, 'A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56',
+    # шапка: не влезла в 34 колонки правой панели - без «Диск »
+    S('hdr-fit', [], [(0, 'Диск A: 110 файлов, 352K свободно')], c=False, wait=300,
+      afiles={'F%02d.T' % i: (0, b'x') for i in range(78)}),
+    S('hdr-long', [(0, '9'), (60, 'Right'), (60, 'Right'), (30, 'Return'), (60, 'Right'), (30, 'Return')],
+      [(0, ' A: 110+5 файлов, 342K свободно')], absent=[(0, 'Диск A')], c=False, wait=300,
+      afiles={**{'F%02d.T' % i: (0, b'x') for i in range(78)}, **{'H%02d.T' % i: (0x100, b'x') for i in range(5)}}),
+    # перехват ошибок диска RDS: стоит, пока FM работает, снят после выхода и запуска
+    S('trap-on-r', [], [(0, 'Диск C: ')], os_=('rds',), trap=True),
+    S('trap-off-r', [(0, 'Escape'), (60, '0'), (60, 'Y')], [], absent=[(0, 'Диск C: ')], os_=('rds',), wait=300, junk=True, trap=False),
+    S('clock', [], [(0, ' 12:34'), (0, 'Диск A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56', c=False),
+    S('clock-blit', [], [(0, ' 12:34'), (0, 'Диск A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56',
       c=False, fblit=True),
     # плата не знает времени (VS_NOTIME) - угол пуст
     S('clock-notime', [], [(0, 'A: 1 файл,')], absent=[(0, ':0')], hdd=True, vfd=True, rtc='none', c=False),
@@ -1170,7 +1215,9 @@ def mkfdd(d, afiles, dirjunk=False):
         for i in range(g.dir_entries):
             o = g.data_start + i * 32
             if img[o] == 0 and bytes(c & 0x7f for c in img[o + 1:o + 12]) == key:
-                img[o] = u
+                img[o] = u & 0xff
+                if u & 0x100:            # признак «системный»
+                    img[o + 10] |= 0x80
         open(f, 'wb').write(img)
     return f
 
@@ -1296,6 +1343,16 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         hit = f in ft[row] if row is not None else any(f in s for s in ft)
         if hit:
             bad.append('лишнее «%s»%s' % (sub, '' if row is None else ' в строке %d' % row))
+    for row, sub in sc.neg:
+        got = [text[row][m.start():m.end()] for m in re.finditer('#+', scrtext.bgmask(pix, row) if blit else inv[row])]
+        if [scrtext.fold(x) for x in got] != [scrtext.fold(sub)]:
+            bad.append('негатив в строке %d: %r' % (row, got))
+    if sc.trap is not None:             # страница резидента RDS - начало квазидиска, адрес = место в образе
+        ie = open(os.path.join(d, 'e.saved'), 'rb').read()
+        for ad, was in ((0xA0E5, 'e5cd48'), (0xB5AF, '3a3f00'), (0xB6DC, 'cd18ca')):
+            on = ie[ad] == 0xC3 and ie[ad + 2] == 0xE0
+            if on != sc.trap or (not on and ie[ad:ad + 3].hex() != was):
+                bad.append('перехват RDS в %04X: %s' % (ad, ie[ad:ad + 3].hex()))
     if sc.bfdd is True:
         ia = open(os.path.join(d, 'a.fdd'), 'rb').read()
         ib = open(os.path.join(d, 'b.fdd'), 'rb').read()
@@ -1418,6 +1475,9 @@ def main():
     ap.add_argument('--jobs', type=int, default=6,
                     help='прогонов v06x разом (каждый - в своём каталоге, клавиши и снимки - по кадрам)')
     a = ap.parse_args()
+    for n in a.names:                   # zsh не делит переменную на слова
+        if ' ' in n:
+            ap.error('имена сценариев одной строкой: «%s»' % n)
 
     # копия сборки: соседняя пересборка в out/ не должна менять прогон на ходу
     global FMDIR

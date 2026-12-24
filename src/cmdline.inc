@@ -232,7 +232,8 @@ clk:    STA  LASTK
         LDA  LASTK
         CALL CLINS
         POP  PSW
-        CALL CLDRAW
+; Строка команды с начала A и курсор на экран - и в главный цикл.
+clshow: CALL CLDRAW
         CALL CURSHOW
         CALL SC_SHOW
         JMP  MAIN
@@ -249,10 +250,7 @@ clbs:   LDA  CLLEN              ; один знак - вся строка дол
         CALL CURHIDE
         CALL CLDEL
         LDA  CLPOS
-        CALL CLDRAW
-        CALL CURSHOW
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  clshow
 clleft: LDA  KMOD               ; с СС или с начала строки - панель
         ANI  20h
         JZ   kleft
@@ -342,10 +340,7 @@ ch4:    MOV  A,C
 ch5:    MVI  A,1
         STA  CLACT
         XRA  A
-        CALL CLDRAW
-        CALL CURSHOW
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  clshow
 
 ; Команду CLBUF - в историю (слот 0, остальные - на слот дальше) и в подкачку.
 HPUSH:  LXI  H,HIST+HSLOT*(HNUM-1)-1   ; последний байт слота 12
@@ -466,10 +461,7 @@ cn3:    MOV  A,M
 cn4:    MVI  A,' '
         CALL CLINS
         LDA  NAMP
-        CALL CLDRAW
-        CALL CURSHOW
-        CALL SC_SHOW
-        JMP  MAIN
+        JMP  clshow
 NAMX:   .db  0
 NAMP:   .db  0
 

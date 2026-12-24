@@ -50,7 +50,7 @@ dl2:    MVI  M,0
         CPI  2
         JNC  dl2b
         CALL OS_DRDY
-        JC   dlnone
+        JC   dlerr
 dl2b:   LDA  DDRV               ; диск - выбрать
         MOV  E,A
         MVI  C,14

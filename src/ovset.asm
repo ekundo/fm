@@ -140,7 +140,7 @@ sreread:
         JMP  HILITE
 
 ; ---- «Экран»: фон, знаки, пауза (CO 24E8) ------------------------------------
-; Поля « Фон NN », « Символы NN », « Пауза М:С0 » с колонки 3, выбранное -
+; Поля « Фон:NN », « Символы:NN », « Пауза:ММ:С0 » с колонки 3, выбранное -
 ; негативом; ←→ - поле (по кругу), ↑ - +1, ↓ - -1, АР2 - выход. Цвета -
 ; сразу (CO 151F); отмены нет. Мышь: щелчок по полю - выбрать его, колесо
 ; над полем - выбрать и менять (от себя - +1), правая - выход. С блиттером цвета - свои четыре (COLORS,
@@ -176,7 +176,7 @@ ss3:    STA  srol
         INX  H
         LDAX D
         PUSH PSW
-        MVI  A,' '              ; « подпись NN »
+        MVI  A,' '              ; « подпись:NN »
         STA  sbuf
         LXI  D,sbuf+1
 ss4:    MOV  A,M
@@ -186,7 +186,7 @@ ss4:    MOV  A,M
         ORA  A
         JNZ  ss4
         DCX  D
-        MVI  A,' '
+        MVI  A,':'
         STAX D
         INX  D
         POP  PSW                ; значение - двумя цифрами
@@ -207,8 +207,8 @@ ss4:    MOV  A,M
         STAX D
         INX  D
         JMP  sfin
-; Пауза B шагов по 10 с - «М:С0» или «ММ:С0», 0 - «нет»; всегда 5 знаков
-; (рисуются только старое и новое поля - хвост длинного не остался бы).
+; Пауза B шагов по 10 с - «ММ:С0», 0 - «нет» (короче: хвост прежнего стирает
+; oclrf после полей).
 stime:  LXI  H,tnet
         MOV  A,B
         ORA  A
@@ -226,15 +226,10 @@ stm2:   INR  L
         JNC  stm2
         ADI  10+'0'
         MOV  H,A
-        MVI  C,0                ; C - добивка в конце (POP B его вернёт)
         MOV  A,L
-        CPI  '0'
-        JNZ  stm3
-        MVI  C,' '
-        JMP  stm5
-stm3:   STAX D
+        STAX D
         INX  D
-stm5:   MOV  A,H
+        MOV  A,H
         STAX D
         INX  D
         MVI  A,':'
@@ -245,11 +240,6 @@ stm5:   MOV  A,H
         STAX D
         INX  D
         MVI  A,'0'
-        STAX D
-        INX  D
-        MOV  A,C
-        ORA  A
-        JZ   sfin
         STAX D
         INX  D
         JMP  sfin
@@ -289,10 +279,22 @@ sfin:   MVI  A,' '
         ADD  B
         STA  ocx
         JMP  ss2e
+; Пробел между полями один, общий: он в негативе у выбранного, поэтому поле
+; сразу за выбранным рисуется без своего левого пробела.
 ss2d:   LXI  H,sbuf
-        LDA  srol
+        LDA  sfld
+        INR  A
+        CMP  C
+        JNZ  ss2f
+        INX  H
+        LDA  ocx
+        INR  A
+        STA  ocx
+ss2f:   LDA  srol
         CALL oputr
-ss2e:   POP  B
+ss2e:   LXI  H,ocx              ; следующее - с последнего пробела этого
+        DCR  M
+        POP  B
         INR  C
         LDA  snf
         CMP  C
@@ -301,7 +303,9 @@ ss2e:   POP  B
         LXI  H,scl-1
         DAD  B
         LDA  ocx
+        INR  A
         MOV  M,A
+        CALL oclrf              ; чисто до «K-8»
         XRA  A
         STA  sall
         LDA  sfld
@@ -354,13 +358,26 @@ ss6:    PUSH PSW
         MOV  D,M
         XCHG
         POP  PSW
+        MVI  D,1
         CPI  19h
-        JNZ  ss7
-        INR  M
-        JMP  ss1
-ss7:    CPI  1Ah
+        JZ   ss7
+        MVI  D,0FFh
+        CPI  1Ah
         JNZ  ss1
-        DCR  M
+; «Пауза» (байт - десятки секунд): дальше 10 минут - по целой минуте.
+ss7:    MOV  A,M
+        ADD  D
+        MOV  M,A
+        LDA  snf
+        CMP  C
+        JNZ  ss1
+        MOV  A,M
+        CPI  61
+        JC   ss1
+ss8:    SUI  6
+        JNC  ss8
+        ADI  6
+        JNZ  ss7                ; не целая минута - дальше
         JMP  ss1
 ; Щелчок левой: по полю - выбрать его, мимо - ничего.
 ssclk:  LXI  H,MSHIT
@@ -461,7 +478,7 @@ tscrb:  .dw  COLORS+3            ; подложка панелей
         .dw  PAUSE
         .db  'Пауза',0
         .dw  0
-tnet:   .db  'нет  ',0
+tnet:   .db  'нет',0
 stab:   .dw  0
 snf:    .db  0
 sfld:   .db  3

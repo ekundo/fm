@@ -505,12 +505,14 @@ nd4:    MOV  M,A
         RET
 NZERO:  .db  0
 
-; Шапка панели DPAN: «UA: NNN файлов, свободно FFFK» (U - пользователь, если
-; не 0; спрятаны - «NNN+H»), у активной - негатив. Ширина - 40, у правой - 34:
-; справа в строке 0 - часы.
+; Шапка панели DPAN: «Диск UA: NNN файлов, FFFK свободно» (U - пользователь,
+; если не 0; спрятаны - «NNN+H»), у активной - негатив. Ширина - 40, у правой -
+; 34: справа в строке 0 - часы. Не влезает - без слова «Диск».
 DRAWHD1:
         CALL PCOL0
         LXI  H,LBUF
+        LXI  D,TDSK
+        CALL hdcpy
         MVI  E,P_USR
         CALL PGET
         ORA  A
@@ -596,11 +598,17 @@ hd8:    CALL hdcpy
         MVI  A,(LBUF+40) & 0FFh
         JZ   hd9
         MVI  A,(LBUF+34) & 0FFh
-hd9:    MVI  M,' '
-        INX  H
+hd9:    LXI  D,LBUF             ; (LBUF - LBUF+45 в одной странице)
         CMP  L
-        JNZ  hd9
-        MVI  M,0
+        JNC  hd10
+        ADI  5                  ; не влезла - начать за «Диск »
+        LXI  D,LBUF+5
+hd10:   CMP  L
+        JZ   hd11
+        MVI  M,' '
+        INX  H
+        JMP  hd10
+hd11:   MVI  M,0
         LDA  ACTIVE
         MOV  B,A
         LDA  DPAN
@@ -608,12 +616,12 @@ hd9:    MVI  M,' '
         MVI  A,R_HACT
         JZ   hd4
         MVI  A,R_HEAD
-hd4:    PUSH PSW
+hd4:    MOV  C,A
+        XCHG                    ; HL - начало строки
         LDA  PCOL
         MOV  E,A
         MVI  D,0
-        LXI  H,LBUF
-        POP  PSW
+        MOV  A,C
         CALL SC_PUTS
         LDA  HDZ                ; файлов нет (строки «..» и пользователей - не
         ORA  A                  ; в счёт) и места нет - «Ошибка диска» в
@@ -627,6 +635,7 @@ hd4:    PUSH PSW
         JMP  SC_PUTS
 TDERR:  .db  'Ошибка диска',0
 HDZ:    .db  0
+TDSK:   .db  'Диск ',0
 TFIL:   .db  ' файл',0
 TFA:    .db  'а',0
 TFOV:   .db  'ов',0

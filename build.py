@@ -69,6 +69,10 @@ def main():
     com = os.path.join(OUT, 'FM.COM')
     asm('core.asm', com, ['BLDIDV=%d' % bid], sym=os.path.join(OUT, 'core.sym'))
     core = open(com, 'rb').read()
+    lb = next(int(l.split()[2].rstrip('h'), 16) for l in open(os.path.join(OUT, 'core.sym'))
+              if l.split()[:1] == ['LBUF'])
+    if (lb & 0xFF) + 45 > 0xFF:         # DRAWHD1 сравнивает только младший байт
+        sys.exit('ядро: LBUF %04Xh - шапка панели пересекает страницу' % lb)
     if 0x100 + len(core) > 0x3440:
         sys.exit('ядро: до %04Xh, а места до 3440h' % (0x100 + len(core)))
     mods = []

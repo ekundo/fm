@@ -207,5 +207,15 @@ def main():
     print('\n'.join(decode(sys.argv[1], fmcom)))
 
 
+def bgmask(pix, r):
+    """Строка r кадра VGA: '#' - фон клетки не тот, что у большинства (выбранное
+    у блиттера - цветом, а не негативом)."""
+    from collections import Counter
+    bg = [Counter(v for y in range(10) for v in pix[10 * r + y][6 * c + 16:6 * c + 22]).most_common(1)[0][0]
+          for c in range(COLS)]
+    top = Counter(bg).most_common(1)[0][0]
+    return ''.join('.' if b == top else '#' for b in bg)
+
+
 if __name__ == '__main__':
     main()
