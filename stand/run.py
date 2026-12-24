@@ -46,6 +46,28 @@ def kd(img, *args):
                    stdout=subprocess.DEVNULL)
 
 
+def rdsbase():
+    """base/co-t72.edd, через который уже прошла RDS: RDS.SYS в блоках
+    180-195 (RDS пишет его туда при каждом запуске, поверх чужих файлов).
+    Иначе файлы сценария, легшие в эти блоки, портятся. Кэш - в work/."""
+    src = [os.path.join(BASE, 'co-t72.edd'), RDS, os.path.join(BASE, 't72', 'os-t72f.rom')]
+    out = os.path.join(FM, 'work', 'stand-rds.edd')
+    if os.path.exists(out) and all(os.path.getmtime(out) > os.path.getmtime(p) for p in src):
+        return out
+    sys.path.insert(0, os.path.join(FM, 'tools'))
+    import release
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    w = tempfile.mkdtemp(prefix='fmrds-')
+    e = os.path.join(w, 'e.edd')
+    shutil.copy(src[0], e)
+    release.rdsfiles(e, src[2], RDS, w, [KDIMG])
+    tmp = out + '.%d' % os.getpid()
+    shutil.copy(e, tmp)
+    os.replace(tmp, out)
+    shutil.rmtree(w, ignore_errors=True)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('os', choices=['t72', 'rds'])
@@ -55,6 +77,7 @@ def main():
     ap.add_argument('--hold', type=int, default=0,
                     help='держать каждую клавишу N кадров (0 - как робот: 2 кадра)')
     ap.add_argument('--shot', type=int, action='append', default=[])
+    ap.add_argument('--cedd', help='свой образ C: вместо base/co-t72.edd (как есть, без чистки)')
     ap.add_argument('--max', type=int, default=0)
     ap.add_argument('--out')
     ap.add_argument('--hdd')
@@ -88,11 +111,13 @@ def main():
     d = a.out or tempfile.mkdtemp(prefix='fmstand-')
     os.makedirs(os.path.join(d, 'out'), exist_ok=True)
     edd = os.path.join(d, 'e.edd')
-    shutil.copy(os.path.join(BASE, 'co-t72.edd'), edd)
+    shutil.copy(a.cedd or (rdsbase() if a.os == 'rds' else os.path.join(BASE, 'co-t72.edd')), edd)
     shutil.copy(a.afdd or os.path.join(BASE, 'co-t72.fdd'), os.path.join(d, 'a.fdd'))
     # SAVEASM.COM - место под рост FM.OVL (на 2026-12-21 338 записей)
     for n in ('CO.SCR', 'RUND.COM', 'MEDIT.COM', 'MEDIT.HLP', 'VDE.COM', 'VDE.QRF',
               'DEMO.PK2', 'ARC2.COM', 'CO.HLP', 'SAVEASM.COM'):
+        if a.cedd:
+            break
         subprocess.run([sys.executable, KDIMG, 'del', edd, n],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if a.os == 'rds':                   # RDS.COM занимает 14 КБ: место под большие файлы сценариев

@@ -10,9 +10,9 @@ oputr:  PUSH H
         MOV  B,A                ; B - роль
         MVI  A,1                ; первую клавишу на панели - стереть его
         STA  MSG23
-        LDA  ocx                ; дальше колонки 73 - индикатор раскладки:
-        MOV  E,A                ; хвост за ней не печатать (нулём на время)
-        MVI  A,74
+        LDA  ocx                ; с колонки 75 - пробел и метка кодировки
+        MOV  E,A                ; (76): хвост за 74 не печатать (нулём на время)
+        MVI  A,75
         SUB  E
         JNC  opc1
         XRA  A
@@ -57,10 +57,10 @@ oclr:   CALL CLCLR
         MVI  A,3
         STA  ocx
         RET
-; Чисто с колонки A до 73 (колонка остаётся A).
+; Чисто с колонки A до 74 (колонка остаётся A).
 oclrf:  STA  ocx
         MOV  E,A
-        MVI  A,74
+        MVI  A,75
         SUB  E
         MOV  C,A
         MVI  D,ROWD

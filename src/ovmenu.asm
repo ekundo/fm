@@ -147,7 +147,7 @@ mlt:    CALL CURGET
         SUI  20
         MOV  B,A
 ml1:    MOV  A,B
-mgo:    CALL SETCUR
+mgo:    CALL SETCK
         CALL SC_SHOW
         JMP  mkey
 mptk:   LDA  PTK
@@ -577,9 +577,16 @@ mrun:   MOV  A,M
         INX  H
         MOV  A,M
         STA  mncmd
-        CALL CURREC             ; файл для «!»: под курсором, нет - пусто
-        JNZ  mr0
-        LXI  H,MBLANK
+        CALL CURREC             ; файл для «!»: под курсором; нет его, «..»
+        JZ   mrb                ; или строка пользователя - пусто
+        PUSH H
+        LXI  D,E_USR
+        DAD  D
+        MOV  A,M
+        POP  H
+        ORA  A
+        JP   mr0
+mrb:    LXI  H,MBLANK
         MVI  B,DENT
 mr00:   MVI  M,' '
         INX  H

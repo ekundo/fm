@@ -2373,11 +2373,24 @@ esave:  LDA  esf                ; дискета защищена - не пис�
         LXI  D,eofc
         MVI  B,9
         CALL ecpy
-        MVI  A,'$'
+        LXI  H,esf+9            ; сам файл ИМЯ.$$$ - новый ИМЯ.$$%: иначе
+        MVI  C,3                ; стёр бы правимый (данные пропали бы)
+        MVI  B,'%'
+esq1:   MOV  A,M
+        ANI  7Fh
+        CPI  '$'
+        JNZ  esq2
+        INX  H
+        DCR  C
+        JNZ  esq1
+        JMP  esq3
+esq2:   MVI  B,'$'
+esq3:   MVI  A,'$'
         STAX D
         INX  D
         STAX D
         INX  D
+        MOV  A,B
         STAX D
         LXI  H,eofc+12
         MVI  B,24
@@ -2547,7 +2560,9 @@ es1:    PUSH B
         MVI  A,33
         LXI  D,ebuf
         CALL efio
-        CALL eprec
+        JZ   es2                ; FM.EDT не прочёлся - новый не годится,
+        STA  eoerr              ; файл - как был (A - не 0)
+es2:    CALL eprec
         POP  H
         INX  H
         POP  B

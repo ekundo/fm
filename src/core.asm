@@ -332,8 +332,8 @@ kleft:  CALL CURGET
         SUI  20
         MOV  B,A
 kl1:    MOV  A,B
-kgo:    CALL SETCUR
-        CALL SC_SHOW
+kgo:    CALL SETCK
+ksh:    CALL SC_SHOW
         JMP  MAIN
 
 ; A - курсор активной панели; DPAN = ACTIVE.
@@ -447,15 +447,16 @@ km2:    LDA  ACTIVE
         LDA  ACTIVE
         STA  DPAN
         CALL DRAWSEL
-        LXI  H,MRMARK           ; отметка правой кнопкой - курсор на месте
-        MOV  A,M
-        MVI  M,0
-        ORA  A
-        JZ   kdown
-        MVI  E,P_CUR            ; строку перерисовать с меткой
+        LXI  H,MRMARK           ; отметка правой кнопкой - курсор на месте,
+        MOV  C,M                ; с клавиш - на следующий; клетка с меткой -
+        MVI  M,0                ; заново и на последнем (SETCUR, не SETCK)
+        MVI  E,P_CUR
         CALL PGET
-        CALL SETCUR
-        JMP  MAIN
+        DCR  C
+        JZ   km9
+        INR  A
+km9:    CALL SETCUR
+        JMP  ksh
 MRMARK: .db  0
 
 ; HL - запись под курсором активной панели (DPAN, DLIST выставлены); Z -
@@ -590,20 +591,33 @@ kspace: LDA  KMOD               ; СС нажата - вопрос о выход
         CALL blk1
 ksp1:   MVI  A,31
         STA  PHASE
+        MVI  A,1                ; свой экран в записях 128-255: заставка без
+        STA  SKEPT              ; блиттера кладёт туда свой и снимает SKEPT
         CALL GETKEY
+        LXI  H,SKEPT
+        MOV  A,M
+        MVI  M,0
+        STA  kspk
         XRA  A
         CALL SC_SYS
         JZ   MAIN
         CALL BLKON
+        LDA  kspk
+        ORA  A
+        JZ   ksp2
         LXI  D,128              ; свой экран - обратно, без перерисовки
         CALL SCRREST
-        MVI  A,0FFh
+ksp2:   LDA  SCRV               ; сдвиг, при котором экран снят
         CALL OS_SSCR
         XRA  A
         CALL blk1
         MVI  A,32
         STA  PHASE
+        LDA  kspk
+        ORA  A
+        CZ   REDRAW
         JMP  MAIN
+kspk:   .db  0
 ktab:   LDA  ACTIVE             ; курсор старой - снять, шапки обеих, курсор новой
         STA  DPAN
         XRA  A
@@ -1013,12 +1027,12 @@ gk1:    CALL OS_KEY
         JMP  gk1
 
 ; ==== гашение экрана (CO 04C1-0536, 0498) =======================================
-; Простой считается в кадрах: шаг «Паузы» - IDLSTP кадров (CO считает
-; оборотами опроса; на стенде без мыши шаг - около 470 кадров, 9,4 с). Пауза
+; Простой считается в кадрах: шаг «Паузы» - IDLSTP кадров, 10 с (CO считает
+; оборотами опроса, у неё шаг - около 9,4 с; «9», «Экран» пишет минуты). Пауза
 ; 0 - не гасить. Срок вышел - заставка (накладка M_SAV) в любом ожидании;
 ; не вышла - палитра в чёрный до клавиши. Клавиша съедается, отсчёт -
 ; заново.
-IDLSTP  EQU  470
+IDLSTP  EQU  500
 IDL0:   LXI  H,0
         SHLD IDLCNT
         LDA  PAUSE
@@ -1145,6 +1159,9 @@ SCKEEP: XRA  A
         LDA  SCKIND
         DCR  A
         RNZ
+        LDA  SCRV               ; экран сдвинут: выход из просмотра вернёт
+        INR  A                  ; сдвиг FFh - снимок лёг бы криво
+        RNZ
         LDA  SWDIR
         ORA  A
         RZ
@@ -1158,6 +1175,8 @@ SCKEEP: XRA  A
 SCBACK: LDA  SKEPT
         ORA  A
         JZ   REDRAW
+        XRA  A                  ; указатель - долой: снимок без него, а
+        CALL SC_PTR             ; драйвер считал бы его видимым
         MVI  A,20
         STA  PHASE
         XRA  A
@@ -1453,7 +1472,7 @@ oo2:    LDAX D
         RRC
         RRC
         ANI  3Fh
-        CPI  49
+        CPI  57
         JNC  oo4
         MOV  C,A
         LXI  H,FCBO
@@ -1837,6 +1856,12 @@ sm3:    CALL BDOS
         ADD  A
         MOV  E,A
         MVI  D,0
+        LDA  MNB                ; последний экстент - только оставшиеся
+        SUB  E                  ; (карта не длиннее файла)
+        CPI  16
+        JC   sm6
+        MVI  A,16
+sm6:    PUSH PSW
         PUSH H
         LHLD MMAP
         DAD  D
@@ -1844,7 +1869,8 @@ sm3:    CALL BDOS
         POP  H
         LXI  B,16
         DAD  B
-        MVI  B,16
+        POP  PSW
+        MOV  B,A
         CALL CPYB
 sm4:    LXI  D,FCBQ
         MVI  C,18
@@ -2268,10 +2294,10 @@ BAR2S7:
 
 CORE_END:
 OVDIR   EQU  VVARS              ; каталог FM.OVL, 128 байт: в ядре места нет
-OVBLK   EQU  VVARS+128          ; карта блоков FM.OVL, до 48 (MAPF пишет по 16)
-MMAP    EQU  VVARS+176          ; MAPF: карта
-MNB     EQU  VVARS+178          ; MAPF: блоков
-KMAP    EQU  VVARS+179          ; карта для KDADR: SWBLK или OVBLK
-OVDIRF  EQU  VVARS+181          ; 1 - FM.OVL читается прямо с квазидиска
-SWBLK   EQU  VVARS+182          ; блоки FM.SWP, 48 (до VVARS+230)
+OVBLK   EQU  VVARS+128          ; карта блоков FM.OVL, до 56
+MMAP    EQU  VVARS+184          ; MAPF: карта
+MNB     EQU  VVARS+186          ; MAPF: блоков
+KMAP    EQU  VVARS+187          ; карта для KDADR: SWBLK или OVBLK
+OVDIRF  EQU  VVARS+189          ; 1 - FM.OVL читается прямо с квазидиска
+SWBLK   EQU  VVARS+190          ; блоки FM.SWP, SWNB (до VVARS+232)
         END

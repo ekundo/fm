@@ -29,7 +29,7 @@ import zipfile
 
 FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(FM, 'out')
-VERSION = '1.0-rc1'               # и в шапке doc/FM.HLP.txt
+VERSION = '1.0-rc2'               # и в шапке doc/FM.HLP.txt
 BUILDS = {
     'f': 'два НГМД и два квазидиска',
     'h': 'НЖМД и два квазидиска, без НГМД',
@@ -40,6 +40,10 @@ DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT']
 # не для FM: редактор VDE и архиватор ARC2 с показательным архивом
 DROP = ['VDE.COM', 'VDE.QRF', 'VDE.DOC', 'VDE266.DOC', 'VDE266.QRF', 'ARC2.COM', 'DEMO.PK2']
 CO = ['CO.COM', 'CO.HLP', 'CO.EXT', 'CO.MNU', 'CO.PRM', 'CO.HDD', 'CO.SCR', 'CO.ZGR']
+
+
+VSDL = os.environ.get('V06X_SRC', os.path.expanduser('~/src/vector06c-co-t72/tools/vector06sdl'))
+V06X = os.environ.get('V06X', os.path.join(VSDL, 'build', 'v06x'))
 
 
 def run(*args):
@@ -97,6 +101,27 @@ ComboLite на плате еще не проверялась.
 ''' % (VERSION, v, BUILDS[v], v, v, v, v, v, v)
 
 
+def rdsfiles(e, rom, rds, work, kd):
+    """RDS 3.10 при каждом запуске пишет RDS.SYS на C: в блоки 180-195, даже
+    если они заняты, - файл, лежавший там, портится (так ломалась FM.SWP:
+    FM под RDS писал подкачку поверх RDS). Квазидиск выпуска поэтому
+    проходит через RDS заранее: v06x загружает T-72, INITIALC.SUB запускает
+    RDS, та кладёт RDS.SYS и COMMAND.SYS, и дальше T-72 эти блоки обходит.
+    RDS.COM потом убирается: он есть на дискете и в архиве."""
+    run(*kd, 'put', e, rds, 'RDS.COM')
+    run(*kd, 'put', e, sub(os.path.join(work, 'initialc.sub'), 'RDS'), 'INITIALC.SUB')
+    saved = os.path.join(work, 'rds.edd')
+    env = dict(os.environ, V06X_EDD_SAVE=saved)
+    subprocess.run([V06X, '--rom', rom, '--edd', e, '--novideo', '--nosound', '--max-frame', '1300'],
+                   cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    have = names(kd, saved) if os.path.exists(saved) else ''
+    if 'RDS.SYS' not in have or 'COMMAND.SYS' not in have:
+        sys.exit('%s: RDS не записала RDS.SYS и COMMAND.SYS (v06x: %s)' % (e, V06X))
+    shutil.copy(saved, e)
+    run(*kd, 'del', e, 'RDS.COM')
+    run(*kd, 'del', e, 'INITIALC.SUB')
+
+
 def main():
     ap = argparse.ArgumentParser(description='выпуск FM')
     ap.add_argument('dest', nargs='?', default=os.path.join(FM, 'release'))
@@ -147,6 +172,7 @@ def main():
             while n in have:
                 run(*kd, 'del', e, n)
                 have = names(kd, e)
+        rdsfiles(e, rom, rds, work, kd)
         for n in DIST:
             run(*kd, 'put', e, os.path.join(OUT, n), n)
         run(*kd, 'put', e, sub(os.path.join(work, 'initialc.sub'), 'FM'), 'INITIALC.SUB')

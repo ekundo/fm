@@ -627,34 +627,28 @@ hmclk:  LXI  H,MSHIT
         CALL hnrows
         CMP  B
         JC   hloop              ; ниже последней дискеты
+        LDA  MSDBL              ; окно открыто и щелчок по курсору - ВК
+        ORA  A
+        JZ   hmc1
         LDA  hcur
         CMP  B
-        JNZ  hmc1
-        LDA  MSDBL
-        ORA  A
-        JNZ  hsel
+        JZ   hsel
+        JMP  hmc1               ; по другой (или окна нет) - курсор туда,
 hmoth:  MOV  A,H                ; мимо списка: по соседней панели - ТАБ
         DCR  A
         CPI  22
         JC   htab
         JMP  hloop
-hmc1:   MVI  A,MDBLN
+hmc1:   MVI  A,MDBLN            ; окно - открыть (hmv на ту же - ничего)
         STA  MSDBL
-        PUSH B
-        CALL hplain
-        POP  B
         MOV  A,B
-        STA  hcur
-        CALL hhi
+        CALL hmv
         JMP  hloop
 
 hup:    LDA  hcur
         DCR  A
         JZ   hupg
-        CALL hplain
-        LXI  H,hcur
-        DCR  M
-        CALL hhi
+        CALL hmv
         JMP  hloop
 hupg:   CALL hpgbck
         JC   hloop
@@ -665,10 +659,9 @@ hdn:    CALL hnrows
         LXI  H,hcur
         CMP  M
         JZ   hdng
-        CALL hplain
-        LXI  H,hcur
-        INR  M
-        CALL hhi
+        MOV  A,M
+        INR  A
+        CALL hmv
         JMP  hloop
 hdng:   CALL hpgfwd
         JC   hloop
@@ -684,10 +677,8 @@ hhome:  LHLD hbase
         MOV  A,H
         ORA  L
         JNZ  hhm1
-        CALL hplain
         MVI  A,1
-        STA  hcur
-        CALL hhi
+        CALL hmv
         JMP  hloop
 hhm1:   LXI  H,0
         MVI  A,1
@@ -862,6 +853,32 @@ hdrowc: STA  hdco
         MOV  A,B
         JMP  SC_PUTS
 hdco:   .db  0
+; Курсор - на строку A (с 1). Строка списка шире клетки файла, обе за одно
+; ожидание луча не успеть: новая - сразу за лучом, потом старая - за ним же
+; (кадр между ними - с двумя курсорами, без рваных строк).
+hmv:    LXI  H,hcur
+        MOV  B,M                ; B - старая, C - новая
+        CMP  B                  ; та же - не трогать (иначе мигнёт и
+        RZ                      ; погаснет: hplain после hhi)
+        MOV  C,A
+        MOV  M,A
+        PUSH B
+        INR  A                  ; строка экрана = курсор + 1
+        MOV  D,A
+        CALL RSYNC
+        CALL hhi
+        POP  B
+        PUSH B
+        MOV  A,B
+        STA  hcur
+        INR  A
+        MOV  D,A
+        CALL RSYNC
+        CALL hplain
+        POP  B
+        MOV  A,C
+        STA  hcur
+        RET
 hplain: LDA  hcur
         DCR  A
         STA  hrow
@@ -1384,6 +1401,9 @@ hmount: LDA  hmode
         LXI  H,tvwait
         CALL oputs
         CALL SC_SHOW
+        LDA  OSKIND             ; T-72: несписанный буфер дисковода - в
+        DCR  A                  ; прежний образ, пока он ещё на букве (после
+        CZ   0E203h             ; смены он лёг бы в новый)
         CALL vcopen
         LDA  hvno               ; 0000 «Дисковод» - виртуальный долой:
         ORA  A                  ; SET 20 = 0, на букве - физический
@@ -1437,3 +1457,4 @@ tvok2:  .db  ' подключена к НГМД',0
 
         INCLUDE vchan.inc
         INCLUDE ovhcp.inc
+        INCLUDE ovprog.inc

@@ -60,6 +60,8 @@ hfu1:   INX  H
         STA  hfab
         LXI  H,1
         SHLD hno
+        XRA  A
+        STA  hpfl
 
 hf1:    XCHG                    ; дальше последней - всё
         LHLD hfmax
@@ -78,9 +80,21 @@ hf1:    XCHG                    ; дальше последней - всё
         STA  hfany
         LXI  H,DIRBUF
         MVI  C,128
-hf2:    MOV  A,M
-        CPI  16
+hf2:    MOV  A,M                ; E5 E5 - конец каталога, как в списке
+        CPI  0E5h               ; дискет (hcount) и панели (DIRLOAD)
+        JNZ  hf2a
+        INX  H
+        CMP  M
+        DCX  H
+        JZ   hf7
+hf2a:   CPI  16
         JNC  hf6
+        INX  H                  ; имя с пробела или знака меньше - не файл
+        MOV  A,M                ; (у 0001_Boot записи из нулей)
+        DCX  H
+        ANI  7Fh
+        CPI  21h
+        JC   hf6
         PUSH H
         PUSH B
         LXI  D,12               ; нулевой экстент: 12 (5 разрядов) и 14 - 0
@@ -204,18 +218,46 @@ hxm2:   INX  H
 hxm3:   POP  H
         RET
 
-; Строка 23 во время поиска: дискета hno из hfmax.
+; Строка 23 во время поиска: « Поиск 0012 из 0150», градусник с колонки 27
+; (ovprog.inc), «АР2 - стоп». Текст - один раз (hpfl), потом - номер и
+; новые клетки: перепечатанный текст мигает, когда луч застаёт его.
 hprog:  LHLD hno
         LXI  D,hpno
         CALL hhex4
+        LDA  hpfl
+        ORA  A
+        JNZ  hfpg1
+        INR  A
+        STA  hpfl
         LHLD hfmax
         LXI  D,hpmax
         CALL hhex4
+        MVI  A,3
+        STA  ocx
         LXI  H,tprog
-        LXI  D,1703h
-        MVI  A,R_CMD
-        CALL SC_PUTS
-        JMP  SC_SHOW
+        CALL oputs
+        LXI  H,hpno
+        CALL oputs
+        LXI  H,tpof
+        CALL oputs
+        LDA  ocx
+        CALL oclrf
+        MVI  A,27
+        CALL pbinit
+        MVI  A,52
+        STA  ocx
+        LXI  H,tstop
+        CALL oputs
+        JMP  hfpg2
+hfpg1:  MVI  A,10
+        STA  ocx
+        LXI  H,hpno
+        CALL oputs
+hfpg2:  LHLD hfmax              ; сделано - дискет до этой
+        XCHG
+        LHLD hno
+        DCX  H
+        JMP  pbset
 
 ; Строка 23 после поиска: сколько нашлось.
 hmsg:   LXI  D,hmbuf
@@ -443,9 +485,12 @@ hcmp:   LDAX D
         RET
 
 tfind:  .db  ' Найти на НЖМД - ',0
-tprog:  .db  ' Поиск: дискета '
-hpno:   .db  '0000 из '
-hpmax:  .db  '0000, АР2 - стоп',0
+tprog:  .db  ' Поиск ',0
+hpno:   .db  '0000',0
+tpof:   .db  ' из '
+hpmax:  .db  '0000',0
+tstop:  .db  ' АР2 - стоп',0
+hpfl:   .db  0
 tfm1:   .db  ' Найдено ',0
 tfm2:   .db  ' файл(ов) на ',0
 tfm3:   .db  ' дискете(ах)',0

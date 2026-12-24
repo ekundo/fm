@@ -187,6 +187,8 @@ odbuf:  .ds  128
 ; удалён), NZ - пропустить.
 oreplace:
         STA  orusr
+        CALL oself              ; FM.SWP, FM.OVL дома - не заменять
+        JZ   oselfm
         PUSH D
         CALL oqname
         POP  D
@@ -204,6 +206,47 @@ oreplace:
         XRA  A
         RET
 orusr:  .db  0
+; Z - ФУБ DE (пользователь A) - FM.SWP или FM.OVL у пользователя 0 дома:
+; FM пишет в них прямо по блокам (подкачка, накладки), стёртые или
+; заменённые - чужие блоки. DE цел.
+oself:  ORA  A
+        RNZ
+        LDAX D
+        LXI  H,HOME
+        CMP  M
+        RNZ
+        PUSH D
+        LXI  H,tswp
+        CALL ocm11
+        POP  D
+        RZ
+        PUSH D
+        LXI  H,tovl
+        CALL ocm11
+        POP  D
+        RET
+ocm11:  MVI  B,11
+ocm1:   INX  D
+        LDAX D
+        ANI  7Fh
+        CMP  M
+        RNZ
+        INX  H
+        DCR  B
+        JNZ  ocm1
+        RET
+tswp:   .db  'FM      SWP'
+tovl:   .db  'FM      OVL'
+; Отказ: сообщение до клавиши, NZ - «нет» (файл пропущен).
+oselfm: CALL oclr
+        LXI  H,tself
+        CALL oputs
+        CALL SC_SHOW
+        CALL GETKEY
+        CALL oclr
+        ORI  1
+        RET
+tself:  .db  'FM.SWP и FM.OVL заняты FM - не тронуты',0
 ; Во всю строку: «Файл ИМЯ.ТИП уже есть (защищен, системный). Заменить?
 ; (Y/N)», признаки - из oattr. DE - ФУБ. Z - Y. Потом строка - чистая, а при
 ; копии - снова шапка (ohon).
@@ -372,6 +415,15 @@ fc1:    LDA  oddrv              ; дискета-приёмник защищен
         MVI  E,P_CUR
         CALL PGET
         STA  ocur
+        LXI  H,0                ; сколько файлов и записей (по КБ панели) -
+        SHLD osum               ; для градусника всей копии
+        SHLD oacc
+        LXI  H,ocntf
+        CALL owalk
+        LDA  ocnum
+        STA  otot
+        XRA  A
+        STA  ocnum
         CALL ohead
         LXI  H,ocopy1
         CALL owalk
@@ -398,32 +450,53 @@ fc1:    LDA  oddrv              ; дискета-приёмник защищен
 okszi:  .db  0
 ocur:   .db  0
 
-; Шапка: «Копируется NNN-й файл X:=>Y:» (CO 10A5).
+; Строка копии (у CO 10A5 - «Копируется NNN-й файл X:=>Y:»): «Копия NNN из
+; MMM X:=>Y:», градусник всей копии с колонки 27, процент, имя файла.
 ohead:  MVI  A,3
         STA  ocx
         STA  ohon
         LXI  H,tcop1
         CALL oputs
-        CALL ocount
+        CALL ocnt3
         LXI  H,tcop2
         CALL oputs
+        LDA  otot
+        CALL onum3
         LDA  osdrv
         ADI  'A'
         STA  tcop3
         LDA  oddrv
         ADI  'A'
         STA  tcop3+4
+        LXI  H,tsp1
+        CALL oputs
         LXI  H,tcop3
         CALL oputs
-        JMP  SC_SHOW
-; Номер файла (ocnum + 1) - три знака в колонке 13.
-ocount: MVI  A,13
+        LDA  ocx
+        CALL oclrf
+        MVI  A,27
+        CALL pbinit
+        CALL oprog
+        JMP  oname
+; Новый файл: номер и имя (градусник - как был).
+ocount: MVI  A,9
         STA  ocx
-        LDA  ocnum              ; до первого файла - 1
+        CALL ocnt3
+oname:  MVI  A,52               ; за процентом - « ИМЯ.ТИП», хвост - долой
+        STA  ocx
+        LXI  H,tsp1
+        CALL oputs
+        LXI  H,orname
+        CALL onmput
+        LDA  ocx
+        CALL oclrf
+        JMP  SC_SHOW
+; Номер файла (ocnum, до первого - 1) - три знака.
+ocnt3:  LDA  ocnum
         ORA  A
-        JNZ  ocn1
+        JNZ  onum3
         INR  A
-ocn1:   MOV  E,A
+onum3:  MOV  E,A
         MVI  D,0
         LXI  H,ocntb
         CALL NUM3
@@ -431,9 +504,27 @@ ocn1:   MOV  E,A
         LXI  H,ocntb
         JMP  oputs
 ocntb:  .ds  4
-tcop1:  .db  'Копируется',0
-tcop2:  .db  '-й файл ',0
+tcop1:  .db  'Копия ',0
+tcop2:  .db  ' из ',0
 tcop3:  .db  'X:=>Y:',0
+; Счёт до копии (owalk): файлов - ocnum, записей - по КБ панели.
+ocntf:  LXI  D,12
+        DAD  D
+        MOV  L,M
+        MVI  H,0
+        DAD  H
+        DAD  H
+        DAD  H
+        XCHG
+        LHLD osum
+        DAD  D
+        SHLD osum
+        RET
+otot:   .db  0
+osum:   .dw  0
+oacc:   .dw  0
+obase:  .dw  0
+ofrec:  .dw  0
 tkszi:  .db  ' Имя копии или маска - ',0
 
 ; Диск и пользователь приёмника (CO 0AA2, 0A5B). NZ - отмена.
@@ -518,6 +609,23 @@ odusr:  .db  0
 
 ; Один файл: запись HL -> приёмник (CO 159A, по смыслу).
 ocopy1: SHLD orec
+        LXI  D,12               ; записей файла - по КБ панели; до него
+        DAD  D                  ; сделано oacc
+        MOV  L,M
+        MVI  H,0
+        DAD  H
+        DAD  H
+        DAD  H
+        SHLD ofrec
+        XCHG
+        LHLD oacc
+        SHLD obase
+        DAD  D
+        SHLD oacc
+        LXI  H,0
+        SHLD odone
+        LHLD orec
+        CALL orecnm
         LDA  okszi
         ORA  A
         JZ   oc1n
@@ -529,9 +637,6 @@ ocopy1: SHLD orec
         LXI  H,onew
         JMP  oc1m
 oc1n:   CALL ocount
-        CALL SC_SHOW
-        LHLD orec
-        CALL orecnm
         LXI  H,orname
 oc1m:   PUSH H                  ; ФУБ приёмника: имя без признаков
         LXI  D,ofcbd
@@ -568,15 +673,6 @@ oc1a:   LHLD orec               ; ФУБ источника
         CALL BDOS
         CPI  0FFh
         JZ   oc1x               ; каталог полон - молча, как CO
-        LDA  osusr              ; размер источника в записях - для процента
-        CALL ouser              ; (ф. 35 ищет файл у текущего пользователя)
-        LXI  D,ofcbs
-        MVI  C,35
-        CALL BDOS
-        LHLD ofcbs+33
-        SHLD ototal
-        LXI  H,0
-        SHLD odone
         CALL oprog
         LDA  odusr
         CALL ouser
@@ -690,84 +786,24 @@ oc1c:   LXI  D,ofcbd            ; закрыть
         CALL BDOS
 oc1x:   LXI  D,0080h
         JMP  odma
-; « NNN%» за шапкой (колонка 31): сколько файла уже записано. Печатается
-; только число - строка не мигает.
-oprog:  LHLD ototal
+; Градусник всей копии: до файла - obase, в нём - odone (не больше его
+; записей по панели), всего - osum.
+oprog:  LHLD odone
         XCHG
-        LHLD odone
-        MOV  A,E                ; сделано не больше размера
-        SUB  L
-        MOV  A,D
-        SBB  H
-        JNC  opg1
-        MOV  H,D
-        MOV  L,E
-opg1:   MOV  A,D                ; размер - до 255 записей (оба пополам):
-        ORA  A                  ; сделанное * 100 - в 16 разрядах
-        JZ   opg2
-        RAR
-        MOV  D,A
-        MOV  A,E
-        RAR
-        MOV  E,A
-        MOV  A,H
-        ORA  A
-        RAR
-        MOV  H,A
+        LHLD ofrec
         MOV  A,L
-        RAR
-        MOV  L,A
-        JMP  opg1
-opg2:   MOV  C,E                ; C - делитель
-        MOV  A,C
-        ORA  A
-        MVI  A,100              ; пустой файл - сразу 100
-        JZ   opg5
-        DAD  H                  ; HL * 100 = * 64 + * 32 + * 4
-        DAD  H
-        PUSH H
-        DAD  H
-        DAD  H
-        DAD  H
-        PUSH H
-        DAD  H
-        POP  D
-        DAD  D
-        POP  D
-        DAD  D
-        MVI  B,0
-        XRA  A                  ; A - частное
-opg3:   PUSH PSW
-        MOV  A,L
-        SUB  C
-        MOV  E,A
+        SUB  E
         MOV  A,H
-        SBB  B
-        JC   opg4
-        MOV  H,A
-        MOV  L,E
-        POP  PSW
-        INR  A
-        JMP  opg3
-opg4:   POP  PSW
-opg5:   MOV  E,A
-        MVI  D,0
-        PUSH D
-        MVI  A,31
-        STA  ocx
-        LXI  H,tsp1
-        CALL oputs
-        POP  D
-        LXI  H,opgb
-        CALL NUM3
-        MVI  M,'%'
-        INX  H
-        MVI  M,0
-        LXI  H,opgb
-        CALL oputs
-        JMP  SC_SHOW
-opgb:   .ds  5
-ototal: .dw  0
+        SBB  D
+        JC   opg1
+        XCHG
+opg1:   XCHG                    ; DE - сделано в файле
+        LHLD obase
+        DAD  D
+        XCHG
+        LHLD osum
+        XCHG
+        JMP  pbset
 odone:  .dw  0
 onlast: .db  0
 
@@ -828,6 +864,9 @@ ofull:  MVI  A,3                ; «Диск заполнен» (CO 17CF): пр�
         STA  ocx
         LXI  H,tfull
         CALL oputs
+        LXI  D,ofcbd            ; закрыть, потом стереть: иначе блоки
+        MVI  C,16               ; открытого экстента остаются занятыми
+        CALL BDOS               ; в карте БДОС до сброса диска
         LXI  D,ofcbd
         MVI  C,19
         CALL BDOS
@@ -866,9 +905,8 @@ fren:   CALL ocango
         LXI  H,oren1
         CALL owalk
         CALL oremap
-        LDA  ACTIVE             ; только активная, курсор - на 1
-        CALL oreread
-        CALL oclr
+        CALL orerd2             ; активная (курсор - на 1) и соседняя, если
+        CALL oclr               ; там тот же диск: в ней старое имя
         JMP  SC_SHOW
 tren:   .db  ' Новое имя или маска - ',0
 
@@ -911,6 +949,9 @@ orn2:   LXI  H,orname           ; у исходного признаки - до�
         MVI  B,0
         CALL ofcb
         LDA  osusr
+        CALL oself              ; FM.SWP, FM.OVL дома - не переименовать
+        JZ   oselfm
+        LDA  osusr
         CALL ouser
         LXI  D,ofcbs
         MVI  C,30
@@ -923,6 +964,25 @@ orn2:   LXI  H,orname           ; у исходного признаки - до�
         STA  ofcbs+16
         LXI  D,ofcbs
         MVI  C,23
+        CALL BDOS
+        INR  A
+        RZ
+        LXI  H,orname           ; признаки - новому имени, как были (CO их
+        LXI  D,ofcbd+1          ; теряла: «только чтение» и «системный»)
+        MVI  B,11
+orn3:   MOV  A,M
+        ANI  80h
+        MOV  C,A
+        LDAX D
+        ANI  7Fh
+        ORA  C
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  orn3
+        LXI  D,ofcbd
+        MVI  C,30
         JMP  BDOS
 
 ; ==== «8» убрать (CO 2840, 1527) ===================================================
@@ -1044,6 +1104,9 @@ odl3:   LXI  H,orname
         MVI  B,0
         CALL ofcb
         LDA  osusr
+        CALL oself              ; FM.SWP, FM.OVL дома - не удалять
+        JZ   oselfm
+        LDA  osusr
         CALL ouser
         LXI  D,ofcbs
         MVI  C,30               ; признаки - долой
@@ -1142,7 +1205,9 @@ oa4:    LHLD orec
         JMP  BDOS
 
 ; ==== СС+8 новый файл (CO 213D) ====================================================
-fnew:   CALL CURHIDE
+fnew:   CALL owpact             ; защищена или не готова - не создавать
+        RNZ
+        CALL CURHIDE
         CALL oclr
         LXI  H,tnew
         CALL oputs
@@ -1163,6 +1228,10 @@ fn0:    PUSH H
         JP   fn1
         LXI  H,oblank
 fn1:    CALL oexpand
+        LDA  onew               ; имя вышло пустым («*» на «..» или пустой
+        ANI  7Fh                ; панели) - такого файла панель не покажет
+        CPI  21h
+        JC   oclr
         LDA  ACTIVE
         CALL opdu
         MOV  A,B
@@ -1353,5 +1422,6 @@ owpact: LDA  ACTIVE
         MOV  A,B
         JMP  owprot
         INCLUDE ovfast.inc
+        INCLUDE ovprog.inc
 
         END

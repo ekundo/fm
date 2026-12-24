@@ -281,8 +281,6 @@ hcp3:   XCHG
         SHLD hcoff
         XRA  A
         STA  hpcol
-        DCR  A
-        STA  hplast
 hcp4:   LHLD hcoff              ; осталось секторов
         XCHG
         LXI  H,1570
@@ -370,8 +368,10 @@ hcnext: LXI  D,512
         POP  H
         DCR  C
         RET
-; Строка 23: « Копия 0001 на 0003: готово 37%». HL - сколько секторов осталось.
-hcprog: XCHG                    ; процент = (1570 - осталось) * 10 / 157
+; Строка 23: « Копия 0001 на 0003» и градусник с колонки 27 (ovprog.inc).
+; HL - сколько секторов осталось. Текст - один раз, поверх прежней строки
+; (хвост - пробелами), потом - только новые клетки и число.
+hcprog: XCHG                    ; сделано = 1570 - осталось
         LXI  H,1570
         MOV  A,L
         SUB  E
@@ -379,38 +379,13 @@ hcprog: XCHG                    ; процент = (1570 - осталось) * 1
         MOV  A,H
         SBB  D
         MOV  H,A
-        DAD  H
-        MOV  B,H
-        MOV  C,L
-        DAD  H
-        DAD  H
-        DAD  B
-        XCHG                    ; DE - сделано * 10
-        LXI  H,0
-        MVI  A,0FFh
-hpc1:   INR  A
-        CPI  100
-        JZ   hpc2
-        LXI  B,157
-        DAD  B
-        MOV  C,A
-        MOV  A,E
-        SUB  L
-        MOV  A,D
-        SBB  H
-        MOV  A,C
-        JNC  hpc1
-hpc2:   LXI  H,hplast           ; тот же процент - не трогать
-        CMP  M
-        RZ
-        MOV  M,A
-        MOV  L,A
-        MVI  H,0
         PUSH H
-        LDA  hpcol              ; потом - только число: перепечатанный текст
-        ORA  A                  ; мигает, когда луч застает его на полпути
+        LDA  hpcol
+        ORA  A
         JNZ  hpc0
-        MVI  A,3                ; первый раз - поверх прежней, без стирания
+        INR  A
+        STA  hpcol
+        MVI  A,3
         STA  ocx
         LXI  H,tcp8
         CALL oputs
@@ -419,30 +394,13 @@ hpc2:   LXI  H,hplast           ; тот же процент - не трогат
         LXI  H,tcp9
         CALL oputs
         CALL hputw
-        LXI  H,tcp10
-        CALL oputs
         LDA  ocx
-        STA  hpcol
-hpc0:   STA  ocx
-        POP  H
-        CALL hdec4
-        LXI  H,hnbuf-1
-hpc3:   INX  H                  ; без ведущих нулей
-        MOV  A,M
-        CPI  '0'
-        JNZ  hpc4
-        INX  H
-        MOV  A,M
-        DCX  H
-        ORA  A
-        JNZ  hpc3
-hpc4:
-        CALL oputs
-        LXI  H,tcp11
-        CALL oputs
-        LDA  ocx                ; хвост прежнего текста - пробелами
         CALL oclrf
-        JMP  SC_SHOW
+        MVI  A,27
+        CALL pbinit
+hpc0:   POP  H
+        LXI  D,1570
+        JMP  pbset
 ; Строка приёмника на странице - заново (метка и каталог), если она видна.
 hcrow:  LHLD hwn
         XCHG
@@ -580,10 +538,7 @@ tcp6:   .db  ' Дискета скопирована',0
 tcp7:   .db  ' Копия прервана: дискета-приемник испорчена',0
 tcp8:   .db  ' Копия ',0
 tcp9:   .db  ' на ',0
-tcp10:  .db  ': готово ',0
-tcp11:  .db  '%',0
 hpcol:  .db  0
-hplast: .db  0FFh
 tcpbad: .db  ' Нет такой дискеты',0
 tcerr:  .db  ' Ошибка НЖМД',0
 tnw1:   .db  ' Метка новой дискеты - ',0

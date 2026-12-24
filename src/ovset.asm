@@ -140,7 +140,7 @@ sreread:
         JMP  HILITE
 
 ; ---- «Экран»: фон, знаки, пауза (CO 24E8) ------------------------------------
-; Поля « Фон NN », « Символы NN », « Пауза NN » с колонки 3, выбранное -
+; Поля « Фон NN », « Символы NN », « Пауза М:С0 » с колонки 3, выбранное -
 ; негативом; ←→ - поле (по кругу), ↑ - +1, ↓ - -1, АР2 - выход. Цвета -
 ; сразу (CO 151F); отмены нет. Мышь: щелчок по полю - выбрать его, колесо
 ; над полем - выбрать и менять (от себя - +1), правая - выход. С блиттером цвета - свои четыре (COLORS,
@@ -190,7 +190,11 @@ ss4:    MOV  A,M
         STAX D
         INX  D
         POP  PSW                ; значение - двумя цифрами
-        PUSH PSW
+        MOV  B,A
+        LDA  snf                ; «Пауза» - последнее поле
+        CMP  C
+        JZ   stime
+        MOV  A,B
         RRC
         RRC
         RRC
@@ -198,11 +202,65 @@ ss4:    MOV  A,M
         CALL HEXD1
         STAX D
         INX  D
-        POP  PSW
+        MOV  A,B
         CALL HEXD1
         STAX D
         INX  D
-        MVI  A,' '
+        JMP  sfin
+; Пауза B шагов по 10 с - «М:С0» или «ММ:С0», 0 - «нет»; всегда 5 знаков
+; (рисуются только старое и новое поля - хвост длинного не остался бы).
+stime:  LXI  H,tnet
+        MOV  A,B
+        ORA  A
+        JZ   stm4
+        MVI  H,0FFh             ; H - минут, A - десятков секунд
+stm1:   INR  H
+        SUI  6
+        JNC  stm1
+        ADI  6
+        MOV  B,A
+        MOV  A,H
+        MVI  L,'0'-1            ; L - десятки минут
+stm2:   INR  L
+        SUI  10
+        JNC  stm2
+        ADI  10+'0'
+        MOV  H,A
+        MVI  C,0                ; C - добивка в конце (POP B его вернёт)
+        MOV  A,L
+        CPI  '0'
+        JNZ  stm3
+        MVI  C,' '
+        JMP  stm5
+stm3:   STAX D
+        INX  D
+stm5:   MOV  A,H
+        STAX D
+        INX  D
+        MVI  A,':'
+        STAX D
+        INX  D
+        MOV  A,B
+        ADI  '0'
+        STAX D
+        INX  D
+        MVI  A,'0'
+        STAX D
+        INX  D
+        MOV  A,C
+        ORA  A
+        JZ   sfin
+        STAX D
+        INX  D
+        JMP  sfin
+stm4:   MOV  A,M
+        STAX D
+        INX  D
+        INX  H
+        ORA  A
+        JNZ  stm4
+        DCX  D
+sfin:   MVI  A,' '
         STAX D
         INX  D
         XRA  A
@@ -403,6 +461,7 @@ tscrb:  .dw  COLORS+3            ; подложка панелей
         .dw  PAUSE
         .db  'Пауза',0
         .dw  0
+tnet:   .db  'нет  ',0
 stab:   .dw  0
 snf:    .db  0
 sfld:   .db  3
@@ -755,7 +814,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0-rc1',13,10
+mins:   .db  13,10,'File Manager 1.0-rc2',13,10
         .db  'Е. Кундо, 2026',13,10,13,10
         .db  'Бета: программа новая. Прежде чем работать',13,10
         .db  'с важными дисками, сделайте их копии.',13,10,13,10,'$'

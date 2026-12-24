@@ -53,9 +53,10 @@ vh1:    MOV  A,M
         LXI  H,vfcb
         CALL FFIND
         RC
-        CALL USER0              ; длина - у пользователя 0, где FM.HLP
+        MVI  C,32               ; FM.HLP - у пользователя 0: и длина, и чтение
+        MVI  E,0                ; (с 16 КБ - второй экстент, его ищет БДОС у
+        CALL BDOS               ; текущего), так до конца справки
         CALL vsz
-        CALL USERBK
         LXI  H,thlpn            ; шапка: « Помощь», без имени
         CALL vttl
         LXI  H,vname
@@ -1264,7 +1265,11 @@ hxd:    ANI  0Fh
         RET
 
 ; СТР: к адресу (hex, до 5 цифр).
-haddr:  CALL oclrv
+haddr:  LHLD vsize              ; пустой файл - некуда
+        MOV  A,H
+        ORA  L
+        RZ
+        CALL oclrv
         LXI  H,taddr
         CALL oputs
         MVI  A,5
@@ -1280,7 +1285,10 @@ haddr:  CALL oclrv
         LXI  H,0                ; HL:C - 20 разрядов: HL - старшие 16, C - младшие 4
         MVI  C,0
 ha1:    LDAX D
-        SUI  '0'
+        CPI  'a'                ; a-f - как A-F
+        JC   ha0
+        ANI  0DFh
+ha0:    SUI  '0'
         CPI  10
         JC   ha2
         SUI  'A'-'0'-10
@@ -1369,6 +1377,14 @@ hn2:    CALL vgetp              ; кандидат
 hn3:    LDA  vplen
         CMP  C
         JZ   hn8                ; весь совпал
+        PUSH B
+        CALL vgetp              ; хвост за концом файла - не совпадение
+        XCHG
+        LHLD vsize
+        XCHG
+        CALL vcmp16
+        POP  B
+        JNC  hn9
         PUSH B
         CALL vgetc
         POP  B

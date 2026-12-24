@@ -821,7 +821,13 @@ SAVSD:  .dw  0ACE1h             ; затравка случайных чисел
 ; ---- движение курсора -------------------------------------------------------------
 ; Курсор активной панели -> A (с 1 до N). Окно сдвигается целыми колонками,
 ; если курсор из него вышел; тогда список перерисовывается.
-SETCUR: STA  NCUR
+; SETCK - то же с клавиш: курсор не сдвинулся (вверх на первом, вниз на
+; последнем) - не трогать, иначе он мигнёт. Прочие (после перечитывания
+; панели) рисуют его всегда.
+SETCK:  MVI  C,1
+        .db  21h                ; LXI H - мимо MVI C,0
+SETCUR: MVI  C,0
+        STA  NCUR               ; C - до sc2 цел (PGET его не трогает)
         LDA  ACTIVE
         STA  DPAN
         CALL PGETN
@@ -835,12 +841,18 @@ sc1:    ORA  A
         JNZ  sc2
         MVI  A,1
 sc2:    STA  NCUR
-        CALL CSYNC              ; клетки курсора - по лучу
+        DCR  C
+        JNZ  sc2a
+        MVI  E,P_CUR
+        CALL PGET
+        LXI  H,NCUR
+        CMP  M
+        RZ
+sc2a:   CALL CSYNC              ; клетки курсора - по лучу
         XRA  A                  ; старый - снять
         CALL HILITE
         LDA  ACTIVE
         STA  DPAN
-        LDA  DPAN
         CALL PANPTR
         LXI  D,P_CUR
         DAD  D

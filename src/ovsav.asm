@@ -38,6 +38,8 @@ zs1:    XRA  A                  ; процессор: указатель мыш�
         CALL zblk
         LXI  D,128
         CALL SCRSAVE
+        XRA  A                  ; там лежал экран панелей (SCKEEP, «Пробел»)
+        STA  SKEPT              ; - его больше нет, панели - перерисовать
 zs2:    MVI  A,41               ; стенду: 41 - заставка
         STA  PHASE
         CALL OS_WOFF
@@ -115,9 +117,9 @@ zq:     CALL zblk               ; в чёрном - чистый экран
         CPI  2
         JNZ  zq1
         LXI  D,0                ; блиттер: экран системы - обратно, слой - на
-        CALL SCRREST            ; место, с его палитрой
-        XRA  A
-        CALL SC_SYS
+        CALL SCRREST            ; место, с его палитрой (на «Пробеле» -
+        LDA  SKEPT              ; SKEPT = 1 - слой так и остаётся снятым:
+        CALL SC_SYS             ; виден экран системы)
         XRA  A                  ; Z, NC
         RET
 zq1:    LXI  D,128              ; процессор: экран FM - обратно, палитра

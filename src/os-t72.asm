@@ -174,16 +174,20 @@ T_DONE: LDA  0FF59h             ; щелчок - на место
 tdn1:   LDA  PALSET
         ORA  A
         RZ
-        MVI  E,1Bh
-        CALL CONOUT
-        MVI  E,'P'
-        CALL CONOUT
         LDA  0FFBFh
-        MOV  E,A
-        CALL CONOUT
+        MOV  B,A
         LDA  0FFC0h
-        MOV  E,A
-CONOUT: MVI  C,2
+        MOV  C,A
+        JMP  tcl1
+; Знак E - консоли мимо разбора БДОС (ф. 6): ф. 2 разворачивает 09h в
+; пробелы до колонки, кратной 8, - цвет 09 в «ЭСК P» рвал последовательность,
+; и прочее печаталось поверх экрана. FD-FF у ф. 6 T-72 - не вывод (FF -
+; ввод, FE - опрос): их - ф. 2.
+CONOUT: MOV  A,E
+        CPI  0FDh
+        MVI  C,6
+        JC   BDOS
+        MVI  C,2
         JMP  BDOS
 
 T_GSCR: LDA  0FFABh            ; прерывание T-72 пишет её в порт 3 каждый кадр
@@ -288,7 +292,7 @@ T_COLG: LDA  0FFBFh             ; ESC P кладёт их сюда
 T_COLR: LDA  SCKIND
         CPI  1
         RNZ
-        PUSH B
+tcl1:   PUSH B
         MVI  E,1Bh
         CALL CONOUT
         MVI  E,'P'
@@ -373,11 +377,16 @@ thg2:   MOV  E,M
 ; Назначить - командой ОС «9» через E218 (как CO docmd): ФУБ 005C - диск
 ; (1 A:, 2 B:), имя - 4 16-ричных знака номера, 0080 - длина. Команда сама
 ; сбрасывает дисковый буфер и снимает ту же дискету с другого диска. Печатает
-; ПС консолью: на последней строке консоль прокрутила бы экран - сдвиг
-; возвращаем.
-T_HDS:  PUSH H
-        LDA  0FFABh
-        STA  thsscr
+; ПС консолью: на последней строке консоль прокрутила бы экран и стёрла
+; полосу - курсор консоли ставим в строку 0 (FFAC - строка, FFA9 - её линия,
+; как ESC Y у T-72 F600), сдвиг всё равно возвращаем.
+T_HDS:  LDA  0FFABh
+        PUSH PSW
+        SUI  0Ah
+        STA  0FFA9h
+        XRA  A
+        STA  0FFACh
+        PUSH H
         MOV  A,E
         INR  A
         STA  005Ch
@@ -398,7 +407,7 @@ ths1:   MVI  M,' '
         MVI  B,0
         MVI  A,9
         CALL 0E218h
-        LDA  thsscr
+        POP  PSW
         JMP  T_SSCR
 ths2:   PUSH PSW
         RRC
@@ -415,7 +424,6 @@ ths3:   ANI  0Fh
         STAX D
         INX  D
         RET
-thsscr: .db  0
 
 PALSET: .db  0
 PLAIN:  .dw  0

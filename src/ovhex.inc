@@ -875,6 +875,7 @@ xbk2:   LHLD vxr                ; место = запись * 128 + байт
         MVI  A,1
         STA  HXA
 xexit:  POP  H                  ; мимо vloop
+        CALL ESCR+3             ; сдвиг экрана - снова FFh: панели и правка
         LXI  H,0FFFFh
         SHLD PNOC
         LXI  D,vfcb

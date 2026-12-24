@@ -154,7 +154,8 @@ upgf:   CALL unext
         JMP  uloop
 ; Следующая страница есть? Да - ubase на неё (NC).
 unext:  LDA  ubase
-        ADI  NROWS
+        ADI  NROWS              ; за 255 - страницы нет
+        RC
         MOV  B,A
         LDA  ucn
         DCR  A
@@ -933,6 +934,9 @@ ugr1:   XCHG
         SHLD ui
         CALL ufind              ; файл с этим именем? HL - он
         JNC  ugr3
+        LDA  ucn                ; файлов - до 255: номера строк - байт
+        INR  A
+        RZ
         LHLD ucn                ; новый
         MOV  A,L
         INX  H
@@ -1872,9 +1876,10 @@ dbios1: PUSH D
         POP  D
         PCHL
 
-; Строка 23: « Копия NNN из MMM». Первый раз - вся поверх прежней, хвост -
-; пробелами; потом - только номер (по 3 знака): перепечатанный текст мигает,
-; когда луч застаёт его на полпути. dpfl - 0 перед циклом копии.
+; Строка 23: « Копия NNN из MMM» (дорожки) и градусник с колонки 27. Первый
+; раз - вся поверх прежней, хвост - пробелами; потом - только номер и новые
+; клетки градусника (ovprog.inc): перепечатанный текст мигает, когда луч
+; застаёт его на полпути. dpfl - 0 перед циклом копии.
 dprog:  LDA  dpfl
         ORA  A
         JZ   dpg1
@@ -1882,7 +1887,8 @@ dprog:  LDA  dpfl
         STA  ocx
         LHLD dtrk
         CALL dnum
-        JMP  SC_SHOW
+        CALL SC_SHOW
+        JMP  dpg2
 dpg1:   INR  A
         STA  dpfl
         MVI  A,3
@@ -1897,7 +1903,12 @@ dpg1:   INR  A
         CALL dnum
         LDA  ocx
         CALL oclrf
-        JMP  SC_SHOW
+        MVI  A,27
+        CALL pbinit
+dpg2:   LHLD dntr
+        XCHG
+        LHLD dtrk
+        JMP  pbset
 dpfl:   .db  0
 dnum:   XCHG
         LXI  H,urb
@@ -1986,3 +1997,4 @@ ufcb:   .ds  36
 urb:    .ds  40
 
         INCLUDE vchan.inc
+        INCLUDE ovprog.inc
