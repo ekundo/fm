@@ -745,11 +745,7 @@ oc1w8:  SHLD odone
         JZ   oc1r
         CPI  1
         JZ   oc1c
-        LXI  H,tbad             ; « - Файл не читается» (CO 1742)
-        CALL oputs
-        CALL SC_SHOW
-        CALL GETKEY
-        CALL oclr
+        CALL obad
 oc1c:   LXI  D,ofcbd            ; закрыть
         MVI  C,16
         CALL BDOS
@@ -854,11 +850,21 @@ ov2:    LXI  H,WBUF
         JZ   ov2
         CPI  1
         RZ
-ov8:    LXI  H,tbad
+ov8:
+; «ИМЯ.ТИП - Файл не читается» (CO 1742) с начала строки: за градусником не
+; помещается. Клавиша, шапка копии - снова.
+obad:   CALL oclr
+        LXI  H,orname
+        CALL onmput
+        LXI  H,tbad
         CALL oputs
         CALL SC_SHOW
         CALL GETKEY
-        JMP  oclr
+        CALL oclr
+        LDA  ohon
+        ORA  A
+        CNZ  ohead
+        RET
 
 ofull:  MVI  A,3                ; «Диск заполнен» (CO 17CF): приёмник - долой
         STA  ocx

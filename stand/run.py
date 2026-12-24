@@ -46,6 +46,19 @@ def kd(img, *args):
                    stdout=subprocess.DEVNULL)
 
 
+def port0():
+    """Библиотека, с которой несколько v06x работают разом (port0.c). Кэш - в work/."""
+    src, out = os.path.join(FM, 'stand', 'port0.c'), os.path.join(FM, 'work', 'port0.dylib')
+    if sys.platform != 'darwin':
+        return None
+    if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(src):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        tmp = out + '.%d' % os.getpid()
+        subprocess.run(['cc', '-dynamiclib', '-O1', '-o', tmp, src], check=True)
+        os.replace(tmp, out)
+    return out
+
+
 def rdsbase():
     """base/co-t72.edd, через который уже прошла RDS: RDS.SYS в блоках
     180-195 (RDS пишет его туда при каждом запуске, поверх чужих файлов).
@@ -78,6 +91,8 @@ def main():
                     help='держать каждую клавишу N кадров (0 - как робот: 2 кадра)')
     ap.add_argument('--shot', type=int, action='append', default=[])
     ap.add_argument('--cedd', help='свой образ C: вместо base/co-t72.edd (как есть, без чистки)')
+    ap.add_argument('--badsum', action='append', default=[], metavar='ИМЯ',
+                    help='файл на C: - с неверными суммами секторов (как RDS.SYS после RDS)')
     ap.add_argument('--max', type=int, default=0)
     ap.add_argument('--out')
     ap.add_argument('--hdd')
@@ -158,6 +173,17 @@ def main():
         kd(edd, 'put', edd, tmp, 'INITIALC.SUB')
         kd(edd, 'put', edd, RDS, 'RDS.COM')
 
+    if a.badsum:
+        sys.path.insert(0, os.path.dirname(KDIMG))
+        import kdimg
+        img = bytearray(open(edd, 'rb').read())
+        for n in a.badsum:
+            for _, e, _ in kdimg.find_entries(img, *kdimg.parse_name(n)):
+                for r in [b * kdimg.RECS_PER_BLOCK + i for b in e[16:32] if b for i in range(kdimg.RECS_PER_BLOCK)]:
+                    img[kdimg.CKS_BASE + r * 2] ^= 0x55
+                    img[kdimg.CKS_BASE + r * 2 + 1] ^= 0x55
+        open(edd, 'wb').write(img)
+
     keys = {}
     for k in filter(None, a.keys.split(',')):
         f, n = k.split(':', 1)
@@ -220,8 +246,11 @@ def main():
     if a.hdd:
         shutil.copy(a.hdd, os.path.join(d, 'h.before'))
     open(os.path.join(d, 'cmd'), 'w').write(' '.join(map(shlex.quote, cmd)) + '\n')
+    env = dict(os.environ)
+    if port0():
+        env['DYLD_INSERT_LIBRARIES'] = port0()
     r = subprocess.run(cmd, cwd=d, stdout=open(os.path.join(d, 'log'), 'w'),
-                       stderr=subprocess.STDOUT)
+                       stderr=subprocess.STDOUT, env=env)
     if r.returncode:
         open(os.path.join(d, 'log'), 'a').write('v06x: код %d\n' % r.returncode)
     for s in a.shot:

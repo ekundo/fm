@@ -24,6 +24,7 @@
 """
 
 import argparse
+import multiprocessing
 import os
 import random
 import shutil
@@ -36,6 +37,7 @@ FM = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import scrtext
 import fsck  # noqa: E402
+import run  # noqa: E402
 
 READY = {'t72': 500, 'rds': 900}
 SH = '\\001Left Shift'                      # СС нажать ...
@@ -95,7 +97,7 @@ class S:
                  os_=('t72', 'rds'), hdd=False, kd2=False, c=True, on_a=False, afiles=None, rom=None,
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
-                 noblit=False, fblit=False):
+                 noblit=False, fblit=False, badsum=()):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -120,6 +122,7 @@ class S:
         self.touch |= set(self.out)         # их содержимое сверяется байт в байт
         self.env = env or {}                # переменные v06x (V06X_FDD_WP=1 - дискета защищена)
         self.noblit = noblit                # не для --blit: v06x с платой без защиты дискеты
+        self.badsum = badsum                # файлы C: с неверными суммами секторов
         self.fblit = fblit                  # всегда с блиттером, как при --blit
                                             # от записи, текст ОС кадр VGA не читает
         self.rtc = rtc                      # время платы (запрос TIME): «ЧЧ:ММ:СС» или none (нужен vfd)
@@ -730,6 +733,25 @@ SCEN = [
       absent=[(23, '  0%'), (23, '100%')], files={'A.TXT': MID + MID}, wait=170, os_=('t72',), touch=('A:0:A.TXT',)),
     S('copy-prog2', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, 'Копия   1 из   1 C:=>A: '), (23, '%')],
       files={'A.TXT': MID400}, wait=120, touch=('A:0:A.TXT',)),
+    # RDS.SYS после RDS - без сумм секторов: FM читает его сам, байт в байт
+    # (T-72 спрашивала «Игнорировать?», с блиттером не видно - «зависал»)
+    S('copy-rdssys', [(0, 'Down')] + [(20, 'Down')] * 13 + [(20, '5'), (100, 'Return'), (60, 'Return')],
+      [(None, 'RDS      SYS')], files={'RDS.SYS': MID400[:16256]}, badsum=['RDS.SYS'], os_=('t72',),
+      out={'A:0:RDS.SYS': MID400[:16256]}, wait=700),
+    # под RDS - её собственный RDS.SYS (дорожки 180-195)
+    S('copy-rdssys-r', [(0, 'Down')] + [(20, 'Down')] * 15 + [(20, '5'), (100, 'Return'), (60, 'Return')],
+      [(23, ' C>        '), (None, 'RDS      SYS')], files={'A.TXT': LINES}, os_=('rds',), wait=700),
+    # битый файл: ошибка диска у T-72 - без её вопроса, FM говорит сам, группа - дальше
+    S('copy-bad', [(0, '5'), (100, 'Return'), (60, 'Return')], [(23, ' C>A.TXT - Файл не читается   ')],
+      files={'A.TXT': LINES}, badsum=['A.TXT'], os_=('t72',), wait=400, touch=('A:0:A.TXT',)),
+    S('copy-bad2', [(0, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (400, 'Return')],
+      [(0, 'A: 34 файла,'), (23, ' C>        ')], absent=[(23, 'и K-8'), (23, 'Копия')],
+      files={'A.TXT': LINES, 'B.TXT': LINES}, badsum=['A.TXT'], os_=('t72',), wait=500,
+      out={'A:0:B.TXT': LINES}, touch=('A:0:A.TXT',)),
+    S('view-bad', [(0, '3'), (300, 'Escape')], [(0, 'C: '), (2, '║A        TXT')], files={'A.TXT': LINES},
+      badsum=['A.TXT'], os_=('t72',), wait=150),
+    S('edit-bad', [(0, '4'), (300, 'Escape')], [(0, 'C: '), (2, '║A        TXT')], files={'A.TXT': LINES},
+      badsum=['A.TXT'], os_=('t72',), wait=150),
     S('rename', [(0, '6'), (60, 'Z'), (10, 'Return')], [(None, 'Z        TXT')],
       absent=[(None, 'A        TXT')], files={'A.TXT': LINES}, wait=120),
     # «8»: меню «Удалить  Отмена  Удалить "BAK"», курсор на «Отмена»
@@ -1188,6 +1210,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         cmd += ['--mouse', mice[-1]]
     if sc.args:
         cmd += ['--args', sc.args]
+    for n in sc.badsum:
+        cmd += ['--badsum', n]
     if sc.hdd:
         h = os.path.join(d, 'h.hdd')
         shutil.copy(hdd, h)
@@ -1359,6 +1383,26 @@ def fscheck(d, sc):
     return bad, info
 
 
+def one(t):
+    """Один сценарий под одной ОС -> (что напечатать, прошёл ли)."""
+    n, osn, fmcom, fmovl, fmhlp, hdd, a = t
+    sc = SCEN[n]
+    ok, bad, text, d = run1(sc, osn, fmcom, fmovl, fmhlp, hdd, a.keep, a.v, a.blit, a.on_d)
+    out = []
+    if a.fsck:
+        fbad, finfo = fscheck(d, sc)
+        out += ['     ФС %s' % x for x in finfo]
+        if fbad:
+            ok = False
+            bad += fbad
+    out.append('%-4s %-12s %s' % (osn, sc.name, 'да' if ok else 'НЕТ: ' + '; '.join(bad)))
+    if a.v or not ok:
+        out += ['   %2d|%s' % (i, s) for i, s in enumerate(text)]
+    if not a.keep:
+        shutil.rmtree(d, ignore_errors=True)
+    return '\n'.join(out), ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('names', nargs='*')
@@ -1371,6 +1415,8 @@ def main():
     ap.add_argument('--on-d', action='store_true', help='дом FM - второй квазидиск D:')
     ap.add_argument('--fsck', action='store_true',
                     help='после прогона - квазидиски: файловая система цела, чужие файлы те же')
+    ap.add_argument('--jobs', type=int, default=6,
+                    help='прогонов v06x разом (каждый - в своём каталоге, клавиши и снимки - по кадрам)')
     a = ap.parse_args()
 
     # копия сборки: соседняя пересборка в out/ не должна менять прогон на ходу
@@ -1387,7 +1433,8 @@ def main():
     if not hdd and any(sc.hdd for sc in SCEN):
         hdd = mkhdd(tmp)
     fails = 0
-    for sc in SCEN:
+    todo = []
+    for n, sc in enumerate(SCEN):
         if a.names and sc.name not in a.names:
             continue
         for osn in sc.os:
@@ -1397,21 +1444,15 @@ def main():
                 continue
             if sc.noblit and a.blit:
                 continue
-            ok, bad, text, d = run1(sc, osn, fmcom, fmovl, fmhlp, hdd, a.keep, a.v, a.blit, a.on_d)
-            if a.fsck:
-                fbad, finfo = fscheck(d, sc)
-                for t in finfo:
-                    print('     ФС %s' % t)
-                if fbad:
-                    ok = False
-                    bad += fbad
-            print('%-4s %-12s %s' % (osn, sc.name, 'да' if ok else 'НЕТ: ' + '; '.join(bad)))
-            if a.v or not ok:
-                for i, s in enumerate(text):
-                    print('   %2d|%s' % (i, s))
+            todo.append((n, osn, fmcom, fmovl, fmhlp, hdd, a))
+    run.port0()
+    if any(t[1] == 'rds' for t in todo):
+        run.rdsbase()                   # кэш - до разветвления
+    # процессы - вилкой: SCEN и FMDIR у них те же. Печать - по порядку.
+    with multiprocessing.get_context('fork').Pool(max(1, a.jobs)) as pool:
+        for out, ok in pool.imap(one, todo):
+            print(out, flush=True)
             fails += not ok
-            if not a.keep:
-                shutil.rmtree(d, ignore_errors=True)
     # блиттер: мусор в каждом кадре VGA - на старте и после прокрутки T-72
     # blit-space: пробел туда и обратно, каждый кадр (мусор держался один кадр)
     for name, extra in (('blit-junk', ['--max', '500']), ('blit-scroll', ['--max', '800', '--scroll', '87']),

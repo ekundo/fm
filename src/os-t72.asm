@@ -20,21 +20,31 @@
         JMP  T_ETRP
         JMP  T_DRDY
 
-; Ошибка диска - мимо вопроса ОС «Игнорировать (Y/N)?»: вектор F80A, как CO
-; 12A7 на время поиска файла.
+; Ошибка диска - мимо вопроса ОС «Игнорировать (Y/N)?»: вектор вывода знака
+; F80A (операнд JMP по F809), как CO 12A7. CO ставит его на время поиска
+; файла, мы - на всё время FM (te0): вопрос печатается на экран системы, с
+; блиттером его не видно, и FM будто завис. HL - свой обработчик, 0 - TERR.
 T_ETRP: MOV  A,H
         ORA  L
-        JZ   te1
-        PUSH H
-        LHLD 0F80Ah
-        SHLD TEOLD
-        POP  H
-        SHLD 0F80Ah
+        JNZ  te1
+te0:    LXI  H,TERR
+te1:    SHLD 0F80Ah
         RET
-te1:    LHLD TEOLD
-        SHLD 0F80Ah
-        RET
-TEOLD:  .dw  0
+; Знак печатает дисковая функция БДОС (DE5F - её номер, 0Eh и дальше) -
+; это начало вопроса: функцию кончить, как она сама (C558: диск и стек
+; программы на место), с кодом FFh. Прочий вывод - как был.
+TERR:   PUSH PSW
+        LDA  0DE5Fh
+        CPI  0Eh
+        JNC  te2
+        POP  PSW
+        JMP  0F8B9h
+te2:    MVI  C,0Dh              ; ВК консоли - погасить курсор T-72: опрос
+        CALL 0F8B9h             ; клавиш перед вопросом рисует его поверх FM
+        LXI  SP,0E1BCh
+        LXI  H,00FFh
+        SHLD 0DF0Fh
+        JMP  0C558h
 ; Готов ли дисковод A (0 A:, 1 B:): CY - нет. Дискета НЖМД - готова. Иначе
 ; флаг «не готов» ВГ93 (1Bh, разряд 7), как у самой T-72 (E83E), но ждём не
 ; 4 x 65536 оборотов с вопросом «ошибка диска», а до 0,5 с: столько дисковод
@@ -73,7 +83,8 @@ tdr1:   MOV  A,B
 ; Щелчок клавиш T-72 (L_F6F6 исходника, во всех сборках - FF58: MVI H,30h;
 ; XRA A; MVI L,40h ...; STA FFB2; RET) на время FM глушим: начало - XRA A;
 ; JMP FF69 (STA FFB2). Выход и запуск программ (T_DONE) - как было.
-T_INIT: XRA  A
+T_INIT: CALL te0
+        XRA  A
         STA  PALSET
         LDA  0FF59h             ; 26 30 - MVI H,30h: щелчок на месте
         CPI  30h
@@ -164,7 +175,9 @@ pi1:    MOV  A,C
 
 ; Палитру ставили - вернуть системную: «ЭСК P фон знак» консолью, T-72
 ; заново грузит её из FFBF/FFC0.
-T_DONE: LDA  0FF59h             ; щелчок - на место
+T_DONE: LXI  H,0F8B9h           ; вывод знака - как был
+        SHLD 0F80Ah
+        LDA  0FF59h             ; щелчок - на место
         CPI  0C3h
         JNZ  tdn1
         LXI  H,3026h
@@ -174,10 +187,7 @@ T_DONE: LDA  0FF59h             ; щелчок - на место
 tdn1:   LDA  PALSET
         ORA  A
         RZ
-        LDA  0FFBFh
-        MOV  B,A
-        LDA  0FFC0h
-        MOV  C,A
+        CALL T_COLG
         JMP  tcl1
 ; Знак E - консоли мимо разбора БДОС (ф. 6): ф. 2 разворачивает 09h в
 ; пробелы до колонки, кратной 8, - цвет 09 в «ЭСК P» рвал последовательность,
@@ -225,15 +235,6 @@ tr2:    MVI  A,0Dh
         STAX D
         MOV  A,B
         STA  0DF14h
-        LXI  H,RETCODE          ; код возврата - на DF63
-        LXI  D,0DF63h
-        MVI  B,RETEND-RETBEG
-tr3:    MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  tr3
         CALL rhome
         LXI  H,RHK1
         LDA  RUNRET
@@ -251,32 +252,29 @@ RUNRET: .db  1
 RHK1:   PUSH H
         LXI  H,0C713h           ; ввод строки - на место
         SHLD 0C05Dh
-        LXI  H,0DF63h           ; DA31: JMP DF63
-        SHLD 0DA32h
-        MVI  A,0C3h
-        STA  0DA31h
+        CALL trs2               ; DA31: JMP DF63
         POP  H
         RET
 ; B = 2: код возврата - на DF63 и DA31 = JMP DF65 (CO 203A): после
 ; тёплого старта ПКК выполнит C:FM.
-trscr:  LXI  H,RETCODE
-        LXI  D,0DF63h
-        MVI  B,RETEND-RETBEG
-trs1:   MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  trs1
-        CALL rhome
-        LXI  H,0DF63h
+trscr:  CALL rhome
+trs2:   LXI  H,0DF63h
         SHLD 0DA32h
         MVI  A,0C3h
         STA  0DA31h
         RET
 T_UNRG: RET
-; Буква дома FM - в «C:FM» кода возврата (уже на DF63).
-rhome:  LDA  HOME
+; Код возврата - на DF63, буква дома FM - в его «C:FM».
+rhome:  LXI  H,RETCODE
+        LXI  D,0DF63h
+        MVI  B,RETEND-RETBEG
+tr3:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  tr3
+        LDA  HOME
         ADI  'A'-1
         STA  RHL+2
         RET
@@ -404,9 +402,12 @@ ths1:   MVI  M,' '
         CALL ths2
         MVI  A,4
         STA  0080h
+        LXI  H,0F8B9h           ; команда печатает мимо БДОС - вывод системе
+        SHLD 0F80Ah
         MVI  B,0
         MVI  A,9
         CALL 0E218h
+        CALL te0
         POP  PSW
         JMP  T_SSCR
 ths2:   PUSH PSW

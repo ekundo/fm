@@ -101,6 +101,7 @@ gh release download v2.3.2 -R ekundo/co-t72 -p 'co-t72*' -D work/co-t72-2.3.2
 python3 stand/check.py            # все сценарии под T-72 и RDS
 python3 stand/check.py --blit     # то же с блиттером ComboLite
 python3 stand/check.py --fsck     # и файловая система дисков после каждого
+python3 stand/check.py --jobs 10  # прогонов разом (по умолчанию 6)
 ```
 
 Стенд гоняет FM в эмуляторе [v06x](https://github.com/svofski/vector06sdl) без

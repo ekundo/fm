@@ -70,12 +70,13 @@ CURSHOW:
 BLCNT:  .db  0
 CVIS:   .db  0
 
-; Строка с позиции A до конца поля (колонки 3+A .. 73).
+; Строка с позиции A до конца поля (колонки 3+A .. 74: в 74 - хвост сообщений
+; накладок, ovui.inc oputr).
 CLDRAW: PUSH PSW
         MOV  C,A
         LXI  D,LBUF
 cd1:    MOV  A,C
-        CPI  CLMAX+1
+        CPI  CLMAX+2
         JNC  cd3
         LDA  CLLEN
         CMP  C
