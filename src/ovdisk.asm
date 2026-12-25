@@ -1338,13 +1338,17 @@ dcv1:   SHLD dvn
         JNZ  dcend
         CALL vcprb              ; платы нет - без системных дорожек
         JNZ  dcf
-        LHLD dvn                ; FILE называет только 1..256
+        LHLD dvn                ; старая плата знает только 1..256
+        DCX  H
         MOV  A,H
         ORA  A
         JZ   dcv2
-        DCR  A
-        ORA  L
-        JNZ  dcf
+        CALL vcopen
+        CALL vcvget
+        PUSH PSW
+        CALL vcclos
+        POP  PSW
+        JC   dcf
 dcv2:
         CALL oclr
         LXI  H,tcvw
@@ -1493,6 +1497,13 @@ dvfin:  LDA  dvon
         STA  dvon
         CALL dfbuf              ; несписанное - в образ, пока он на букве
         CALL vcopen             ; в виртуальный НГМД - что было до копии
+        LHLD dvonn              ; дискета НЖМД - по номеру (имя длиннее 30
+        MOV  A,H                ; знаков канал обрезает)
+        ORA  L
+        JZ   dvf2
+        CALL vcimg
+        JMP  dvf1
+dvf2:
         LDA  dvonl
         ORA  A
         JZ   dvf1
@@ -1572,6 +1583,10 @@ dvsav:  LHLD VFDN
         STA  dvovl
         XRA  A
         STA  dvonl
+        CALL vcvget
+        JNC  dvs2
+        LXI  H,0
+dvs2:   SHLD dvonn
         MVI  A,3
         STA  hvq
         MVI  A,0Fh
@@ -1597,6 +1612,7 @@ dvs1:   MOV  A,M
         RET
 dvol:   .db  0
 dvonl:  .db  0
+dvonn:  .dw  0                  ; дискета НЖМД в нём (0 - не она или плата не знает)
 dvonm:  .ds  31
 dvovn:  .dw  0
 dvovl:  .db  0

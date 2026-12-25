@@ -6,6 +6,13 @@
 ; над панелями (EI, HLT: 50 раз в секунду); раз в 2 с - запрос (около 20 мс)
 ; и «ЧЧ:ММ» в строке 0, колонки 75-79: так часы не отстают, пока FM занят, и
 ; встают на место после перерисовки экрана.
+; данные - в ядре, с CLDAT до KOI866 (0180h)
+cltx    EQU  CLDAT              ; 11 байт в канал
+clfr    EQU  CLDAT+11
+clrb    EQU  CLDAT+12           ; 7 байт ответа
+clkh     EQU  CLDAT+19
+clkm     EQU  CLDAT+20
+cltxt   EQU  CLDAT+23           ; ' 00:00',0 - до 017Fh
 CLOCK:  LXI  H,clfr
         DCR  M
         RNZ

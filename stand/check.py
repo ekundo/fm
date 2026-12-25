@@ -94,6 +94,7 @@ class Fill(dict):
 
 FILL = Fill(t72=20, rds=18)             # чтобы ИМЯ.$$$ не влез на C:
 FILL2 = Fill(t72=56)                    # на C: меньше двух ячеек FM.EDT (2 КБ)
+HLST = [(0, '9'), (60, 'Right'), (20, 'Right'), (20, 'Right'), (30, 'Return'), (60, 'Right'), (30, 'Return')]  # «НЖМД» - «Номер и метка»
 PAUSE1 = [(0, '9'), (60, 'Right'), (30, 'Return')] + [(20, 'Down')] * 14 + [(20, 'Escape')]  # «Пауза» 01
 
 
@@ -110,7 +111,7 @@ class S:
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
                  noblit=False, fblit=False, rds_first=False, swp_rds=False, clean_c=None, badsum=(), trap=None, neg=(), ptr=None,
-                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None, kdimg='', kdsaved=None, osfirst=False, dfiles=None):
+                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None, kdimg='', kdsaved=None, osfirst=False, dfiles=None, hbig=False, fg=()):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
@@ -146,6 +147,8 @@ class S:
         self.hold = hold                    # {ОС: сколько кадров держать клавиши} (RDS при обмене с НГМД опрашивает их редко)
         self.tail = tail                    # СС+3 с A:0000 на B:0002: в последнем КБ A: - свои байты; после
                                             # прогона дискета НЖМД 0002 (и её .fdd) равна A:, B: НГМД - прежняя
+        self.fg = fg                        # с блиттером: [(текст, True - белым, False - цветом рамки)]
+        self.hbig = hbig                    # винт на 300 дискет: A.TXT на 1, 3 и 300 (012C)
         self.kdimg = kdimg                  # образы квазидисков в настройке платы (нужен vfd): «kd1,kd2[,маска
                                             # автозаписи]»; после прогона kdsaved - образ, равный диску
         self.dfiles = dfiles or {}          # {имя: байты} - на D: (с kd2=True)
@@ -745,7 +748,7 @@ SCEN = [
     S('noblit-run', [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, 'F3')], [(23, '>DIR'), (24, '1Помощь')],
       c=False, args='/N', vblit=True, wait=60),
     # дом D: из параметра переживает перезапуск: FM.SWP пишется на D:, C: пуст от FM
-    S('install-d-run', [(450, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
+    S('install-d-run', [(600, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (900, '7'), (60, 'Right'), (30, 'Right'),
                         (30, 'Right'), (40, 'Return')],
       [(0, 'D: '), (None, 'FM       SWP')], c=False, on_a=True, kd2=True, args='D:', wait=150, c_home=True),
     # FM.SWP создан под T-72 до RDS и попал в её блоки 180-195: FM делает его заново,
@@ -1310,7 +1313,7 @@ SCEN = [
     # СС+6 (поиск текста) и АР2 на вопросе - назад к панели, первый набор клавиш
     S('ss36', [(0, ss('6')), (60, 'Escape'), (60, 'Down')], [(0, 'C: '), (24, '1Помощь')],
       absent=[(23, 'текст -'), (23, 'По типу')], files={'A.TXT': LINES}, junk=True, wait=60),
-    S('sysprm', [(0, '9')], [(23, 'Реж.коп.  Диск"B"  Сорт.  Экран  Скрытые')]),
+    S('sysprm', [(0, '9')], [(23, 'Реж.коп.  Диск"B"  Сорт.  Экран  Скрытые  НЖМД')]),
     # «Экран» без блиттера - три поля, как CO; умолчания - CO.PRM поставки
     S('screen', [(0, '9'), (60, 'Right'), (30, 'Return')], [(23, 'Фон:00 Символы:38 Звезды:FF Небо:00 Пауза:02:30')], c=False,
       blit=[(23, 'Панели:C0 Рамки:F8 Символы:FF Фон:00 Звезды:FF Небо:00 Пауза:02:30')]),
@@ -1399,6 +1402,37 @@ SCEN = [
     # «2» с платой: дискета - в НГМД, итог в строке 23 остается после панели
     S('hdd-2v', [(100, 'Return'), (150, '2')],
       [(23, 'Дискета 0001 подключена к НГМД'), (0, 'A: '), (1, ' 0000 ПРОВЕРКА ')], hdd=True, vfd=True, wait=300, c=False),
+    # номер больше 256 (012C = 300): запрос платы VDISK
+    S('hdd-2v300', [(100, 'Return')] + [(150, 'Right')] * 15 + [(150, '2')],
+      [(23, 'Дискета 012C подключена к НГМД'), (0, 'A: 1 файл'), (1, ' 0000 ПРОВЕРКА '), (3, '║A        TXT')], hdd=True, vfd=True, hbig=True, wait=300, c=False),
+    S('hdd-2v300r', [(100, 'Return')] + [(150, 'Right')] * 15 + [(150, '2'), (300, 'Tab'), (20, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
+                  (900, 'F3')], [(1, ' 0000 ПРОВЕРКА ')], hdd=True, vfd=True, hbig=True, wait=300, c=False),
+    # настройка «НЖМД»: в списке только номер и метка, и после выхода из FM
+    S('hdd-lst', HLST + [(100, 'Return')], [(None, '0001│ПРОВЕРКА' + ' ' * 25 + '║'), (None, '0003│' + ' ' * 33 + '║')], hdd=True, wait=300, c=False),
+    S('hdd-lst2', HLST + [(60, 'Tab'), (40, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (1200, 'Tab'), (100, 'Return')],
+      [(None, '0001│ПРОВЕРКА' + ' ' * 25 + '║')], hdd=True, wait=300, c=False),
+    S('hdd-lst1', HLST + [(60, '9'), (60, 'Right'), (20, 'Right'), (20, 'Right'), (30, 'Return'), (60, 'Left'), (30, 'Return'), (100, 'Return')],
+      [(None, '0001│ПРОВЕРКА                │  1│')], hdd=True, wait=300, c=False),
+    # с блиттером: тип есть в FM.EXT - белым, прочие - голубым; под курсором и после него
+    S('ext-hl', [(0, 'Down'), (20, 'Down'), (20, 'Down'), (20, 'Down')], [], files={'FM.EXT': '@', 'A.TXT': b'1', 'B.XYZ': b'1', 'C.RET': b'1'},
+      fg=[('A        TXT', True), ('B        XYZ', False), ('C        RET', True), ('FM       COM', True),
+          ('FM       OVL', False), ('FM       SWP', False), ('FM       HLP', True)]),
+    S('ext-hl-off', [(0, '9'), (60, 'Left'), (20, 'Left'), (20, 'Left'), (30, 'Return'), (60, 'Right'), (30, 'Return')], [],
+      files={'FM.EXT': '@', 'B.XYZ': b'1'}, wait=150, fg=[('FM       COM', True), ('B        XYZ', True), ('FM       OVL', True)]),
+    S('ext-hl-run', [(0, '9'), (60, 'Left'), (20, 'Left'), (20, 'Left'), (30, 'Return'), (60, 'Right'), (30, 'Return'),
+                     (100, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'), (1200, 'F3')], [],
+      files={'FM.EXT': '@', 'B.XYZ': b'1'}, wait=150, fg=[('FM       COM', True), ('B        XYZ', True)]),
+    # свой FM.EXT: только он, в том числе после правки в редакторе
+    S('ext-hl-own', [(0, 'Down')], [], files={'FM.EXT': b'XYZ:! \r\n\x1a', 'B.XYZ': b'1'},
+      fg=[('B        XYZ', True), ('FM       COM', False)]),
+    S('ext-hl-edit', [(0, 'Down')] + [(20, 'Down')] * 6 + [(40, '4'), (200, 'O'), (30, 'F2'), (300, 'Escape')], [],
+      files={'FM.EXT': b'VL:! \r\n\x1a', 'B.XYZ': b'1'}, wait=250, os_=('t72',),
+      fg=[('FM       OVL', True), ('B        XYZ', False), ('FM       COM', False)]),
+    S('ext-hl-none', [(0, 'Down')], [], files={'FM.EXT': b'\x1a', 'B.XYZ': b'1'}, fg=[('B        XYZ', True), ('FM       COM', True)]),
+    S('ext-hl-set', [(0, '9'), (60, 'Left'), (20, 'Left'), (20, 'Left'), (30, 'Return')], [],
+      blit=[(23, 'Запускаемые файлы'), (23, 'Выделять цветом  Не выделять')]),
+    S('set-hlst', [(0, '9'), (60, 'Right'), (20, 'Right'), (20, 'Right'), (30, 'Return')],
+      [(23, 'Список НЖМД'), (23, 'С файлами и занятым местом  Номер и метка')]),
     # после перезапуска FM спрашивает у платы, что в виртуальном НГМД
     S('hdd-2vr', [(100, 'Return'), (150, '2'), (300, 'Tab'), (20, 'D'), (20, 'I'), (20, 'R'), (20, 'Return'),
                   (900, 'F3')], [(1, ' 0000 ПРОВЕРКА ')], hdd=True, vfd=True, wait=300, c=False),
@@ -1513,6 +1547,11 @@ SCEN = [
                     (5, '0'), (5, '0'), (5, 'Return'), (200, 'Tab'), (60, ss('3')), (60, 'Y')],
       [(23, 'Дискета скопирована')], absent=[(23, 'без системных')], hdd=True, c=False,
       bfdd='blank', vfd=True, wait=9000),
+    # НГМД A: на дискету 012C (300) на B: - образ 012C равен дискете A:
+    S('dcopy-vfd300', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '1'),
+                       (5, '2'), (5, 'C'), (5, 'Return'), (200, 'Tab'), (60, 'Return'), (150, '0'), (5, '0'), (5, '0'),
+                       (5, '0'), (5, 'Return'), (300, ss('3')), (60, 'Y')],
+      [(23, 'Дискета скопирована  ')], hdd=True, c=False, bfdd='blank', vfd=True, hbig=True, wait=7000),
     # обратно: пустая B: на 0001 - образ 0001 стал пустым, как B:
     S('dcopy-vfd2', [(0, 'Tab'), (40, '7'), (60, 'Left'), (30, 'Return'), (200, 'Return'), (150, '0'), (5, '0'),
                      (5, '0'), (5, '0'), (5, 'Return'), (200, ss('3')), (60, 'Y')],
@@ -1731,6 +1770,26 @@ def mkhdd(tmp):
     return h
 
 
+def hdd300(h):
+    """Винт h на три дискеты - на 300: каталоги новых пустые, 300-я - копия 1-й
+    с меткой. Прочее - дыры в файле, на диске Мака места почти не берёт."""
+    sys.path.insert(0, os.path.join(FM, 'tools'))
+    import mkhdd
+    with open(h, 'r+b') as f:
+        f.seek(mkhdd.data_lba(1) * 512)
+        d1 = f.read(1570 * 512)
+        for n in range(4, 300):
+            f.seek(mkhdd.data_lba(n) * 512)
+            f.write(b'\xe5' * 4096)
+            f.seek((mkhdd.data_lba(n) + mkhdd.LABSEC) * 512)
+            f.write(b'\xe5' * 512)
+        f.seek(mkhdd.data_lba(300) * 512)
+        f.write(d1)
+        f.truncate(mkhdd.total_sectors(300) * 512)
+        f.seek(mkhdd.COUNT)
+        f.write(bytes((300 & 255, 300 >> 8)))
+
+
 def mkfdd(d, afiles, dirjunk=False):
     """Копия дискеты стенда с файлами afiles {имя: (пользователь, байты)}.
     dirjunk: за последней занятой записью - пустая (E5 E5) и мусор с
@@ -1908,6 +1967,8 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
     if sc.hdd:
         h = os.path.join(d, 'h.hdd')
         shutil.copy(hdd, h)
+        if sc.hbig:
+            hdd300(h)
         prep(h, sc.hprep, 'HDD')
         cmd += ['--hdd', h]
     if sc.clean_c:
@@ -2008,6 +2069,18 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         hit = f in ft[row] if row is not None else any(f in s for s in ft)
         if hit:
             bad.append('лишнее «%s»%s' % (sub, '' if row is None else ' в строке %d' % row))
+    for sub, white in sc.fg if blit else ():
+        def ink(row, col):                  # цвет знака: самый частый после фона клетки
+            from collections import Counter
+            v = Counter(p for y in range(10) for p in pix[10 * row + y][16 + 6 * col:22 + 6 * col]).most_common(2)
+            return v[1][0] if len(v) > 1 else None
+        at = next(((i, t.find(scrtext.fold(sub))) for i, t in enumerate(ft) if scrtext.fold(sub) in t), None)
+        if not at:
+            bad.append('нет «%s»' % sub)
+            continue
+        got = {ink(at[0], at[1] + i) for i, ch in enumerate(sub) if ch != ' '}
+        if len(got) != 1 or (got == {ink(1, 1)}) == white:
+            bad.append('цвет «%s»: %s, рамка %06X' % (sub, ' '.join('%06X' % x for x in got), ink(1, 1)))
     for row, sub in sc.neg:
         got = [text[row][m.start():m.end()] for m in re.finditer('#+', scrtext.bgmask(pix, row) if blit else inv[row])]
         if [scrtext.fold(x) for x in got] != ([] if sub is None else [scrtext.fold(sub)]):
@@ -2089,12 +2162,14 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
                 k = next((i for i in range(min(len(x), len(y))) if x[i] != y[i]), min(len(x), len(y)))
                 bad.append('%s: не то, первое отличие - байт %d' % (n, k))
     if sc.vfd and sc.bfdd and not sc.tail:
-        iv = open(os.path.join(d, 'sd', 'fdd', '0001_ПРОВЕРКА.fdd'), 'rb').read()
-        ib = open(os.path.join(d, 'b.fdd'), 'rb').read()
+        iv, ib = 'sd/fdd/0001_ПРОВЕРКА.fdd', 'b.fdd'
+        if sc.hbig:
+            iv, ib = 'sd/fdd/012C.fdd', 'a.fdd'
+        iv, ib = (open(os.path.join(d, f), 'rb').read() for f in (iv, ib))
         if iv != ib:
             n = min(len(iv), len(ib))
             k = next((i for i in range(n) if iv[i] != ib[i]), n)
-            bad.append('B: не равна образу 0001 (%d и %d байт, первое отличие - байт %d)' % (len(ib), len(iv), k))
+            bad.append('копия не равна источнику (%d и %d байт, первое отличие - байт %d)' % (len(ib), len(iv), k))
     return not bad, bad, text, d
 
 
@@ -2138,11 +2213,16 @@ def mksd(d, hdd):
     import mkhdd
     sysf = open(os.path.join(FM, 'base', 'co-t72.fdd'), 'rb').read()[:8 * 5120]
     img = open(hdd, 'rb').read()
+    big = mkhdd.read_count(img) > 9
     fd = os.path.join(d, 'sd', 'fdd')
     os.makedirs(fd, exist_ok=True)
     for n in range(1, mkhdd.read_count(img) + 1):
         o = mkhdd.data_lba(n) * 512
-        name = '%04d_ПРОВЕРКА.fdd' % n if n == 1 else '%04d.fdd' % n
+        name = '%04X_ПРОВЕРКА.fdd' % n if n == 1 else '%04X.fdd' % n
+        if big and 3 < n < 300:             # данные с винта допишет эмулятор при подключении
+            with open(os.path.join(fd, name), 'wb') as f:
+                f.truncate(839680)
+            continue
         open(os.path.join(fd, name), 'wb').write(sysf + img[o:o + 156 * 5120])
     return os.path.join(d, 'sd')
 

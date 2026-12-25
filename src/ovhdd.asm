@@ -35,6 +35,9 @@ hboot:  CALL rdtins
         CALL swrds
         CALL tdpat
         CALL hvfget
+        LDA  SCKIND
+        CPI  2
+        CZ   SC_EXT             ; типы FM.EXT - для цвета файлов
         CALL hwprb
         LDA  DRVAB
         CPI  'Y'
@@ -970,8 +973,14 @@ hpg2:   STA  hrow
 ; Дочитать строки страницы по одной, пока нет клавиши: hfill 0..NROWS-1 -
 ; метка строки hfill, NROWS..2*NROWS-1 - каталог строки hfill-NROWS. A -
 ; клавиша, FFh - дочитано всё.
-hfillk: LDA  hfill
-        CPI  2*NROWS
+; Без файлов и занятого (HDLST) - только первый проход.
+hfillk: LDA  HDLST
+        ORA  A
+        MVI  B,2*NROWS
+        JZ   hfk
+        MVI  B,NROWS
+hfk:    LDA  hfill
+        CMP  B
         MVI  A,0FFh
         RNC
         CALL OS_KEY
@@ -1100,13 +1109,16 @@ hmk1:   MVI  M,' '
         ORA  A
         LXI  D,13
         JNZ  hmk0
+        LDA  HDLST              ; номер и метка - одна черта
+        ORA  A
+        JNZ  hmk8
         LXI  D,25
         DAD  D
         MVI  M,B_VS
         LXI  D,4
 hmk0:   DAD  D
         MVI  M,B_VS
-        LDA  hrow
+hmk8:   LDA  hrow
         CALL hrowno
         SHLD hno
         XCHG
@@ -1146,13 +1158,20 @@ hmk3:   LDA  hfill            ; метка строки ещё не дочита
         JZ   hmk6
         MOV  C,A
         LXI  H,HDBUF+4
+        LDA  HDLST              ; без файлов и занятого - вся, 32 знака
+        ORA  A
         MVI  B,24
+        JZ   hmk4
+        MVI  B,32
 hmk4:   MOV  A,M
         STAX D
         INX  H
         INX  D
         DCR  B
         JNZ  hmk4
+        LDA  HDLST
+        ORA  A
+        RNZ
         MOV  A,C
         CPI  25
         JC   hmk5
@@ -1512,6 +1531,8 @@ hvfget: LXI  H,0
         JZ   hvf9
         DCR  A
         STA  VFDL
+        CALL vcvget             ; номер знает сама плата
+        JNC  hvf8
         MVI  A,3
         STA  hvq
         MVI  A,0Fh
@@ -1546,7 +1567,7 @@ hvf2:   XCHG
         DCR  B
         JNZ  hvf1
         XCHG
-        SHLD VFDN
+hvf8:   SHLD VFDN
 hvf9:   JMP  vcclos
 tnew:   .db  'Новая '
 tvfd:   .db  'Подкл.'
@@ -1563,15 +1584,8 @@ hmount: LDA  hmode
         LXI  H,hcur
         CMP  M
         JC   hloop
-        CALL hcurno             ; 256 и дальше - FILE не назовёт
-        MOV  A,H
-        ORA  A
-        JNZ  hloop
-        MOV  A,L
-        STA  hvno
-        DCR  L
-        MOV  A,L
-        STA  hvq+1
+        CALL hcurno
+        SHLD hvno
         CALL oclr
         LXI  H,tvwait
         CALL oputs
@@ -1580,10 +1594,10 @@ hmount: LDA  hmode
         DCR  A                  ; прежний образ, пока он ещё на букве (после
         CZ   0E203h             ; смены он лёг бы в новый)
         CALL vcopen
-        LDA  hvno               ; 0000 «Дисковод» - виртуальный долой:
-        ORA  A                  ; SET 20 = 0, на букве - физический
+        LHLD hvno               ; 0000 «Дисковод» - виртуальный долой:
+        MOV  A,H                ; SET 20 = 0, на букве - физический
+        ORA  L
         JZ   hm4
-        MOV  L,A
         CALL vcimg
         JC   hmerr
         LDA  hdisk              ; SET: поле 20 (буква дисковода) - A: 1, B: 2
@@ -1598,23 +1612,20 @@ hm4:    CALL vclet
         CALL oclr
         LDA  hdisk              ; что теперь в виртуальном НГМД - для рамки
         STA  VFDL
-        LDA  hvno               ; та же дискета на другой букве - обмен
-        MOV  L,A
-        MVI  H,0
+        LHLD hvno               ; та же дискета на другой букве - обмен
         SHLD VFDN
         SHLD hwn
         CALL hswap
         LXI  H,0                ; на букве - дисковод
         CALL hset
+        LHLD hvno
+        MOV  A,H
+        ORA  L
         LXI  H,tvok0            ; итог - после панели, до клавиши (MSG23)
-        LDA  hvno
-        ORA  A
         JZ   hm5
         LXI  H,tvok1            ; « Дискета NNNN подключена к НГМД»
         CALL oputs
-        LDA  hvno
-        MOV  L,A
-        MVI  H,0
+        LHLD hvno
         CALL hputn
         LXI  H,tvok2
 hm5:    CALL oputs

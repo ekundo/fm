@@ -72,12 +72,6 @@ R_MSG   EQU  6                  ; сообщение, вопрос
 R_CMD   EQU  7                  ; командная строка
 R_CLK   EQU  10                 ; часы (за COLORS: 015E-0160)
 CLDAT   EQU  0161h              ; данные часов в ядре, до KOI866 (0180h)
-cltx    EQU  CLDAT              ; 11 байт в канал
-clfr    EQU  CLDAT+11
-clrb    EQU  CLDAT+12           ; 7 байт ответа
-clkh     EQU  CLDAT+19
-clkm     EQU  CLDAT+20
-cltxt   EQU  CLDAT+23           ; ' 00:00',0 - до 017Fh
 
 ; ---- драйвер ОС: таблица входов в начале OSDRV -------------------------------
 OS_INIT EQU  OSDRV+0            ; подготовить (запомнить, что потом вернуть)
@@ -125,6 +119,8 @@ SC_WAIT EQU  SCRDRV+24          ; дождаться, пока плата дор
 SC_TEXT EQU  SCRDRV+27          ; как SC_PUTS, но только знаки по чистому фону
                                 ; роли (пробелы и фон не трогает)
 SC_CLK  EQU  SCRDRV+33          ; часы в строке 0, если есть (clock.inc)
+SC_EXT  EQU  SCRDRV+36          ; только у блиттера (SCKIND = 2): типы FM.EXT - в таблицу
+                                ; драйвера, для цвета файлов (портит WBUF)
 SC_PUTN EQU  SCRDRV+30          ; как SC_PUTS, одна и та же строка в B строках
                                 ; экрана подряд (D, D+1, ...)
 

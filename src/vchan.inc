@@ -38,9 +38,36 @@ vcclos: MVI  A,6
         OUT  VPFCR
         RET
 
-; Образ дискеты НЖМД L (1..256) - в виртуальный дисковод: FILE 1, L-1 даёт
-; имя образа в /fdd, STRSET 3 ставит его. CY - не вышло.
-vcimg:  DCR  L
+; Номер дискеты НЖМД, чей образ в виртуальном дисководе (0 - ничей), -> HL:
+; VDISK без данных. CY - плата этого запроса не знает или ошибка.
+vcvget: MVI  B,0
+; Дискета HL (hvq) - в виртуальный дисковод (B = 2).
+vcvd:   SHLD hvq
+        MVI  A,0FFh
+        STA  hvr                ; нет ответа - не «нет такого запроса»
+        MVI  A,1Ah
+        CALL hvreq
+        LHLD hvr+1
+        RET
+
+; Образ дискеты НЖМД HL (с 1) - в виртуальный дисковод. CY - не вышло.
+; Прошивка (и эмуляторы) старше 25.12.2026 запроса VDISK не знает (статус 1):
+; тогда FILE 1, HL-1 даёт имя образа в /fdd, STRSET 3 ставит его - только
+; первые 256.
+vcimg:  PUSH H
+        MVI  B,2
+        CALL vcvd
+        POP  H
+        RNC
+        LDA  hvr
+        DCR  A
+        STC
+        RNZ
+        DCX  H
+        MOV  A,H
+        ORA  A
+        STC
+        RNZ
         MOV  A,L
         STA  hvq+1
         MVI  A,1
@@ -218,7 +245,7 @@ hvr2:   IN   VPDAT
         POP  D
         ORA  A
         RET
-hvno:   .db  0
+hvno:   .dw  0
 hvseq:  .db  0
 hvop:   .db  0
 hvql:   .db  0

@@ -2618,6 +2618,13 @@ eflush: XRA  A
         RET
 
 ; Выход: FM.EDT - долой, экран - панелям.
+eexx:   LDA  eattr+8            ; правили, может быть, FM.EXT
+        CPI  'E'
+        JNZ  REDRAW
+        LDA  SCKIND
+        CPI  2
+        CZ   SC_EXT
+        JMP  REDRAW
 eexit:  LXI  H,0FFFFh
         SHLD PNOC
         CALL ESCR+3             ; сдвиг экрана - снова FFh
@@ -2627,7 +2634,7 @@ eexit:  LXI  H,0FFFFh
         CALL BDOS
         LDA  ehxf               ; F5 - в hex (накладка просмотра); там F5 -
         ORA  A                  ; назад сюда (HXA = 1, место - в HXA+1),
-        JZ   REDRAW             ; АР2 - к панелям. Накладка правки после
+        JZ   eexx               ; АР2 - к панелям. Накладка правки после
         MVI  A,M_VIEW           ; неё - заново, её переменные - начальные
         MVI  B,5
         CALL OVLCALL

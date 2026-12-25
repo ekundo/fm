@@ -11,7 +11,7 @@
 ; встроенным шрифтом (r = FFh), x знака - 6 * колонка + 16 (слева, как у
 ; консолей ОС, 16 пустых точек), y - линия FFh - 10 * строка.
 
-        INCLUDE layout.inc
+        INCLUDE ../out/core.sym
 RDATA   EQU  RING+16
 RSIZE   EQU  4080
 
@@ -25,9 +25,10 @@ RSIZE   EQU  4080
         JMP  B_BLNK
         JMP  B_PTR
         JMP  BDRAIN
-        JMP  B_PUTS             ; SC_TEXT: плата рисует клетку целиком - как PUTS
+        JMP  B_NAME             ; SC_TEXT: плата рисует клетку целиком - как PUTS
         JMP  B_PUTN
         JMP  CLOCK
+        JMP  B_EXT
 
 ; Указатель мыши - курсор блиттера: заголовок кольца, байт 7 - X (в режиме
 ; 512 - старшие 8 разрядов, младший - разряд 0 байта 13), 8 - Y, 9 -
@@ -50,7 +51,9 @@ bpt0:   STA  RING+8
 bpt1:   STA  RING+9
         RET
 
-B_INIT: MVI  A,1                ; кольцо работает - BDRAIN ждёт
+B_INIT: LXI  H,B_NAME           ; строка под курсором панели - тоже файл списка
+        SHLD HLOUT+1
+        MVI  A,1                ; кольцо работает - BDRAIN ждёт
         STA  BACT
         CALL OS_GSCR            ; сдвиг системы - вернуть на выходе
         STA  BSCR
@@ -304,6 +307,27 @@ B_PUTN: PUSH PSW
         DCR  B
         JNZ  B_PUTN
         RET
+; Файл списка (имя 8, метка, тип): запускаемый - как все, белым, прочие - ролью
+; рамки, голубым. Под курсором (роль не R_NORM) и если выключено (EXTHL) - как есть.
+B_NAME: ORA  A
+        JNZ  B_PUTS
+        LDA  EXTHL
+        ORA  A
+        MVI  A,R_NORM
+        JNZ  B_PUTS
+        LDA  EXTAB              ; FM.EXT нет или пуст - выделять нечего
+        ORA  A
+        JZ   B_PUTS
+        PUSH H
+        PUSH D
+        LXI  D,9
+        DAD  D
+        CALL EXTQ
+        POP  D
+        POP  H
+        MVI  A,R_NORM
+        JZ   B_PUTS
+        MVI  A,R_FRAME
 B_PUTS: STA  FROLE
         ORA  A                  ; R_NORM: ║ и │ в строке - ролью рамки, как
         JZ   bpn                ; у NC (рамки голубые, файлы белые)
@@ -332,6 +356,107 @@ bp3:    MOV  A,M                ; знаки: КОИ-8 -> CP866
         POP  H
         INX  H
         JMP  bp3
+
+; Z - тип HL (3 знака) есть в EXTAB. Портит DE, BC; HL цел. Старшие разряды -
+; признаки файла - не в счёт, регистр букв - в счёт, как у ВК (EXTRUN).
+EXTQ:   LXI  D,EXTAB
+eq1:    LDAX D
+        ORA  A
+        JZ   eq9
+        PUSH H
+        PUSH D
+        MVI  B,3
+eq2:    MOV  A,M
+        ANI  7Fh
+        MOV  C,A
+        LDAX D
+        CMP  C
+        JNZ  eq3
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  eq2
+eq3:    POP  D
+        POP  H
+        RZ
+        INX  D
+        INX  D
+        INX  D
+        JMP  eq1
+eq9:    INR  A                  ; NZ - нет
+        RET
+
+; Типы из FM.EXT - в EXTAB, каждый один раз. Строки читаются, как в EXTRUN:
+; конец - «.» или 1Ah. Файла нет - таблица пуста.
+B_EXT:  XRA  A
+        STA  EXTAB
+        LDA  HOME               ; дом, затем другой квазидиск. Дискеты, в отличие от
+        CALL bxop               ; ВК, не смотрим: старт и выход из редактора ждали бы
+        JNZ  bx0                ; их до секунд
+        LDA  DRVD
+        CPI  'Y'
+        RNZ
+        LDA  HOME
+        XRI  7                  ; 3 <-> 4
+        CALL bxop
+        RZ
+bx0:    CALL FLOAD
+        LXI  H,EXTAB
+        SHLD EXTP
+        LXI  H,WBUF
+bx1:    MOV  A,M
+        CPI  '.'
+        RZ
+        CPI  1Ah
+        RZ
+        CPI  21h                ; пустая строка
+        JC   bx4
+        CALL EXTQ
+        JZ   bx4                ; уже есть
+        XCHG                    ; место в таблице?
+        LHLD EXTP
+        MOV  A,H
+        CPI  (EXTEND-4) >> 8
+        JC   bx2
+        MOV  A,L
+        CPI  (EXTEND-4) & 0FFh
+        RNC
+bx2:    PUSH D
+        MVI  B,3
+bx3:    LDAX D
+        ANI  7Fh
+        MOV  M,A
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  bx3
+        MVI  M,0
+        SHLD EXTP
+        POP  H
+bx4:    MOV  A,M                ; к следующей строке
+        CPI  1Ah
+        RZ
+        INX  H
+        CPI  0Ah
+        JNZ  bx4
+        JMP  bx1
+
+; Открыть FM.EXT на диске A (3 - C:, 4 - D:): NZ - есть.
+bxop:   LXI  H,FCBEXT
+        SHLD FFCB
+        MOV  M,A
+        XCHG
+        PUSH D
+        CALL FCBCLR
+        CALL USER0
+        POP  D
+        MVI  C,15
+        CALL BDOS
+        PUSH PSW
+        CALL USERBK
+        POP  PSW
+        INR  A
+        RET
 
 ; R_NORM по отрезкам: знаки рамки - ролью R_FRAME, прочие - R_NORM.
 bpn:    MOV  A,M
@@ -574,5 +699,8 @@ WADR:   .dw  RDATA
 RFREE:  .dw  0
 PALT:   .ds  16
         INCLUDE clock.inc
+EXTP:   .dw  0
+EXTAB:  .db  0                  ; типы по 3 байта, за последним 0; до конца места драйвера
+EXTEND  EQU  COREND
 
         END

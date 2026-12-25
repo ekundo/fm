@@ -766,7 +766,7 @@ STSAVE: LDA  STBUF+2            ; «вернёмся» и параметры - �
         MVI  B,4
         CALL CPYB
         LXI  H,SAVMK
-        MVI  B,3
+        MVI  B,5
         CALL CPYB
         LXI  H,STBUF
         LXI  D,STREC
@@ -813,7 +813,7 @@ STLOAD: XRA  A
         CPI  'Z'
         JNZ  sl8
         LXI  D,SAVMK
-        MVI  B,3
+        MVI  B,5
         CALL CPYB
 sl8:    LDA  STBUF+2
         DCR  A
@@ -1209,7 +1209,7 @@ REDRAW: MVI  A,20               ; стенду: перерисовка (20 - н�
 ; Место часов (строка 0, колонки 74-79): шапка правой панели до него не
 ; доходит, а без часов платы его никто не чистит.
 CLKFLD: MVI  A,1                ; часы платы - в следующем же кадре
-        STA  clfr
+        STA  CLDAT+11           ; clfr (clock.inc)
         LXI  D,004Ah
         MVI  B,1
         MVI  C,6

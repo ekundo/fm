@@ -15,8 +15,12 @@ ROWD    EQU  23
 
 fset:   CALL CURHIDE
         LXI  H,mmain
-        LXI  D,0603h            ; выбран «Сорт.»
-        CALL omenu
+        LXI  D,0703h            ; выбран «Сорт.»
+        LDA  SCKIND             ; «Файлы» - только с блиттером
+        CPI  2
+        JNZ  fse1
+        INR  D
+fse1:   CALL omenu
         CPI  1
         JZ   sverif
         CPI  2
@@ -27,9 +31,13 @@ fset:   CALL CURHIDE
         JZ   sscreen
         CPI  5
         JZ   sdir
+        CPI  6
+        JZ   shlst
+        CPI  7
+        JZ   sexth
 sret:   CALL oclr
         JMP  SC_SHOW
-mmain:  .db  0,'Реж.коп.',0,'Диск"B"',0,'Сорт.',0,'Экран',0,'Скрытые',0
+mmain:  .db  0,'Реж.коп.',0,'Диск"B"',0,'Сорт.',0,'Экран',0,'Скрытые',0,'НЖМД',0,'Файлы',0
 
 ; ---- да/нет по байту HL: 'Y' - пункт 1, 'N' - 2 (CO 2479, 2456) -----------
 syn:    PUSH H
@@ -57,6 +65,34 @@ sverif: LXI  H,VERIFY
 sdiskb: LXI  H,BENA
         LXI  B,mdiskb
         JMP  syn
+; ---- список дискет НЖМД: с файлами и занятым местом или только номер и метка
+; (каталоги дискет читаются, пока нет клавиш, и тормозят ход по списку) -------
+shlst:  LDA  HDLST
+        INR  A
+        MOV  E,A
+        LXI  H,mhlst
+        MVI  D,3
+        CALL omenu
+        DCR  A
+        CPI  2
+        JNC  sret               ; АР2
+        STA  HDLST
+        JMP  sret
+; ---- цвет файлов с блиттером: запускаемые (тип есть в FM.EXT) белые, прочие голубые
+sexth:  LDA  EXTHL
+        INR  A
+        MOV  E,A
+        LXI  H,mexth
+        MVI  D,3
+        CALL omenu
+        DCR  A
+        CPI  2
+        JNC  sret               ; АР2
+        STA  EXTHL
+        CALL oclr
+        JMP  REDRAW
+mexth:  .db  'Запускаемые файлы',0,'Выделять цветом',0,'Не выделять',0
+mhlst:  .db  'Список НЖМД',0,'С файлами и занятым местом',0,'Номер и метка',0
 mverif: .db  'Проверку',0,'Делать',0,'Не делать',0
 mdiskb: .db  'Диск "B"',0,'Доступен',0,'Отключен',0
 
@@ -1564,7 +1600,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0.2',13,10
+mins:   .db  13,10,'File Manager 1.0.3',13,10
         .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'
