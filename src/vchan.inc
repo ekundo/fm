@@ -51,52 +51,8 @@ vcvd:   SHLD hvq
         RET
 
 ; Образ дискеты НЖМД HL (с 1) - в виртуальный дисковод. CY - не вышло.
-; Прошивка (и эмуляторы) старше 25.12.2026 запроса VDISK не знает (статус 1):
-; тогда FILE 1, HL-1 даёт имя образа в /fdd, STRSET 3 ставит его - только
-; первые 256.
-vcimg:  PUSH H
-        MVI  B,2
-        CALL vcvd
-        POP  H
-        RNC
-        LDA  hvr
-        DCR  A
-        STC
-        RNZ
-        DCX  H
-        MOV  A,H
-        ORA  A
-        STC
-        RNZ
-        MOV  A,L
-        STA  hvq+1
-        MVI  A,1
-        STA  hvq
-        MVI  A,11h
-        MVI  B,2
-        CALL hvreq
-        RC
-        LDA  hvrl               ; имя - за статусом и числом образов
-        SUI  2
-        RC
-        STC
-        RZ
-        MOV  B,A
-        INR  B                  ; STRSET 3, имя
-        MVI  A,3
-        STA  hvq
-        LXI  H,hvr+2
-        LXI  D,hvq+1
-        MOV  C,B
-        DCR  C
-vci1:   MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  C
-        JNZ  vci1
-        MVI  A,10h
-        JMP  hvreq
+vcimg:  MVI  B,2
+        JMP  vcvd
 
 ; SET: виртуальный дисковод - на букву A (0 - снять). CY - не вышло.
 vclet:  STA  hvq+1

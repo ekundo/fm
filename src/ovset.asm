@@ -1,7 +1,7 @@
 ; Накладка M_SET: «9» - настройки, как у CO (co.asm 23AC, 2479, 2456, 23CF,
 ; 24E8, 249C). Меню - в строке 23 (общее меню CO 0CF1, ovui.inc). Значения
-; - байты SETS ядра и поля панели; в подкачку их пишет ядро (STSAVE) при
-; выходе и перед запуском программы, как CO пишет CO.PRM.
+; - байты SETS ядра и поля панели; в подкачку их пишет ядро (STSAVE):
+; после «9», при выходе и перед запуском программы, как CO пишет CO.PRM.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
@@ -36,7 +36,10 @@ fse1:   CALL omenu
         CPI  7
         JZ   sexth
 sret:   CALL oclr
-        JMP  SC_SHOW
+        CALL SC_SHOW
+ssave:  XRA  A                  ; настройки - в FM.SWP и на плату сразу: по
+        STA  STBUF+2            ; ВВОД+БЛК из FM не выходят
+        JMP  STSAVE
 mmain:  .db  0,'Реж.коп.',0,'Диск"B"',0,'Сорт.',0,'Экран',0,'Скрытые',0,'НЖМД',0,'Файлы',0
 
 ; ---- да/нет по байту HL: 'Y' - пункт 1, 'N' - 2 (CO 2479, 2456) -----------
@@ -90,7 +93,8 @@ sexth:  LDA  EXTHL
         JNC  sret               ; АР2
         STA  EXTHL
         CALL oclr
-        JMP  REDRAW
+        CALL REDRAW
+        JMP  ssave
 mexth:  .db  'Запускаемые файлы',0,'Выделять цветом',0,'Не выделять',0
 mhlst:  .db  'Список НЖМД',0,'С файлами и занятым местом',0,'Номер и метка',0
 mverif: .db  'Проверку',0,'Делать',0,'Не делать',0
@@ -1600,7 +1604,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0.3',13,10
+mins:   .db  13,10,'File Manager 1.0.4',13,10
         .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'

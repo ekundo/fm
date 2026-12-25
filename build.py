@@ -40,6 +40,7 @@ MODULES = [
     (15, 'ovkeys.asm', 0x4000, 0x2000),
     (16, 'ovedit.asm', 0x4000, 0x2000),
     (17, 'ovdisk.asm', 0x4000, 0x2000),
+    (20, 'ovkv.asm', 0x4000, 0x2000),
     (18, 'edscr.asm', 0x9400, 0x470),
     (19, 'ovsav.asm', 0x9400, 0x470),
 ]
@@ -99,6 +100,9 @@ def main():
         body += b + bytes(n * 128 - len(b))
         rec += n
     head += bytes(128 - len(head))
+    # карта OVBLK (core.asm) - 56 блоков по 1 КБ: файл длиннее читался бы через БДОС, медленно
+    if rec > 448:
+        sys.exit('FM.OVL: %d записей, а карта блоков - до 448' % rec)
     open(os.path.join(OUT, 'FM.OVL'), 'wb').write(bytes(head) + bytes(body))
     # текстовые файлы поставки: UTF-8 в doc/ -> КОИ-8, ВК ПС, 1Ah до записи
     for n in ('FM.HLP', 'FM.MNU', 'FM.EXT', 'FM.ZGR'):

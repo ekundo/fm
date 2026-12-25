@@ -1338,18 +1338,6 @@ dcv1:   SHLD dvn
         JNZ  dcend
         CALL vcprb              ; платы нет - без системных дорожек
         JNZ  dcf
-        LHLD dvn                ; старая плата знает только 1..256
-        DCX  H
-        MOV  A,H
-        ORA  A
-        JZ   dcv2
-        CALL vcopen
-        CALL vcvget
-        PUSH PSW
-        CALL vcclos
-        POP  PSW
-        JC   dcf
-dcv2:
         CALL oclr
         LXI  H,tcvw
         CALL oputs

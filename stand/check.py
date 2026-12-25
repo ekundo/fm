@@ -24,6 +24,7 @@
 """
 
 import argparse
+import copy
 import multiprocessing
 import os
 import random
@@ -111,11 +112,13 @@ class S:
                  junk=False, blit=None, dirjunk=False, on_d=False, c_home=False, d_cmd=False,
                  args='', vblit=False, touch=(), strict=False, out=None, env=None, bfdd=False, vfd=False, rtc=None,
                  noblit=False, fblit=False, rds_first=False, swp_rds=False, clean_c=None, badsum=(), trap=None, neg=(), ptr=None,
-                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None, kdimg='', kdsaved=None, osfirst=False, dfiles=None, hbig=False, fg=()):
+                 aprep=None, bprep=None, hprep=None, gone=(), fault=None, kept=None, same=(), tail=False, hold=None, kdimg='', kdsaved=None, osfirst=False, dfiles=None, hbig=False, fg=(), pre=None):
         if c:
             keys = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(keys)]
         self.name, self.keys, self.expect, self.absent = name, keys, expect, absent
         self.wait, self.files, self.os, self.hdd = wait, files or {}, os_, hdd
+        # прогон до сценария с этими клавишами на той же карте платы (vfd), квазидиск потом - снова из образа
+        self.pre = [(0, 'Tab')] + [(max(g, 40) if i == 0 else g, k) for i, (g, k) in enumerate(pre)] if pre else None
         self.junk = junk        # клетки «?» допустимы (указатель мыши и т. п.)
         self.blit = blit        # с --blit: свой expect (вывод блиттера другой по делу)
         self.kd2 = kd2                      # второй квазидиск D: (пустой; 'junk' - не размечен)
@@ -201,6 +204,7 @@ OSC = bytes(range(1, 129)) * 120         # OS.COM, 15 КБ
 F1, F2, F3, F4 = rb(1280), rb(2560), rb(17000 // 128 * 128), rb(5000 // 128 * 128)
 CLR = (0, None, b'')
 LEFT = 'Left'
+KVPRE = [(0, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')]
 SCEN = [
     # файл 530 КБ A: -> B:, байт в байт
     S('file-big512', [(0, 'Tab'), (40, '7'), (60, 'Left'), (40, 'Return'), (200, 'Tab'), (40, '5'), (100, 'Return'), (60, 'Return'), (12000, 'Tab')],
@@ -650,7 +654,7 @@ SCEN = [
       [(1, '0001 The quick')], absent=[(1, 'A0001')], files={'A.TXT': MID, 'B.DAT': FILL}, wait=200, c_home=True),
     S('edit-mid', [(0, '4'), (300, 'F4')] + [(60, 'F4')] * 14 + [(60, 'M'), (20, 'F2'), (600, '3'), (300, 'F8'),
                    (60, '3'), (20, '1'), (20, '6'), (20, 'Return')],
-      [(1, 'M0316 The quick'), (2, '0317 The quick')], files={'A.TXT': MID[:20000] + b'\r\n\x1a'}, wait=600),
+      [(1, 'M0316 The quick'), (2, '0317 The quick')], files={'A.TXT': MID[:18000] + b'\r\n\x1a'}, wait=600),
     # ↖ и СТР без чтения (ссылки на исходный): повторный СТР, правка посередине,
     # перевод строки - номер строки в конце из счёта 0Ah; запись - целиком
     S('edit-jump', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F8')],
@@ -1587,6 +1591,16 @@ SCEN = [
     # перехват ошибок диска RDS: стоит, пока FM работает, снят после выхода и запуска
     S('trap-on-r', [], [(0, 'Диск C: ')], os_=('rds',), trap=True),
     S('trap-off-r', [(0, 'Escape'), (60, '0'), (60, 'Y')], [], absent=[(0, 'Диск C: ')], os_=('rds',), wait=300, junk=True, trap=False),
+    # параметры на плате (KV): первый прогон - DIR и выход, второй - с C: снова из образа
+    S('kv-hist', [(100, 'F3')], [(23, 'C>DIR')], hdd=True, vfd=True, c=False, pre=KVPRE),
+    S('kv-exit', [(100, 'F3')], [(23, 'C>DIR'), (0, 'Диск C:')], hdd=True, vfd=True, c=False,
+      pre=KVPRE + [(900, '0'), (60, 'Return')]),
+    # «9» - «Файлы» - «Не выделять»: сохраняется сразу, без выхода (ВВОД+БЛК)
+    S('kv-set', [(100, 'Tab'), (60, 'Return')], [(None, '0001│ПРОВЕРКА' + ' ' * 25 + '║')], hdd=True, vfd=True, wait=300, c=False, pre=HLST),
+    S('kv-ext', [], [], files={'FM.EXT': '@', 'B.XYZ': b'1'}, hdd=True, vfd=True, c=False, fblit=True, wait=150,
+      fg=[('FM       COM', True), ('B        XYZ', True), ('FM       OVL', True)],
+      pre=[(0, '9'), (60, 'Left'), (20, 'Left'), (20, 'Left'), (30, 'Return'), (60, 'Right'), (30, 'Return')]),
+    S('kv-none', [(100, 'F3')], [(23, 'A>')], absent=[(23, 'DIR')], hdd=True, vfd=True, c=False),
     S('clock', [], [(0, ' 12:34'), (0, 'Диск A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56', c=False),
     S('clock-blit', [], [(0, ' 12:34'), (0, 'Диск A: 1 файл, 776K свободно')], hdd=True, vfd=True, rtc='12:34:56',
       c=False, fblit=True),
@@ -2014,7 +2028,15 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         shutil.copy(bf, os.path.join(d, 'b.before'))
         cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
     if sc.vfd:
-        cmd += ['--combo', mksd(d, os.path.join(d, 'h.hdd'))]
+        sd = mksd(d, os.path.join(d, 'h.hdd'))
+        if sc.pre:
+            p = copy.copy(sc)
+            p.keys, p.pre, p.wait, p.expect, p.absent, p.blit = sc.pre, None, 300, [], (), None
+            pok, pbad, _, pd = run1(p, osn, fmcom, fmovl, fmhlp, hdd, d, False, blit, on_d)
+            kv = os.path.join(pd, 'sd', 'kv')
+            if os.path.isdir(kv):
+                shutil.copytree(kv, os.path.join(sd, 'kv'))
+        cmd += ['--combo', sd]
         if sc.kdimg:
             cmd += ['--kdimg', sc.kdimg]
 

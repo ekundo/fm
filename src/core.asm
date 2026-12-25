@@ -167,8 +167,8 @@ st1:    MOV  A,B
         CALL OS_INIT
         CALL OS_UNRG            ; RDS: свой CCP (после запуска) - снять
         CALL SWINIT             ; подкачка
-        CALL STLOAD             ; состояние, если вернулись после запуска
-        CALL HLOAD              ; история команд
+        MVI  B,0                ; параметры с платы - в подкачку, STLOAD (состояние,
+        CALL KVCALL             ; если вернулись после запуска) и HLOAD (история)
         MVI  A,M_HDD            ; дискеты НЖМД: есть ли, восстановить выбор
         MVI  B,2
         CALL OVLCALL
@@ -768,7 +768,11 @@ STSAVE: LDA  STBUF+2            ; «вернёмся» и параметры - �
         LXI  H,SAVMK
         MVI  B,5
         CALL CPYB
-        LXI  H,STBUF
+        CALL STWR
+        MVI  B,1                ; и на плату
+KVCALL: MVI  A,M_KV
+        JMP  OVLCALL
+STWR:   LXI  H,STBUF
         LXI  D,STREC
         MVI  B,1
         JMP  SWWR
@@ -821,10 +825,7 @@ sl8:    LDA  STBUF+2
         STA  STBUF+2            ; признак - долой (A = 0)
         INR  A
         STA  STRET
-        LXI  H,STBUF
-        LXI  D,STREC
-        MVI  B,1
-        CALL SWWR
+        CALL STWR
 sl9:    LDA  COLBG              ; цвета - ОС (CO 151F)
         MOV  B,A
         LDA  COLFG
