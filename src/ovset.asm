@@ -646,10 +646,17 @@ izcp:   LDA  izcnt
         STA  izon
 izc1:   XRA  A
         STA  ikeep
+        LHLD izlp               ; имя на доме, следом - на дискете
+        PUSH H
+        LXI  D,11
+        DAD  D
+        CALL ifcbs
+        POP  H
+        LXI  D,ifd+1
+        CALL icp11
+        CALL ic00
         LHLD izlp
-        CALL icopy
-        LHLD izlp
-        LXI  D,-11
+        LXI  D,-22
         DAD  D
         SHLD izlp
         LXI  H,izcnt
@@ -660,7 +667,9 @@ iz9:    XRA  A
         RET
 ; Список FM.ZGR - в izlst: имя в строке («ИМЯ.ТИП», пробелы мимо), конец -
 ; строка «.» или конец файла. izcnt - сколько, izlp - последнее. Файла с диска нет - при копии мимо.
-izgr:   LXI  H,izlst-11
+; «НОВОЕ=ИМЯ» - файл ИМЯ с дискеты на доме зовётся НОВОЕ: у RDS автозапуск и
+; на A:, и на C: - AUTOEXEC.BAT, а команды в них разные (A:FM и FM).
+izgr:   LXI  H,izlst-22
         SHLD izlp
         LXI  H,izf
         MVI  B,36
@@ -680,15 +689,13 @@ iz0:    MVI  M,0
         RZ                      ; списка нет
         MVI  A,128
         STA  izp
-iz1:    LXI  H,iznm             ; имя - пробелами
-        MVI  B,11
-iz2:    MVI  M,' '
-        INX  H
-        DCR  B
-        JNZ  iz2
+iz1:    LXI  H,izsrc            ; имена - пробелами
+        CALL iz1a
         LXI  H,iznm
+        CALL iz1a               ; B = 0 - знаков в строке
+        LXI  H,iznm
+iz2b:   SHLD izb
         MVI  C,8                ; сколько ещё влезет в эту часть
-        MVI  B,0                ; знаков в строке
 iz3:    CALL izgetc
         CPI  1Ah
         JZ   iz3e
@@ -699,9 +706,15 @@ iz3:    CALL izgetc
         CPI  21h                ; пробелы, ТАБ - мимо
         JC   iz3
         INR  B
-        CPI  '.'
+        CPI  '='
+        JNZ  iz3b
+        LXI  H,izsrc
+        JMP  iz2b
+iz3b:   CPI  '.'
         JNZ  iz4
-        LXI  H,iznm+8           ; тип
+        LHLD izb                ; тип
+        LXI  D,8
+        DAD  D
         MVI  C,3
         JMP  iz3
 iz4:    CPI  'a'
@@ -728,12 +741,18 @@ iz3a:   MOV  A,B                ; строка кончилась
         CPI  ' '
         RZ                      ; «.» - конец списка
         LHLD izlp
-        LXI  D,11
+        LXI  D,22
         DAD  D
         SHLD izlp
         XCHG
         LXI  H,iznm
         CALL icp11
+        LXI  H,izsrc
+        MOV  A,M
+        CPI  ' '
+        JNZ  iz3c
+        LXI  H,iznm             ; «=» нет - имя то же
+iz3c:   CALL icp11
         LXI  H,izcnt
         INR  M
         MOV  A,M
@@ -742,6 +761,13 @@ iz3a:   MOV  A,B                ; строка кончилась
         LDA  izeof
         ORA  A
         JZ   iz1
+        RET
+; HL - 11 пробелов; B = 0
+iz1a:   MVI  B,11
+iz2:    MVI  M,' '
+        INX  H
+        DCR  B
+        JNZ  iz2
         RET
 ; Знак списка; конец - 1Ah.
 izgetc: PUSH H
@@ -1604,7 +1630,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0.6',13,10
+mins:   .db  13,10,'File Manager 1.0.7',13,10
         .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'
@@ -1629,6 +1655,8 @@ ifd:    .ds  36
 ieof:   .db  0
 ikeep:  .db  0
 IZMAX   EQU  64                 ; больше в каталог C: не войдёт
-izlst   EQU  $                  ; IZMAX имён по 11, за концом накладки
+izsrc   EQU  $                  ; имя справа от «=»
+izb     EQU  $+11               ; начало имени, которое читаем
+izlst   EQU  $+13               ; IZMAX пар имён по 22, за концом накладки
 
         END

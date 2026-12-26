@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
-"""Собрать выпуск FM: на каждую сборку T-72 архив, дискету и квазидиск.
+"""Собрать выпуск FM: архив, дискету и квазидиск на каждую сборку T-72 и на RDS.
 
     python3 build.py
-    python3 tools/release.py [каталог] [--base каталог с co-t72*.fdd/.edd]
+    python3 tools/release.py [каталог]
 
-Основа образов - готовые рабочие диски выпуска CO под T-72
-(github.com/ekundo/co-t72, Releases): в них уже стоят своя сборка T-72 на
-системных дорожках дискеты и в OS.COM квазидиска, софт, на который ссылаются
-FM.MNU и FM.EXT (MEDIT, SID, RUND, KOD, SYSGEN, GO, SAVE*.COM), и HDIR.
-Выпуск меняет в них CO на FM и убирает то, что к FM не относится (VDE, ARC2):
+На дисках только сам FM, система и автозапуск; прочий софт (MEDIT, SID,
+SYSGEN...) FM находит на A: и B:, например на дискете винчестера.
 
-  fm-t72X.zip  каталог fm-t72X: файлы FM, FM.ZGR, RDS.COM, os-t72X.rom,
-               README.txt
-  fm-t72X.fdd  загрузочная дискета: T-72 X на системных дорожках, FM с
-               комплектом и RDS.COM; автозапуск A:FM ставит FM на C:
-  fm-t72X.edd  квазидиск: OS.COM сборки X, FM, автозапуск FM под T-72
-               (INITIALC.SUB) и под RDS (AUTOEXEC.BAT)
+  fm-t72X.zip  каталог fm-t72X: файлы FM, FM.ZGR, os-t72X.rom, README.txt
+  fm-t72X.fdd  загрузочная дискета: T-72 X на системных дорожках и в OS.COM,
+               FM; автозапуск A:FM (INITIAL.SUB) ставит FM и OS.COM на C:
+  fm-t72X.edd  квазидиск: OS.COM сборки X, FM, автозапуск INITIALC.SUB
+  fm-rds.*     то же с RDS 3.10 (сборка одна на все оборудование). Автозапуск
+               на дискете - AUTOEXEC.BAT с A:FM, на C: - AUTOEXEC.BAT с FM
+               (на дискете он лежит как AUTOEXEC.C, см. FM.ZGR)
 
-Основу можно скачать: gh release download v2.3.2 -R ekundo/co-t72 -p 'co-t72*'
--D work/co-t72-2.3.2 (каталог по умолчанию).
+Описатель загрузочного сектора дискеты - с base/co-t72.fdd (tools/sysfdd.py).
 """
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,17 +28,14 @@ import zipfile
 
 FM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(FM, 'out')
-VERSION = '1.0.6'                 # и в шапке doc/FM.HLP.txt
-BUILDS = {
+VERSION = '1.0.7'                 # и в шапке doc/FM.HLP.txt
+T72 = {
     'f': 'два НГМД и два квазидиска',
     'h': 'НЖМД и два квазидиска, без НГМД',
     'hx': 'все оборудование',
     'k': 'только квазидиски',
 }
 DIST = ['FM.COM', 'FM.OVL', 'FM.HLP', 'FM.MNU', 'FM.EXT']
-# не для FM: редактор VDE и архиватор ARC2 с показательным архивом
-DROP = ['VDE.COM', 'VDE.QRF', 'VDE.DOC', 'VDE266.DOC', 'VDE266.QRF', 'ARC2.COM', 'DEMO.PK2']
-CO = ['CO.COM', 'CO.HLP', 'CO.EXT', 'CO.MNU', 'CO.PRM', 'CO.HDD', 'CO.SCR', 'CO.ZGR']
 
 
 VSDL = os.environ.get('V06X_SRC', os.path.expanduser('~/src/vector06c-co-t72/tools/vector06sdl'))
@@ -56,21 +51,23 @@ def tool(name):
 
 
 def names(cmd, img):
-    r = subprocess.run([sys.executable] + cmd + ['list', img], check=True, capture_output=True, text=True)
-    return r.stdout.replace(' ', '')       # kdimg печатает «CO      .PRM»
+    """Имена файлов образа: {'FM.COM', ...}."""
+    r = subprocess.run([sys.executable] + cmd + ['list', img], check=True, capture_output=True, text=True).stdout
+    return {re.sub(r'\s', '', m) for m in re.findall(r'(?m)^(?:\d+ +u\d+ )?([A-Z0-9]+ *\.[A-Z0-9]+)', r)}
 
 
-def sub(path, text):
+def sub(path, *lines):
+    t = ''.join(x + '\r\n' for x in lines).encode()
     with open(path, 'wb') as f:
-        f.write(text.encode() + b'\r\n' + b'\x1a' * (128 - len(text) - 2))
+        f.write(t + b'\x1a' * (128 - len(t)))
     return path
 
 
-def readme(v):
-    return '''File Manager (FM) %s - файловый менеджер для "Вектора-06Ц", сборка для os-t72%s.rom
-(%s)
+def readme(name, osrom, hw, rds):
+    return '''File Manager (FM) %(ver)s - файловый менеджер для "Вектора-06Ц", сборка с %(osname)s
+(%(hw)s)
 
-  v06x --rom os-t72%s.rom --fdd fm-t72%s.fdd --edd fm-t72%s.edd
+  v06x --rom %(rom)s --fdd %(name)s.fdd --edd %(name)s.edd
 
 FM повторяет CO (С. М. Шишатский, 1993) и работает под МикроДОС T-72 и
 RDS 3.10 одним и тем же FM.COM. Справка - клавиша "1".
@@ -83,23 +80,28 @@ RDS 3.10 одним и тем же FM.COM. Справка - клавиша "1".
 Установка: запустить FM с дискеты, он сам перенесет себя на C:
 ("FM D:" - на второй квазидиск D:). "FM /N" - без блиттера ComboLite.
 
-fm-t72%s.fdd - загрузочная дискета: на системных дорожках T-72, в каталоге
-FM с комплектом, софт для FM.MNU и FM.EXT и RDS.COM - RDS 3.10, запуск
-из T-72 командой RDS. fm-t72%s.edd - квазидиск с системой и FM, FM
-поднимается сам и под T-72 (INITIALC.SUB), и под RDS (AUTOEXEC.BAT).
+%(name)s.fdd - загрузочная дискета: система, FM и автозапуск. При первом
+запуске FM ставит себя, OS.COM и автозапуск на C:.
+%(name)s.edd - готовый квазидиск: то же, что после установки. FM поднимается
+сам (%(auto)s).
 
-os-t72%s.rom - МикроДОС T-72, сборка ImproverX от 17.09.2026 (GPLv3),
-исходники: https://github.com/ImproverX/MDOS_T-72
-На более старых T-72 нет таблицы оборудования, и FM не видит винчестер.
+Другого софта на дисках нет. Программы, которые называют FM.MNU и FM.EXT
+(MEDIT, SID, RUND, KOD, SYSGEN, GO), FM ищет сам на C:, A: и B:, они могут
+лежать, например, на дискете НЖМД.
 
-RDS.COM - RDS 3.10 В. А. Вьюнова, модификация ImproverX от 27.02.2026
-(GPLv3), исходники: https://github.com/ImproverX/RDS
+%(src)s
 
-Проверено в эмуляторе v06x. Копия дискеты через виртуальный дисковод
-ComboLite на самой плате еще не проверялась.
+Проверено в эмуляторе v06x.
 
 Ошибки: https://github.com/ekundo/fm-v06c/issues
-''' % (VERSION, v, BUILDS[v], v, v, v, v, v, v)
+''' % {'ver': VERSION, 'name': name, 'rom': osrom, 'hw': hw,
+       'osname': 'RDS 3.10' if rds else 'МикроДОС T-72',
+       'auto': 'AUTOEXEC.BAT' if rds else 'INITIALC.SUB',
+       'src': ('''rds310.rom (она же OS.COM) - RDS 3.10 В. А. Вьюнова, модификация ImproverX
+от 27.02.2026 (GPLv3), исходники: https://github.com/ImproverX/RDS''' if rds else
+               '''%s (она же OS.COM) - МикроДОС T-72, сборка ImproverX от 17.09.2026
+(GPLv3), исходники: https://github.com/ImproverX/MDOS_T-72
+На более старых T-72 нет таблицы оборудования, и FM не видит винчестер.''' % osrom)}
 
 
 def rdsfiles(e, rom, rds, work, kd):
@@ -123,12 +125,25 @@ def rdsfiles(e, rom, rds, work, kd):
     run(*kd, 'del', e, 'INITIALC.SUB')
 
 
+def rdsboot(e, rom, work, kd):
+    """Квазидиск с RDS в OS.COM проходит через неё один раз: RDS кладёт
+    RDS.SYS в блоки 180-195 и COMMAND.SYS, и файлы FM туда уже не попадут.
+    Её загрузчик RDS.COM (128 байт) убираем: он появится при запуске."""
+    saved = os.path.join(work, 'rds.edd')
+    subprocess.run([V06X, '--rom', rom, '--edd', e, '--novideo', '--nosound', '--max-frame', '900'],
+                   cwd=work, env=dict(os.environ, V06X_EDD_SAVE=saved), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not os.path.exists(saved) or not {'RDS.SYS', 'COMMAND.SYS'} <= names(kd, saved):
+        sys.exit('%s: RDS не записала RDS.SYS и COMMAND.SYS (v06x: %s)' % (e, V06X))
+    shutil.copy(saved, e)
+    if 'RDS.COM' in names(kd, e):
+        run(*kd, 'del', e, 'RDS.COM')
+
+
 def main():
     ap = argparse.ArgumentParser(description='выпуск FM')
     ap.add_argument('dest', nargs='?', default=os.path.join(FM, 'release'))
-    ap.add_argument('--base', default=os.path.join(FM, 'work', 'co-t72-2.3.2'))
     a = ap.parse_args()
-    for n in DIST + ['FM.ZGR']:
+    for n in DIST + ['FM.ZGR', 'FM.ZGR-RDS']:
         if not os.path.exists(os.path.join(OUT, n)):
             sys.exit('нет out/%s: сначала python3 build.py' % n)
     for p in ('src/ovset.asm', 'doc/FM.HLP.txt'):
@@ -140,54 +155,45 @@ def main():
     os.makedirs(work)
     fdd = [tool('cpmimg.py'), '--geom', 'fdd']
     kd = [tool('kdimg.py')]
-    rds = os.path.join(FM, 'base', 'rds310.rom')
+    base = os.path.join(FM, 'base', 'co-t72.fdd')
+    builds = [('fm-t72' + v, os.path.join('t72', 'os-t72%s.rom' % v), hw, False) for v, hw in T72.items()]
+    builds.append(('fm-rds', 'rds310.rom', 'НГМД, НЖМД и два квазидиска', True))
     print('выпуск FM %s' % VERSION)
-    for v in BUILDS:
-        name = 'fm-t72' + v
-        rom = os.path.join(FM, 'base', 't72', 'os-t72%s.rom' % v)
-        bf = os.path.join(a.base, 'co-t72%s.fdd' % v)
-        be = os.path.join(a.base, 'co-t72%s.edd' % v)
-        for p in (rom, bf, be):
-            if not os.path.exists(p):
-                sys.exit('нет %s' % p)
+    for name, rom, hw, rds in builds:
+        rom = os.path.join(FM, 'base', rom)
+        fm = [(os.path.join(OUT, n), n) for n in DIST]
+        zgr = (os.path.join(OUT, 'FM.ZGR-RDS' if rds else 'FM.ZGR'), 'FM.ZGR')
+        # RDS с дискеты успевает создать на C: загрузчик RDS.COM и занять им первую
+        # запись каталога, а там нужна OS.COM (см. ниже); при запуске создаст снова
+        fa = sub(os.path.join(work, 'a.sub'), *(['ERA C:RDS.COM'] if rds else []), 'A:FM')
+        fc = sub(os.path.join(work, 'c.sub'), 'FM')
+        onc = 'AUTOEXEC.BAT' if rds else 'INITIALC.SUB'     # автозапуск на C:
 
-        # дискета: CO долой, FM с FM.ZGR и RDS.COM, автозапуск A:FM
         f = os.path.join(a.dest, name + '.fdd')
-        shutil.copy(bf, f)
-        have = names(fdd, f)
-        for n in CO + DROP + ['INITIAL.SUB', 'INITIALC.SUB']:
-            if n in have:
-                run(*fdd, 'del', f, n)
-        for n in DIST + ['FM.ZGR']:
-            run(*fdd, 'put', f, os.path.join(OUT, n), n)
-        run(*fdd, 'put', f, rds, 'RDS.COM')
-        run(*fdd, 'put', f, sub(os.path.join(work, 'initial.sub'), 'A:FM'), 'INITIAL.SUB')
-        run(*fdd, 'put', f, sub(os.path.join(work, 'initialc.sub'), 'FM'), 'INITIALC.SUB')
-        run(tool('sysfdd.py'), f, rom, '--base', bf, '--check')
+        if os.path.exists(f):
+            os.remove(f)
+        run(*fdd, 'create', f)
+        run(tool('sysfdd.py'), f, rom, '--base', base)
+        auto = [(fa, 'AUTOEXEC.BAT'), (fc, 'AUTOEXEC.C')] if rds else [(fa, 'INITIAL.SUB'), (fc, onc)]
+        for p, n in [(rom, 'OS.COM')] + fm + [zgr] + auto:
+            run(*fdd, 'put', f, p, n)
+        run(tool('sysfdd.py'), f, rom, '--base', base, '--check')
 
-        # квазидиск: CO долой, FM, автозапуск FM
+        # OS.COM - первая запись каталога: старые загрузчики другую не найдут
         e = os.path.join(a.dest, name + '.edd')
-        shutil.copy(be, e)
-        have = names(kd, e)
-        for n in CO + DROP + ['INITIALC.SUB']:
-            while n in have:
-                run(*kd, 'del', e, n)
-                have = names(kd, e)
-        rdsfiles(e, rom, rds, work, kd)
-        for n in DIST:
-            run(*kd, 'put', e, os.path.join(OUT, n), n)
-        run(*kd, 'put', e, sub(os.path.join(work, 'initialc.sub'), 'FM'), 'INITIALC.SUB')
-        run(*kd, 'put', e, sub(os.path.join(work, 'autoexec.bat'), 'FM'), 'AUTOEXEC.BAT')   # то же для RDS
+        run(*kd, 'format', e)
+        run(*kd, 'put', e, rom, 'OS.COM')
+        if rds:
+            rdsboot(e, rom, work, kd)
+        for p, n in fm + [(fc, onc)]:
+            run(*kd, 'put', e, p, n)
 
-        # архив
         kit = os.path.join(work, name)
         os.makedirs(kit)
-        for n in DIST + ['FM.ZGR']:
-            shutil.copy(os.path.join(OUT, n), kit)
-        shutil.copy(rds, os.path.join(kit, 'RDS.COM'))
-        shutil.copy(rom, kit)
+        for p, n in fm + [zgr, (rom, os.path.basename(rom))]:
+            shutil.copy(p, os.path.join(kit, n))
         with open(os.path.join(kit, 'README.txt'), 'wb') as fh:
-            fh.write(readme(v).replace('\n', '\r\n').encode())
+            fh.write(readme(name, os.path.basename(rom), hw, rds).replace('\n', '\r\n').encode())
         z = os.path.join(a.dest, name + '.zip')
         with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as zf:
             for n in sorted(os.listdir(kit)):

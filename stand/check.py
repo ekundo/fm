@@ -720,6 +720,11 @@ SCEN = [
       absent=[(None, 'XYZ      COM'), (None, 'A: ')], c=False, on_a=True,
       files={'FM.ZGR': b'ZA1.COM\r\n\r\n  zb2.com\r\nNONE.COM\r\n.\r\nXYZ.COM\r\n\x1a',
              'ZA1.COM': b'S' * 300, 'ZB2.COM': b'K' * 3000}, afiles={'XYZ.COM': (0, b'X' * 200)}, wait=150),
+    # «НОВОЕ=ИМЯ» в FM.ZGR (автозапуск RDS): файл с A: на C: - под другим именем, прочие - под своим
+    S('install-zgr-as', [], [(23, 'A>'), (24, '1Помощь')], c=False, on_a=True,
+      files={'FM.ZGR': b'ZA1.COM\r\nnew.bat = ZB2.C\r\nOLD.BAT=NONE.C\r\nZC3.COM\r\n.\r\n\x1a',
+             'ZA1.COM': b'S' * 300, 'ZB2.C': b'K' * 300, 'ZC3.COM': b'U' * 300},
+      kept={'C:0:ZA1.COM': b'S' * 300, 'C:0:NEW.BAT': b'K' * 300, 'C:0:ZC3.COM': b'U' * 300}, wait=900),
     # файл списка не влез на C: - его долой, остальной список мимо, FM работает;
     # список идёт с конца, как у CO: ZD4 - первым, до своих, ZA1 - уже мимо
     S('install-zgr-full', [(1500, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
