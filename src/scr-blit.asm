@@ -248,14 +248,24 @@ B_SHOW: MVI  A,20h              ; SHOW
         ORA  A
         RZ
         MVI  M,0
-        CALL BDRAIN             ; кольцо дочитано - команды разобраны, но на
-        MVI  B,SHOWF            ; экране их ещё нет: плата выгружает слой в
-bsh1:   CALL BWAIT              ; начале гашения, и ПЛИС сводит строки до трёх
-        DCR  B                  ; кадров. Раньше цвета вставали через кадр, и
-        JNZ  bsh1               ; на реале старт мелькал мусором
+        MVI  A,7                ; кольцо дочитано - ещё не на экране: плата потом
+        OUT  3Fh                ; выгружает слой, а ПЛИС его сводит. Ждём «кадр
+        LXI  D,0                ; готов»: ПЛИС снимает кадр, когда ESP всё
+bsh1:   IN   3Fh                ; выгрузила, и снимает «занято». Не дольше 1 с
+        ANI  02h
+        JZ   bsh2
+        DCX  D
+        MOV  A,D
+        ORA  E
+        JNZ  bsh1
+bsh2:   MVI  A,04h              ; обычный режим: оба снимка ПЛИС переснимает по
+        OUT  3Fh                ; лучу, по кадру на каждый, - пока экран чёрный.
+        MVI  B,3                ; Первый кадр неполный. Раньше цвета вставали
+bsh3:   CALL BWAIT              ; через кадр, и на реале старт мелькал мусором
+        DCR  B
+        JNZ  bsh3
         XRA  A
         JMP  B_BLNK
-SHOWF   EQU  8
 BPAL:   .db  0
 BACT:   .db  0
 
@@ -292,21 +302,33 @@ bdr3:   POP  PSW
         POP  B
         RET
 
-; Строка HL до нуля в (D, E) ролью A: одна команда TEXT.
-; Строка HL в B строках экрана с D (роль A): по одной.
-B_PUTN: PUSH PSW
-        PUSH B
-        PUSH D
-        PUSH H
+; Шаблон списка (DRAWROWS, единственный, кто зовёт): строка HL в 20 строках
+; экрана со 2-й, колонка E - 0 или 40. Знаками - только первая, остальные
+; плата размножает сама (COPY): 20 строк знаков - 0,38 с на панель.
+B_PUTN: PUSH D
         CALL B_PUTS
-        POP  H
         POP  D
-        POP  B
-        POP  PSW
-        INR  D
-        DCR  B
-        JNZ  B_PUTN
-        RET
+        MOV  A,E
+        ORA  A
+        MVI  C,8                ; x в парах точек: 16 и 256
+        JZ   bpk1
+        MVI  C,128
+bpk1:   LXI  H,BPKT
+bpk2:   MOV  A,M
+        INX  H
+        ORA  A
+        JZ   PUBL
+        CPI  0FFh
+        JNZ  bpk3
+        MOV  A,C
+bpk3:   CALL RPUT
+        JMP  bpk2
+; COPY: x, y (FFh - 10 * строка), ширина в колонках по 16 точек, высота, куда x, y.
+BPKT:   .db  3, 0FFh, 235, 15, 10, 0FFh, 225
+        .db  3, 0FFh, 235, 15, 20, 0FFh, 215
+        .db  3, 0FFh, 235, 15, 40, 0FFh, 195
+        .db  3, 0FFh, 235, 15, 80, 0FFh, 155
+        .db  3, 0FFh, 235, 15, 40, 0FFh, 75, 0
 ; Файл списка (имя 8, метка, тип): запускаемый - как все, белым, прочие - ролью
 ; рамки, голубым. Под курсором (роль не R_NORM) и если выключено (EXTHL) - как есть.
 B_NAME: ORA  A
@@ -314,10 +336,10 @@ B_NAME: ORA  A
         LDA  EXTHL
         ORA  A
         MVI  A,R_NORM
-        JNZ  B_PUTS
+        JNZ  bpone
         LDA  EXTAB              ; FM.EXT нет или пуст - выделять нечего
         ORA  A
-        JZ   B_PUTS
+        JZ   bpone
         PUSH H
         PUSH D
         LXI  D,9
@@ -326,8 +348,10 @@ B_NAME: ORA  A
         POP  D
         POP  H
         MVI  A,R_NORM
-        JZ   B_PUTS
+        JZ   bpone
         MVI  A,R_FRAME
+bpone:  STA  FROLE              ; в имени рамок нет - одним отрезком
+        JMP  bpall
 B_PUTS: STA  FROLE
         ORA  A                  ; R_NORM: ║ и │ в строке - ролью рамки, как
         JZ   bpn                ; у NC (рамки голубые, файлы белые)
@@ -343,19 +367,43 @@ bp2:    POP  H
         MOV  A,B
         ORA  A
         RZ
+        CALL BSEG
+        JMP  PUBL
+
+; Отрезок одной роли (FROLE): B знаков с HL в место D, E. HL - за ним, DE цел.
+; Знаки - в TBUF в CP866, оттуда в кольцо куском (RPBLK): по байту через RPUT
+; полная панель имён рисовалась 0,4 с.
+BSEG:   PUSH D
+        PUSH B
+        PUSH D
+        LXI  D,TBUF
+bg1:    MOV  A,M
+        INX  H
+        CPI  20h
+        JC   bg2
+        CPI  7Fh
+        JC   bg3
+bg2:    PUSH H
+        PUSH B
+        CALL K866
+        POP  B
+        POP  H
+bg3:    STAX D
+        INX  D
+        DCR  B
+        JNZ  bg1
+        POP  D
+        POP  B
         PUSH H
+        PUSH B
         LDA  FROLE
         CALL THEAD
+        POP  B
+        LXI  H,TBUF
+        CALL RPBLK
         POP  H
-bp3:    MOV  A,M                ; знаки: КОИ-8 -> CP866
-        ORA  A
-        JZ   PUBL
-        PUSH H
-        CALL K866
-        CALL RPUT
-        POP  H
-        INX  H
-        JMP  bp3
+        POP  D
+        RET
 
 ; Z - тип HL (3 знака) есть в EXTAB. Портит DE, BC; HL цел. Старшие разряды -
 ; признаки файла - не в счёт, регистр букв - в счёт, как у ВК (EXTRUN).
@@ -461,7 +509,7 @@ bxop:   LXI  H,FCBEXT
 ; R_NORM по отрезкам: знаки рамки - ролью R_FRAME, прочие - R_NORM.
 bpn:    MOV  A,M
         ORA  A
-        RZ
+        JZ   PUBL
         CALL bprol
         STA  FROLE
         PUSH H                  ; отрезок одной роли: B знаков
@@ -478,30 +526,10 @@ bpn1:   MOV  A,M
         INX  H
         JMP  bpn1
 bpn2:   POP  H
-        MOV  A,B
-        STA  BPCNT
-        PUSH D
         PUSH B
-        PUSH H
-        LDA  FROLE
-        CALL THEAD
-        POP  H
+        CALL BSEG
         POP  B
-bpn3:   PUSH B
-        MOV  A,M
-        PUSH H
-        CALL K866
-        CALL RPUT
-        POP  H
-        POP  B
-        INX  H
-        DCR  B
-        JNZ  bpn3
-        PUSH H
-        CALL PUBL
-        POP  H
-        POP  D
-        LDA  BPCNT              ; колонка - за отрезок
+        MOV  A,B                ; колонка - за отрезок
         ADD  E
         MOV  E,A
         JMP  bpn
@@ -513,7 +541,6 @@ bprol:  CPI  B_V
         RNZ
 bpr1:   MVI  A,R_FRAME
         RET
-BPCNT:  .db  0
 
 ; Прямоугольник пробелами: D, E - угол, B - строк, C - колонок, роль A.
 B_FILL: STA  FROLE
@@ -582,6 +609,37 @@ th1:    STA  TFLG
         STA  TN
         LXI  H,THDR
         MVI  B,11
+; B байт с HL - в кольцо. Есть место подряд - прямо, иначе по одному (RPUT).
+RPBLK:  PUSH H
+        LHLD RFREE
+        MOV  A,L
+        SUB  B
+        MOV  E,A
+        MOV  A,H
+        SBI  0
+        MOV  D,A
+        LHLD WADR
+        JC   rb1
+        MOV  A,L
+        ADD  B
+        MOV  A,H
+        ACI  0
+        CPI  (RDATA+RSIZE) >> 8
+        CMC
+rb1:    XCHG
+        JC   rb3
+        SHLD RFREE
+        POP  H
+rb2:    MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  rb2
+        XCHG
+        SHLD WADR
+        RET
+rb3:    POP  H
 th2:    MOV  A,M
         CALL RPUT
         INX  H
@@ -701,6 +759,7 @@ PALT:   .ds  16
         INCLUDE clock.inc
 EXTP:   .dw  0
 EXTAB:  .db  0                  ; типы по 3 байта, за последним 0; до конца места драйвера
-EXTEND  EQU  COREND
+TBUF    EQU  COREND-100         ; знаки отрезка (BSEG)
+EXTEND  EQU  TBUF
 
         END

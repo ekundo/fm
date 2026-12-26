@@ -10,8 +10,9 @@
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
-        JMP  kvload             ; 0 - старт: с платы - в FM.SWP, потом STLOAD и HLOAD
+        JMP  kvload             ; 0 - старт: state с платы - в FM.SWP, потом STLOAD и HLOAD
         JMP  kvsave             ; 1 - после STSAVE: из FM.SWP - на плату
+        JMP  kvhist             ; 2 - после первого кадра: история с платы
 
 HSIZE   EQU  1024
 KSIZE   EQU  130
@@ -34,31 +35,44 @@ kl1:    CALL kvopn
         LXI  D,STREC
         MVI  B,1
         CALL SWWR
-kl3:    CALL khsum              ; история: суммы сошлись - та же
+kl3:
+kl8:    CALL vcclos
+kl9:    CALL STLOAD
+        JMP  HLOAD              ; из FM.SWP: дальше M_HDD может писать её в новый (swrds)
+
+; История - после первого кадра: у C: только что из образа она с платы вся, 34
+; запроса, на старте это до 1,3 с. Вернулись после программы - FM.SWP свежее.
+kvhist: LDA  STRET
+        ORA  A
+        RNZ
+        CALL kvopn
+        RC
+        CALL kgets
+        JC   kh8
+        CALL khsum              ; суммы сошлись - та же
         LHLD kbuf+128
         CALL keq
-        JZ   kl8
+        JZ   kh8
         LXI  H,tkhis
         CALL kopen
-        JC   kl8
+        JC   kh8
         LXI  D,HSIZE
         CALL keq
-        JNZ  kl8
+        JNZ  kh8
         LXI  H,WBUF
         LXI  D,HSIZE
         CALL kread
-        JC   kl8
+        JC   kh8
         CALL ksum
         LHLD kbuf+128
         CALL keq
-        JNZ  kl8                ; другая: записалась не до конца
+        JNZ  kh8                ; другая: записалась не до конца
         LXI  H,WBUF
         LXI  D,HREC
         MVI  B,8
         CALL SWWR
-kl8:    CALL vcclos
-kl9:    CALL STLOAD
-        JMP  HLOAD
+        CALL HLOAD
+kh8:    JMP  vcclos
 
 kvsave: LDA  SWOK               ; подкачки нет - сохранять нечего
         ORA  A

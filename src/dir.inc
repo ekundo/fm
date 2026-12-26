@@ -406,29 +406,39 @@ DSORT:  LDA  DSORTM
         ORA  A                  ; шаг = n / 2
         RAR
         STA  SGAP
-ds1:    LDA  SGAP               ; i = шаг .. n-1
+ds1:    LXI  H,0                ; -14 * шаг: от e[j] к e[j-шаг]
+        LDA  SGAP
+        CALL DLADR
+        XRA  A
+        SUB  L
+        MOV  L,A
+        SBB  A
+        SUB  H
+        MOV  H,A
+        SHLD SK
+        LDA  SGAP               ; i = шаг .. n-1
         STA  SI
 ds2:    LDA  SI
         STA  SJ
+        LHLD DLIST
+        CALL DLADR              ; HL - e[j]
 ds3:    LDA  SGAP               ; j >= шаг и e[j-шаг] > e[j] - обмен
         MOV  B,A
         LDA  SJ
-        CMP  B
-        JC   ds4
         SUB  B
-        STA  SK
-        LHLD DLIST
-        CALL DLADR
+        JC   ds4
+        STA  SJ
+        XCHG
+        LHLD SK
+        DAD  D
         XCHG                    ; DE - e[j-шаг]
-        LDA  SJ
-        LHLD DLIST
-        CALL DLADR              ; HL - e[j]
         PUSH H
         PUSH D
         CALL DCMP               ; C - e[j] < e[j-шаг]
         POP  D
         POP  H
         JNC  ds4
+        PUSH D
         MVI  B,DENT             ; обмен
 ds5:    LDAX D
         MOV  C,M
@@ -439,8 +449,7 @@ ds5:    LDAX D
         INX  D
         DCR  B
         JNZ  ds5
-        LDA  SK
-        STA  SJ
+        POP  H
         JMP  ds3
 ds4:    LDA  DCNT
         MOV  B,A
@@ -514,25 +523,18 @@ dc9:    POP  D
 
 ; HL = HL + A * 14.
 DLADR:  PUSH D
-        MOV  E,A
-        MVI  D,0
-        PUSH H
-        MOV  L,E
-        MOV  H,D
-        DAD  H
-        DAD  H
-        DAD  H
-        DAD  H
         XCHG
-        DAD  H
-        XCHG
-        MOV  A,L
-        SUB  E
         MOV  L,A
-        MOV  A,H
-        SBB  D
-        MOV  H,A
-        POP  D
+        MVI  H,0
+        DAD  H                  ; + 2A
+        XCHG
+        DAD  D
+        XCHG
+        DAD  H                  ; + 4A
+        XCHG
+        DAD  D
+        XCHG
+        DAD  H                  ; + 8A
         DAD  D
         POP  D
         RET
@@ -652,4 +654,4 @@ USEEN:  .ds  16
 SGAP:   .db  0
 SI:     .db  0
 SJ:     .db  0
-SK:     .db  0
+SK:     .dw  0

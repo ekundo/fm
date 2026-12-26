@@ -1604,7 +1604,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0.4',13,10
+mins:   .db  13,10,'File Manager 1.0.5',13,10
         .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'

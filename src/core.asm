@@ -168,7 +168,7 @@ st1:    MOV  A,B
         CALL OS_UNRG            ; RDS: свой CCP (после запуска) - снять
         CALL SWINIT             ; подкачка
         MVI  B,0                ; параметры с платы - в подкачку, STLOAD (состояние,
-        CALL KVCALL             ; если вернулись после запуска) и HLOAD (история)
+        CALL KVCALL             ; если вернулись после запуска)
         MVI  A,M_HDD            ; дискеты НЖМД: есть ли, восстановить выбор
         MVI  B,2
         CALL OVLCALL
@@ -183,15 +183,18 @@ st2:
         CALL SC_INIT
         LDA  MOUSE              ; указатель между секторами винта - можно
         STA  MPTRON
-        XRA  A                  ; каталоги обеих панелей
-        CALL DIRLOAD
-        MVI  A,1
-        CALL DIRLOAD
-        CALL STCUR              ; курсоры - как были до запуска
+        LDA  ACTIVE             ; активная панель - сразу, как прочитана; каталог
+        CALL stpan              ; второй на винте - ещё до секунды
+        CALL DRAWTL
+        CALL SC_SHOW
+        LDA  ACTIVE
+        XRI  1
+        CALL stpan
         MVI  A,1
         STA  PHASE
-        CALL DRAWALL
         CALL SC_SHOW
+        MVI  B,2                ; история: с платы она идёт долго, панели уже видны
+        CALL KVCALL
         LDA  ARGK               ; «FM @KDSAVE»
         ORA  A
         MVI  A,M_DISK
@@ -832,15 +835,17 @@ sl9:    LDA  COLBG              ; цвета - ОС (CO 151F)
         MOV  C,A
         JMP  OS_COLR
 
-; После чтения каталогов: курсоры панелей - как в STBUF (если вернулись),
-; не дальше конца списка; окно - чтобы курсор был виден.
+; Панель A на старте: каталог, курсор - как был до запуска, рисунок.
+stpan:  CALL DIRLOAD
+        CALL STCUR
+        LDA  DPAN
+        JMP  DRAWPAN
+; После чтения каталога: курсор панели DPAN - как в STBUF (если вернулись), не
+; дальше конца списка; окно - чтобы курсор был виден.
 STCUR:  LDA  STRET
         ORA  A
         RZ
-        XRA  A
-        CALL stc1
-        MVI  A,1
-stc1:   STA  DPAN
+        LDA  DPAN
         CALL PANPTR
         PUSH H
         LXI  D,P_N
@@ -884,13 +889,8 @@ stc5:   CPI  20
         SUI  20
         INR  D
         JMP  stc5
-stc6:   PUSH H                  ; видно колонок: K - 3, P - 2
-        LXI  B,P_VIEW
-        DAD  B
-        MOV  A,M
-        POP  H
+stc6:   CALL PGVP               ; видно колонок: K - 3, P - 2
         MVI  E,3
-        CPI  'P'
         JNZ  stc8
         DCR  E
 stc8:   LXI  B,P_TOP
@@ -1222,7 +1222,7 @@ DRAWALL:
         CALL DRAWPAN
         MVI  A,1
         CALL DRAWPAN
-        LDA  ACTIVE
+DRAWTL: LDA  ACTIVE
         STA  DPAN
         MVI  A,1
         CALL HILITE
@@ -1484,23 +1484,7 @@ oo2:    LDAX D
         SUI  3
         CPI  2
         JNC  oo4
-        LXI  D,FCBO             ; записей в файле (ф. 35), блоков по 1 КБ
-        MVI  C,35
-        CALL BDOS
-        LHLD FCBO+33
-        LXI  D,7
-        DAD  D
-        MOV  A,H                ; блоков = (записей + 7) / 8, до 48 - карта
-        CPI  2                  ; есть (больше - через БДОС)
-        JNC  oo4
-        RAR                     ; CY = разряд 0 H
-        MOV  A,L
-        RAR
-        RRC
-        RRC
-        ANI  3Fh
-        CPI  57
-        JNC  oo4
+        LDA  OVDIR+127          ; блоков в файле - build.py, до 56
         MOV  C,A
         LXI  H,FCBO
         LXI  D,OVBLK
@@ -1678,6 +1662,12 @@ sw0:    XRA  A
         STA  SWOK
         LXI  D,FCBS
         CALL FCBCLR
+        CALL SWMAP              ; есть целиком на квазидиске - обмен прямой,
+                                ; БДОС (4 прохода каталога) не нужна
+        LDA  SWDIR
+        ORA  A
+        JNZ  swfast
+        LXI  D,FCBS
         PUSH D                  ; ф. 17 кладёт запись каталога по DMA, а
         LXI  D,0080h            ; RDREC оставил его на последней записи
         MVI  C,26               ; накладки - в драйвере экрана (3C00)
@@ -1753,6 +1743,8 @@ sw3:    LXI  D,FCBS
 sw9:    MVI  A,1
         STA  SWOK
         JMP  SWMAP
+swfast: STA  SWOK
+        RET
 swbad:  LXI  D,FCBS             ; не влез - долой
         MVI  C,16
         CALL BDOS

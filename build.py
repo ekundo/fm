@@ -99,7 +99,8 @@ def main():
         head += bytes([num]) + rec.to_bytes(2, 'little') + bytes([n]) + addr.to_bytes(2, 'little')
         body += b + bytes(n * 128 - len(b))
         rec += n
-    head += bytes(128 - len(head))
+    # последний байт - блоков по 1 КБ в файле (OVOPEN: карта блоков)
+    head += bytes(127 - len(head)) + bytes([(rec + 7) // 8])
     # карта OVBLK (core.asm) - 56 блоков по 1 КБ: файл длиннее читался бы через БДОС, медленно
     if rec > 448:
         sys.exit('FM.OVL: %d записей, а карта блоков - до 448' % rec)
