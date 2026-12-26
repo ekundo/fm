@@ -34,10 +34,7 @@ DIRLOAD:
         STA  DHID
         LXI  H,USEEN
         MVI  B,16
-dl2:    MVI  M,0
-        INX  H
-        DCR  B
-        JNZ  dl2
+        CALL MFILL
 ; Пустой дисковод - пустая панель с «Ошибка диска» (CO 0F33: « Диск Error »), без вопроса
 ; ОС: у T-72 перехват ошибки диска, как CO 12A7; у RDS - проба готовности.
         LXI  H,0
@@ -51,13 +48,16 @@ dl2:    MVI  M,0
         JNC  dl2b
         CALL OS_DRDY
         JC   dlerr
-dl2b:   LDA  DDRV               ; диск - выбрать
+dl2b:   CALL dhopen             ; дискета НЖМД - прямо с винта, мимо БДОС
+        LXI  H,dhpar
+        JNC  dl2c
+        LDA  DDRV               ; диск - выбрать
         MOV  E,A
         MVI  C,14
         CALL BDOS
         MVI  C,31               ; параметры диска: BSH, BLM, DSM, AL0/AL1
         CALL BDOS
-        INX  H
+dl2c:   INX  H
         INX  H
         MOV  A,M
         STA  DBSH
@@ -80,27 +80,11 @@ dl2b:   LDA  DDRV               ; диск - выбрать
         MOV  H,M
         MOV  L,A
         PUSH H
-        LHLD DDSM               ; карта: (DSM + 8) / 8 байт нулей
-        LXI  D,8
-        DAD  D
-        MVI  B,3
-dl1a:   MOV  A,H
-        ORA  A
-        RAR
-        MOV  H,A
-        MOV  A,L
-        RAR
-        MOV  L,A
-        DCR  B
-        JNZ  dl1a
-        XCHG
-        LXI  H,DBMP
-dl1b:   MVI  M,0
-        INX  H
-        DCX  D
-        MOV  A,D
-        ORA  E
-        JNZ  dl1b
+        LXI  H,DBMP             ; карта - нули, 512 байт
+        XRA  A
+        MOV  B,A
+        CALL MFILL
+        CALL MFILL
         POP  D
         LXI  H,DBMP
         MOV  M,E
@@ -108,22 +92,19 @@ dl1b:   MVI  M,0
         MOV  A,M
         ORA  D
         MOV  M,A
+        LDA  dhon
+        ORA  A
+        JNZ  dh0
         LXI  D,WBUF
         MVI  C,26
         CALL BDOS
         LXI  H,FCBQ             ; «?» - все записи каталога
-        MVI  M,'?'
-        INX  H
-        MVI  B,12
-dl3:    MVI  M,'?'
-        INX  H
-        DCR  B
-        JNZ  dl3
+        MVI  A,'?'
+        MVI  B,13
+        CALL MFILL
+        XRA  A
         MVI  B,23
-dl4:    MVI  M,0
-        INX  H
-        DCR  B
-        JNZ  dl4
+        CALL MFILL
         LXI  D,FCBQ
         MVI  C,17
 dl5:    CALL BDOS
@@ -136,18 +117,8 @@ dl5:    CALL BDOS
         ADD  A
         MOV  L,A
         MVI  H,WBUF >> 8
-        MOV  A,M                ; E5 E5 - запись ни разу не занята: каталог
-        CPI  0E5h               ; кончился, дальше - что угодно (CO 1E47:
-        JNZ  dl6                ; обход до неё, остальное - F5). Иначе мусор
-        INX  H                  ; за концом шёл в список файлов и строки
-        CMP  M                  ; «. user N dir»
-        DCX  H
+        CALL DREC
         JZ   dl9
-dl6:
-        PUSH H
-        CALL DBLKS
-        POP  H
-        CALL DENTRY
         LXI  D,FCBQ
         MVI  C,18
         JMP  dl5
@@ -193,6 +164,85 @@ dlnone: XRA  A
         MOV  A,B
         STA  DNUS
         JMP  PANPUT
+; Каталог дискеты НЖМД - 8 секторов ATA. Через БДОС он шёл 35-50 кадров на 50
+; файлов: вход на диск читает его целиком, а каждая ф. 18 копирует 128 байт.
+; Несписанное: RDS пишет каталог сразу (b7h.inc DRIV40), в буфере у неё только
+; данные файлов; T-72 держит последний сектор у себя - E203h пишет его.
+; CY - на диске не дискета НЖМД. Иначе HLBA - её каталог, dhon = 1.
+dhopen: XRA  A
+        STA  dhon
+        LDA  DDRV
+        CPI  2
+        CMC
+        RC
+        MOV  E,A
+        CALL OS_HDG
+        RC
+        MOV  A,H
+        ORA  L
+        STC
+        RZ                      ; 0000 - дисковод
+        PUSH H
+        LDA  OSKIND
+        STA  dhon
+        DCR  A
+        CZ   0E203h
+        POP  H
+        CALL HDSEEK
+        ORA  A
+        RET
+dh0:    MVI  B,8
+dh1:    PUSH B
+        LXI  H,HDBUF
+        CALL HDRD
+        JNZ  dlerr
+        LXI  H,HDBUF
+dh2:    CALL DREC
+        JZ   dh4
+        LXI  D,32
+        DAD  D
+        MOV  A,H
+        CPI  (HDBUF+512) >> 8
+        JNZ  dh2
+        LXI  D,1
+        CALL HDADD
+        POP  B
+        DCR  B
+        JNZ  dh1
+        JMP  dl9
+dh4:    POP  B
+        JMP  dl9
+dhon:   .db  0
+; Запись каталога HL - в карту блоков и в список; HL цел. Z - E5 E5: запись ни
+; разу не занята, каталог кончился, дальше - что угодно (CO 1E47: обход до
+; неё, остальное - F5). Иначе мусор за концом шёл в список файлов и строки
+; «. user N dir».
+DREC:   MOV  A,M
+        CPI  0E5h
+        JNZ  dr1
+        INX  H
+        CMP  M
+        DCX  H
+        RZ
+dr1:    PUSH H
+        CALL DBLKS
+        POP  H
+        PUSH H
+        CALL DENTRY
+        POP  H
+        ORI  1
+        RET
+; B байт A с HL.
+MFILL:  MOV  M,A
+        INX  H
+        DCR  B
+        JNZ  MFILL
+        RET
+; Параметры диска дискеты НЖМД - одни у T-72 (D_E935) и RDS (PARA).
+dhpar:  .dw  40
+        .db  4, 15, 0
+        .dw  187h, 127
+        .db  0C0h, 0
 ; A: и B: на дискете НЖМД - первой строкой «..»: родитель дискеты - список
 ; дискет винчестера (ВК; затея владельца, у CO нет). B - строк вставлено.
 dlup:   LDA  DDRV

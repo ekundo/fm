@@ -183,11 +183,8 @@ ml1:    MOV  M,C
 ; Строки 2-21 списка панели DPAN (с левой видимой колонки), без курсора.
 DRAWROWS:
         CALL PCOL0
-        MVI  A,1                ; шаблон: рамка и разделители без имён
-        STA  MKT
-        CALL MKROW
+        CALL MKROW              ; шаблон: рамка и разделители без имён
         XRA  A
-        STA  MKT
         STA  PROW
         LXI  H,LBUF             ; все 20 строк - одной заливкой: рамки в них
         LDA  PCOL               ; одни и те же
@@ -203,7 +200,6 @@ drw1:   CALL TXROW              ; имена - одними знаками по 
         CPI  20
         JC   drw1
         RET
-MKT:    .db  0
 
 ; Имена строки PROW списка панели DPAN - знаками (SC_TEXT) по фону шаблона.
 TXROW:  MVI  C,0
@@ -263,15 +259,13 @@ tx6:    CMP  C
         JNZ  tx1
         RET
 
-; LBUF = строка PROW списка панели DPAN: ║, колонки, ║.
+; LBUF = пустая строка списка панели DPAN: ║, разделители колонок, ║.
 MKROW:  LXI  H,LBUF
         MVI  M,B_V
         INX  H
+        MVI  A,' '
         MVI  B,38
-mr1:    MVI  M,' '
-        INX  H
-        DCR  B
-        JNZ  mr1
+        CALL MFILL
         MVI  M,B_V
         INX  H
         MVI  M,0
@@ -280,68 +274,9 @@ mr1:    MVI  M,' '
         MVI  A,B_VS             ; вид «K»: 3 колонки
         STA  LBUF+13
         STA  LBUF+26
-        LDA  MKT
-        ORA  A
-        RNZ
-        MVI  C,0
-mrk1:   PUSH B
-        CALL ROWENT             ; A - номер строки списка или FFh
-        POP  B
-        CPI  0FFh
-        JZ   mrk2
-        PUSH B
-        MOV  B,A
-        MOV  E,C                ; куда: LBUF + 1, 14, 27
-        MVI  D,0
-        LXI  H,KCOLS
-        DAD  D
-        MOV  E,M
-        MVI  D,0
-        LXI  H,LBUF
-        DAD  D
-        MOV  A,B
-        CALL ENTTXT
-        POP  B
-mrk2:   INR  C
-        MOV  A,C
-        CPI  3
-        JC   mrk1
         RET
 mrp:    MVI  A,B_V              ; вид «P»: 2 колонки
         STA  LBUF+20
-        LDA  MKT
-        ORA  A
-        RNZ
-        MVI  C,0
-mrp1:   PUSH B
-        CALL ROWENT
-        POP  B
-        CPI  0FFh
-        JZ   mrp2
-        PUSH B
-        MOV  B,A
-        MOV  A,C                ; LBUF + 1 + 20 * колонка
-        ORA  A
-        MVI  A,1
-        JZ   mrp3
-        MVI  A,21
-mrp3:   MOV  E,A
-        MVI  D,0
-        LXI  H,LBUF
-        DAD  D
-        MOV  A,B
-        PUSH H
-        CALL ENTTXT
-        POP  H
-        LXI  D,12               ; « КБK»
-        DAD  D
-        MOV  A,B
-        CALL ENTKB
-        POP  B
-mrp2:   INR  C
-        MOV  A,C
-        CPI  2
-        JC   mrp1
         RET
 
 ; Номер строки списка в строке экрана PROW, колонке C окна панели DPAN -> A
