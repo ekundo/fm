@@ -32,6 +32,7 @@ WBUF    EQU  7000h              ; рабочий буфер, 12 КБ
 WBUFEND EQU  0A000h
 MHARG   EQU  WBUF+1DF0h         ; ovmenu -> ovhdd: диск (0 A:, 1 B:) и дискета (2 байта)
 MHSV    EQU  WBUF+1DF4h         ; ovmenu: была «@HDD» (1), дискеты A: и B: до неё, из середины пакета (номер + 1)
+HITST   EQU  WBUF+2FC0h         ; ovhdd <-> ovhit: находки - курсор, страница, число (12 байт); за самими находками
 RING    EQU  0A000h             ; окно КД: кольцо блиттера, 4 КБ
 WVARS   EQU  0B000h             ; окно КД: прочие переменные, до BBFF
 HIST    EQU  WVARS+200h         ; история команд, 1 КБ (за HDBUF)
@@ -147,12 +148,13 @@ M_CPU   EQU  3                  ; экран: процессор
 M_BLIT  EQU  4                  ; экран: блиттер ComboLite
 M_FILE  EQU  10                 ; файловые операции (ovfile.asm)
 M_VIEW  EQU  11                 ; просмотр и кодировка (ovview.asm)
-M_SET   EQU  12                 ; настройки «9» (ovset.asm)
+M_SET   EQU  12                 ; настройки СС+7 (ovset.asm)
 M_MENU  EQU  13                 ; меню пользователя «2» (ovmenu.asm)
-M_HDD   EQU  14                 ; дискеты НЖМД (СС+7)
+M_HDD   EQU  14                 ; дискеты НЖМД («..», «9»)
 M_KEYS  EQU  15                 ; прочие клавиши CO (ovkeys.asm)
 M_EDIT  EQU  16                 ; редактор «4» (ovedit.asm)
 M_DISK  EQU  17                 ; восстановление удалённого СС+8 (ovdisk.asm)
+M_HIT   EQU  21                 ; действия с находками поиска по НЖМД (ovhit.asm)
 M_KV    EQU  20                 ; параметры на плате ComboLite (ovkv.asm)
 M_ESCR  EQU  18                 ; сдвиг строк правки и просмотра (edscr.asm), в хвосте рабочего буфера
 ESCR    EQU  9400h              ; его место: за буфером текста редактора (окно 9216 байт - меньше нельзя, см. ebal), до копии экрана (98C0h)

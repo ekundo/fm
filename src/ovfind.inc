@@ -9,12 +9,12 @@
 ; FMAX - поиск кончается, в строке 23 об этом сказано. АР2 во время поиска
 ; - стоп, найденное показывается.
 ;
-; Находки - в поле активной панели, как список СС+7 (те же клавиши, без
-; «6»): номер дискеты, «ИМЯ     .ТИП», метка дискеты (20 знаков, длиннее -
+; Находки - в поле активной панели, как список СС+7 (из команд -
+; «9», новый поиск, и «0»): номер дискеты, «ИМЯ     .ТИП», метка дискеты (20 знаков, длиннее -
 ; «...»). ВК - дискету на диск панели (с C: или D: панель сперва уходит на
 ; A:), пользователь - как у файла, курсор - на файл. АР2 - назад как было.
 
-        INCLUDE ovsel.inc
+        INCLUDE ovmask.inc
 
 hfind:  MVI  E,0
         CALL OS_HDG
@@ -139,6 +139,7 @@ hf3:    LDAX D
         INX  D
         DCR  B
         JNZ  hf3
+        MVI  M,0                ; байт 14 - отметка
         INX  H
         INX  H
         SHLD hfp
@@ -301,6 +302,83 @@ hdz2:   DCR  B
         JNZ  hdz1
         RET
 
+; Клавиши находок: СТР - отметить, «+» - все, «-» - ни одной, «5» - копия, «8» -
+; удалить отмеченные (нет - под курсором): накладка M_HIT.
+hfkey:  CPI  1Fh
+        JZ   hfmrk
+        CPI  '+'
+        MVI  C,1
+        JZ   hfall
+        CPI  '-'
+        MVI  C,0
+        JZ   hfall
+        CPI  '5'
+        MVI  B,0
+        JZ   hfact
+        CPI  '8'
+        MVI  B,1
+        JNZ  hlk1
+; Место списка - в HITST и обратно: после M_HIT ядро читает эту накладку заново.
+hfact:  PUSH B
+        LXI  H,hdisk            ; hdisk, hmax, hbase, hcur
+        LXI  D,HITST
+        MVI  B,6
+        CALL hcpyb
+        LXI  H,hfn              ; hfn, hfd, hftr
+        MVI  B,5
+        CALL hcpyb
+        LDA  hrel
+        STAX D
+        POP  B
+        MVI  A,M_HIT
+        CALL OVLCALL
+        LXI  H,HITST
+        LXI  D,hdisk
+        MVI  B,6
+        CALL hcpyb
+        LXI  D,hfn
+        MVI  B,5
+        CALL hcpyb
+        MOV  A,M
+        STA  hrel
+        MVI  A,1
+        STA  hmode
+        LHLD hfn                ; все удалены - список закрыть
+        MOV  A,H
+        ORA  L
+        JZ   hquit
+        CALL hbar
+hfrdr:  LHLD hbase
+        LDA  hcur
+        CALL hpage
+        JMP  hloop
+hfall:  LHLD hfn
+        XCHG
+        LXI  H,FBUF+14
+hfa1:   MOV  M,C
+        PUSH D
+        LXI  D,16
+        DAD  D
+        POP  D
+        DCX  D
+        MOV  A,D
+        ORA  E
+        JNZ  hfa1
+        JMP  hfrdr
+hfmrk:  CALL hcurno
+        CALL hfrec
+        LXI  D,14
+        DAD  D
+        MOV  A,M
+        XRI  1
+        MOV  M,A
+        LDA  hcur
+        DCR  A
+        STA  hrow
+        CALL hmkrow
+        CALL hhi
+        JMP  hdn
+
 ; HL - номер находки: HL -> она в FBUF.
 hfrec:  DAD  H
         DAD  H
@@ -310,7 +388,7 @@ hfrec:  DAD  H
         DAD  D
         RET
 
-; Строка находки hno в DE (уже пробелы): дискета, имя.тип, метка.
+; Строка находки hno в DE (уже пробелы): дискета, имя, тип, метка.
 hfrow:  PUSH D
         LHLD hno
         CALL hfrec
@@ -329,8 +407,18 @@ hfrow:  PUSH D
         INX  H
         MVI  B,8
         CALL hcpyb
-        MVI  A,'.'
-        STAX D
+        INX  H                  ; между именем и типом - пробел, как в панелях, или отметка
+        INX  H
+        INX  H
+        MOV  A,M
+        DCX  H
+        DCX  H
+        DCX  H
+        ORA  A
+        MVI  A,' '
+        JZ   hfw1
+        MVI  A,B_MARK
+hfw1:   STAX D
         INX  D
         MVI  B,3
         CALL hcpyb
@@ -497,9 +585,9 @@ hdtmp:  .ds  3
 hfmax:  .dw  0
 hfn:    .dw  0
 hfd:    .dw  0
+hftr:   .db  0                  ; hfn, hfd, hftr - подряд (hfact)
 hfp:    .dw  0
 hfr:    .dw  0
-hftr:   .db  0
 hfab:   .db  0
 hfany:  .db  0
 hlabn:  .dw  0

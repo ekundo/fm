@@ -12,11 +12,11 @@
         INCLUDE ../out/core.sym
         ORG  OVLWIN
         JMP  fcopy              ; 0 - «5» копия
-        JMP  fkszi              ; 1 - СС+5 копия с именем/маской
+        JMP  fkszi              ; 1 - СС+6 копия с именем/маской
         JMP  fren               ; 2 - «6» имя
         JMP  fdel               ; 3 - «8» убрать
         JMP  fattr              ; 4 - СС+2 атрибуты
-        JMP  fnew               ; 5 - СС+8 новый файл
+        JMP  fnew               ; 5 - СС+3 новый файл
         JMP  fdisk              ; 6 - «7» диск
 
 ROWD    EQU  23                 ; строка диалогов
@@ -60,306 +60,7 @@ oblnk:  LDA  onew
 ocnt:   .db  0
 onew:   .ds  11
 
-; ==== ФУБ ==========================================================================
-; ФУБ DE: диск A (0 - A), имя - 11 байт с HL (без старших разрядов, если
-; B = 0, иначе как есть), остальное - нули.
-ofcb:   INR  A
-        STAX D
-        PUSH D
-        INX  D
-        MVI  C,11
-of1:    MOV  A,M
-        INR  B
-        DCR  B
-        JNZ  of2
-        ANI  7Fh
-of2:    STAX D
-        INX  H
-        INX  D
-        DCR  C
-        JNZ  of1
-        MVI  C,24
-        XRA  A
-of3:    STAX D
-        INX  D
-        DCR  C
-        JNZ  of3
-        POP  D
-        RET
-; 11 байт имени записи HL (8 имени, мимо метки, 3 типа) -> orname.
-orecnm: LXI  D,orname
-        MVI  B,8
-        CALL ocpy
-        INX  H
-        MVI  B,3
-ocpy:   MOV  A,M
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  ocpy
-        RET
-orname: .ds  11
-
-; Чтение подряд (ф.20) ФУБ DE в HL. Экстент дочитан - сперва ф.17, есть ли
-; следующий: ф.20 открывает его сама, а T-72, не найдя, ищет на A: (файл
-; длиной ровно в 16 КБ на C: без дисковода - ошибка диска A:).
-ord20:  PUSH H
-        PUSH D
-        LXI  H,32
-        DAD  D
-        MOV  A,M
-        CPI  128
-        JNZ  ord2
-        POP  H                  ; HL - ФУБ
-        PUSH H
-        LXI  D,onxf
-        MVI  B,13
-        CALL ocpy
-        XRA  A
-        STAX D                  ; s1
-        INX  D
-        STAX D                  ; s2
-        LXI  H,onxf+12
-        INR  M
-        LXI  D,odbuf
-        CALL odma
-        LXI  D,onxf
-        MVI  C,17
-        CALL BDOS
-        INR  A
-        JNZ  ord2
-        POP  D                  ; нет - конец файла
-        POP  H
-        MVI  A,1
-        RET
-ord2:   POP  D
-        POP  H
-        PUSH D
-        XCHG
-        CALL odma
-        POP  D
-        MVI  C,20
-        JMP  BDOS
-onxf:   .ds  16
-
-ouser:  MOV  E,A                ; пользователь A
-        MVI  C,32
-        JMP  BDOS
-odma:   MVI  C,26               ; ДМА = DE
-        JMP  BDOS
-
-; Есть ли файл ФУБ DE (диск и имя) у пользователя A? NZ - есть, тогда
-; oattr - его признаки: разряд 0 - R/O, 1 - SYS.
-oexist: PUSH D
-        CALL ouser
-        LXI  D,odbuf
-        CALL odma
-        POP  D
-        PUSH D
-        MVI  C,17
-        CALL BDOS
-        POP  D
-        CPI  0FFh
-        RZ
-        ADD  A
-        ADD  A
-        ADD  A
-        ADD  A
-        ADD  A
-        MOV  L,A
-        MVI  H,0
-        LXI  B,odbuf+9
-        DAD  B
-        MOV  A,M
-        RLC
-        ANI  1
-        MOV  B,A
-        INX  H
-        MOV  A,M
-        RLC
-        RLC
-        ANI  2
-        ORA  B
-        STA  oattr
-        ORI  80h                ; NZ
-        RET
-oattr:  .db  0
-odbuf:  .ds  128
-
-; Файл уже есть: спросить, заменять ли (CO 1638). DE - ФУБ, A - его
-; пользователь, oattr - признаки. Z - заменять (признаки сняты, файл
-; удалён), NZ - пропустить.
-oreplace:
-        CALL orask
-        RNZ
-        JMP  ordel
-; Только вопрос: Z - заменять (файл ещё цел).
-orask:  STA  orusr
-        CALL oself              ; FM.SWP, FM.OVL дома - не заменять
-        JZ   oselfm
-        PUSH D
-        CALL oqname
-        POP  D
-        RET
-; Удалить файл ФУБ DE у пользователя orusr. Z.
-ordel:  LDA  orusr
-        PUSH D
-        CALL ouser
-        POP  D
-        PUSH D                  ; признаки - долой (ФУБ без старших разрядов)
-        MVI  C,30
-        CALL BDOS
-        POP  D
-        MVI  C,19
-        CALL BDOS
-        XRA  A
-        RET
-orusr:  .db  0
-; Z - ФУБ DE (пользователь A) - FM.SWP или FM.OVL у пользователя 0 дома:
-; FM пишет в них прямо по блокам (подкачка, накладки), стёртые или
-; заменённые - чужие блоки. DE цел.
-oself:  ORA  A
-        RNZ
-        LDAX D
-        LXI  H,HOME
-        CMP  M
-        RNZ
-        PUSH D
-        LXI  H,tswp
-        CALL ocm11
-        POP  D
-        RZ
-        PUSH D
-        LXI  H,tovl
-        CALL ocm11
-        POP  D
-        RET
-ocm11:  MVI  B,11
-ocm1:   INX  D
-        LDAX D
-        ANI  7Fh
-        CMP  M
-        RNZ
-        INX  H
-        DCR  B
-        JNZ  ocm1
-        RET
-tswp:   .db  'FM      SWP'
-tovl:   .db  'FM      OVL'
-; Отказ: сообщение до клавиши, NZ - «нет» (файл пропущен).
-oselfm: CALL oclr
-        LXI  H,tself
-        CALL oputs
-        CALL SC_SHOW
-        CALL ogetk
-        CALL oclr
-        CALL ohred
-        ORI  1
-        RET
-tself:  .db  'FM.SWP и FM.OVL заняты FM - не тронуты',0
-; Во всю строку: «Файл ИМЯ.ТИП уже есть (защищен, системный). Заменить?
-; (Y/N)», признаки - из oattr. DE - ФУБ. Z - Y. Потом строка - чистая, а при
-; копии - снова шапка (ohon).
-oqname: XCHG                    ; имя ФУБ - вывод DE портит
-        INX  H
-        PUSH H
-        CALL oclr
-        LXI  H,treal1
-        CALL oputs
-        POP  H
-        CALL onmput
-        LXI  H,treal
-        CALL oputs
-        LDA  oattr
-        CALL oatput
-        LXI  H,trepl
-        CALL oputs
-        CALL SC_SHOW
-        CALL oynp
-        PUSH PSW
-        CALL oclr
-        CALL ohred
-        POP  PSW
-        RET
-; Имя из 11 знаков (HL) - «ИМЯ.ТИП» без пробелов и признаков.
-onmput: LXI  D,oqbuf
-        MVI  B,8
-        CALL onm1
-        MOV  A,M
-        ANI  7Fh
-        CPI  ' '
-        JZ   onm0
-        MVI  A,'.'
-        STAX D
-        INX  D
-onm0:   MVI  B,3
-        CALL onm1
-        XRA  A
-        STAX D
-        LXI  H,oqbuf
-        JMP  oputs
-onm1:   MOV  A,M
-        ANI  7Fh
-        INX  H
-        CPI  ' '
-        JZ   onm2
-        STAX D
-        INX  D
-onm2:   DCR  B
-        JNZ  onm1
-        RET
-; Признаки A (разряд 0 - защищен, 1 - системный): « (защищен, системный)».
-oatput: ANI  3
-        RZ
-        DCR  A
-        LXI  H,tatr1
-        JZ   oputs
-        DCR  A
-        LXI  H,tatr2
-        JZ   oputs
-        LXI  H,tatr3
-        JMP  oputs
-ohon:   .db  0
-; Шапка хода - снова после вопроса или сообщения (ohon - она есть).
-ohred:  LDA  ohon
-        ORA  A
-        RZ
-        LHLD ohfn
-        PCHL
-ohfn:   .dw  0
-oqbuf:  .ds  14
-treal1: .db  ' Файл ',0
-treal:  .db  ' уже есть',0
-trepl:  .db  '. Заменить? (Y/N) ',0
-tatr1:  .db  ' (защищен)',0
-tatr2:  .db  ' (системный)',0
-tatr3:  .db  ' (защищен, системный)',0
-
-
-; Указатель мыши - за мышью после каждого вызова БДОС (MPSW в ядре), пока
-; идёт операция; на время ожидания клавиши - нет (заставка снимает экран).
-ompoff: MVI  A,3Ah
-        JMP  omp1
-ompon:  MVI  A,0CDh
-omp1:   STA  MPSW
-        RET
-oynp:   CALL ompoff             ; вопросы - только посреди операции
-        CALL oyn
-        PUSH PSW
-        CALL ompon
-        POP  PSW
-        RET
-ogetk:  LDA  MPSW
-        PUSH PSW
-        CALL ompoff
-        CALL GETKEY
-        MOV  B,A
-        POP  PSW
-        STA  MPSW
-        MOV  A,B
-        RET
-
+        INCLUDE ovcopy.inc
 ; ==== перечитать панели ===========================================================
 ; Панель A - каталог заново, нарисовать; у активной - курсор (на 1).
 oreread:
@@ -397,7 +98,7 @@ opdu:   CALL PANPTR
         MOV  C,M
         RET
 
-; ==== «5» копия и СС+5 (CO 072E, 220A) ===========================================
+; ==== «5» копия и СС+6 (CO 072E, 220A) ===========================================
 fkszi:  CALL ocango
         RNZ
         CALL CURHIDE
@@ -733,7 +434,7 @@ ocopy1: SHLD orec
         LDA  okszi
         ORA  A
         JZ   oc1n
-        CALL ohead              ; СС+5: шапка целиком на каждом файле
+        CALL ohead              ; СС+6: шапка целиком на каждом файле
         LHLD orec
         CALL oexpand            ; имя - по маске
         CALL oblnk
@@ -929,139 +630,7 @@ off1:   LDAX D
         CALL BDOS
         LHLD FCBQ+33
         SHLD offn
-        MVI  C,25               ; диск приёмника; текущий вернуть
-        CALL BDOS
-        PUSH PSW
-        LDA  oddrv
-        MOV  E,A
-        MVI  C,14
-        CALL BDOS
-        MVI  C,31
-        CALL BDOS
-        INX  H
-        INX  H
-        MOV  A,M
-        STA  DBSH
-        INX  H
-        INX  H
-        INX  H
-        MOV  E,M
-        INX  H
-        MOV  D,M
-        XCHG
-        SHLD DDSM
-        XCHG
-        INX  H
-        INX  H
-        INX  H
-        MOV  A,M                ; AL0, AL1 - блоки каталога
-        INX  H
-        MOV  D,M
-        MOV  E,A
-        PUSH D
-        LXI  H,DBMP             ; карта - нули, до 512 байт
-        MVI  B,0
-        CALL off0
-        MVI  B,0
-        CALL off0
-        POP  H
-        SHLD DBMP
-        LXI  D,WBUF
-        CALL odma
-        LXI  H,FCBQ
-        MVI  B,13
-off2:   MVI  M,'?'
-        INX  H
-        DCR  B
-        JNZ  off2
-        MVI  B,23
-        CALL off0
-        MVI  C,17
-off3:   LXI  D,FCBQ
-        CALL BDOS
-        CPI  0FFh
-        JZ   off8
-        ADD  A
-        ADD  A
-        ADD  A
-        ADD  A
-        ADD  A
-        MOV  L,A
-        MVI  H,WBUF >> 8
-        MOV  A,M
-        CPI  0E5h               ; E5 E5 - каталог кончился
-        JNZ  off4
-        INX  H
-        CMP  M
-        DCX  H
-        JZ   off8
-off4:   LDA  odusr              ; запись прежнего файла - не в счёт
-        CMP  M
-        JNZ  off6
-        PUSH H
-        LXI  D,ofcbd+1
-        MVI  B,11
-off5:   INX  H
-        MOV  A,M
-        ANI  7Fh
-        MOV  C,A
-        LDAX D
-        CMP  C
-        JNZ  off5a
-        INX  D
-        DCR  B
-        JNZ  off5
-off5a:  POP  H
-        JZ   off7
-off6:   CALL DBLKS
-off7:   MVI  C,18
-        JMP  off3
-off8:   POP  PSW
-        MOV  E,A
-        MVI  C,14
-        CALL BDOS
-        CALL DFREE              ; HL - свободно КБ
-        PUSH H
-        LDA  DBSH               ; нужно: записей вверх до блока, в КБ
-        MOV  B,A
-        LHLD offn
-        MVI  C,1                ; записей в блоке
-off9:   MOV  A,C
-        ADD  A
-        MOV  C,A
-        DCR  B
-        JNZ  off9
-        DCR  C
-        MOV  E,C
-        MVI  D,0
-        DAD  D
-        MOV  A,C                ; младшие разряды - долой
-        CMA
-        ANA  L
-        MOV  L,A
-        MVI  B,3                ; / 8
-off10:  MOV  A,H
-        ORA  A
-        RAR
-        MOV  H,A
-        MOV  A,L
-        RAR
-        MOV  L,A
-        DCR  B
-        JNZ  off10
-        POP  D                  ; CY: DE (свободно) < HL (нужно)
-        MOV  A,E
-        SUB  L
-        MOV  A,D
-        SBB  H
-        RET
-; B нулей с HL (0 - 256).
-off0:   MVI  M,0
-        INX  H
-        DCR  B
-        JNZ  off0
-        RET
-offn:   .dw  0
+        INCLUDE ovfits.inc
 ; Градусник всей копии: до файла - obase, в нём - odone (не больше его
 ; записей по панели), всего - osum.
 oprog:  LHLD odone
@@ -1083,7 +652,7 @@ opg1:   XCHG                    ; DE - сделано в файле
 odone:  .dw  0
 onlast: .db  0
 
-; Z - приёмник СС+5 (onew на oddrv, odusr) - сам источник.
+; Z - приёмник СС+6 (onew на oddrv, odusr) - сам источник.
 osame:  LXI  H,osdrv
         LDA  oddrv
         CMP  M
@@ -1106,74 +675,7 @@ osm1:   LDAX D
         DCR  B
         JNZ  osm1
         RET
-; «Р.копир. - Делать» (CO 1606, 161C): копию - прочитать целиком заново.
-; Не читается - « - Файл не читается».
-overify:
-        LDA  VERIFY
-        CPI  'Y'
-        RNZ
-        LXI  H,ofcbd+12
-        MVI  B,24
-ov1:    MVI  M,0
-        INX  H
-        DCR  B
-        JNZ  ov1
-        LXI  D,ofcbd
-        MVI  C,15
-        CALL BDOS
-        CPI  0FFh
-        JZ   ov8
-ov2:    LXI  H,WBUF
-        LXI  D,ofcbd
-        CALL ord20
-        ORA  A
-        JZ   ov2
-        CPI  1
-        RZ
-ov8:
-; «ИМЯ.ТИП - Файл не читается» (CO 1742) с начала строки: за градусником не
-; помещается. Клавиша, шапка копии - снова.
-obad:   LXI  H,tbad
-obadm:  PUSH H
-        CALL oclr
-        LXI  H,orname
-        CALL onmput
-        POP  H
-        CALL oputs
-        CALL SC_SHOW
-        CALL ogetk
-        CALL oclr
-        CALL ohred
-        RET
-
-odfull: LXI  H,tdfull           ; «Каталог заполнен»
-        JMP  ofu1
-ofull:  INR  A                  ; FFh - ошибка диска, прочее - места нет
-        JZ   ofullw
-        LXI  H,tfull            ; «Диск заполнен» (CO 17CF): приёмник - долой
-ofu1:   PUSH H
-        CALL oclr
-        POP  H
-        CALL oputs
-        MVI  A,1
-        STA  oabort
-        CALL oc1d
-        CALL SC_SHOW
-        JMP  ogetk
-oc1d:   LXI  D,ofcbd            ; закрыть, потом стереть: иначе блоки
-        MVI  C,16               ; открытого экстента остаются занятыми
-        CALL BDOS               ; в карте БДОС до сброса диска
-        LXI  D,ofcbd
-        MVI  C,19
-        CALL BDOS
-        JMP  oc1x
-ofullw: LXI  H,terrw            ; «Ошибка записи»
-        JMP  ofu1
-terrd:  .db  ' - '
-terrw:  .db  'Ошибка записи',0
-tbad:   .db  ' - Файл не читается',0
-tfull:  .db  'Диск заполнен',0
-tdfull: .db  'Каталог заполнен',0
+        INCLUDE ovcbad.inc
 orec:   .dw  0
 oreof:  .db  0
 onrec:  .db  0
@@ -1548,7 +1050,7 @@ oa4:    LHLD orec
         MVI  C,30
         JMP  BDOS
 
-; ==== СС+8 новый файл (CO 213D) ====================================================
+; ==== СС+3 новый файл (CO 213D) ====================================================
 fnew:   CALL owpact             ; защищена или не готова - не создавать
         RNZ
         CALL CURHIDE
@@ -1678,88 +1180,13 @@ fk3:    INR  B
         JMP  SC_SHOW
 ; Диск (0..3) есть в меню? Z - да. Признаки DRVAB и DRVD ставит проба
 ; оборудования на старте (ovhdd.asm, вход 2).
-odok:   CPI  2
-        RZ                      ; C: - всегда
-        JNC  odk3
-        PUSH PSW                ; A:, B: - если есть дисковод или НЖМД
-        LDA  DRVAB
-        CPI  'Y'
-        JNZ  odk1
-        POP  PSW
-        ORA  A
-        RZ                      ; A:
-        LDA  BENA               ; B: - ещё и если разрешён (dsel.asm)
-        CPI  'Y'
-        RET
-odk1:   POP  PSW
-        ORI  1
-        RET
-odk3:   LDA  DRVD               ; D: - если второй квазидиск есть
-        CPI  'Y'
-        RET
+        INCLUDE ovdok.inc
 odcur:  .db  0
 odsel:  .db  0
 odlet:  .ds  4
 omdsk:  .ds  20
 
-        INCLUDE ovwp.inc
-; Защищена или не готова (ovwp.inc owpchk, ordy) - сказано в строке 23,
-; клавиша получена, NZ. Иначе Z.
-owprot: PUSH PSW                ; не готов - «Ошибка диска», клавиша, NZ
-        CALL ordy
-        POP  B
-        LXI  H,TDERR
-        JC   owpm
-        MOV  A,B
-        CALL owpchk
-        RZ
-        LXI  H,twprot
-owpm:   PUSH H
-        CALL oclr
-        POP  H
-        CALL oputs
-        CALL SC_SHOW
-        CALL ogetk
-        CALL oclr
-        ORI  1
-        RET
-; Готов ли диск A к записи: CY - нет. Пустой дисковод или дискета НЖМД за
-; концом винчестера (T-72 hx ставит на B: 0005 и при трёх дискетах): запись
-; ОС кончается вопросом «Игнорировать?» поверх экрана FM, и копия встаёт.
-; Число дискет - из заголовка винчестера (слово 84h); не прочитался или 0 -
-; считаем готовой.
-ordy:   CPI  2
-        JC   ordy0
-        ORA  A
-        RET
-ordy0:  PUSH PSW
-        MOV  E,A
-        CALL OS_HDG
-        JC   ordy1
-        MOV  A,H
-        ORA  L
-        JZ   ordy1
-        POP  PSW
-        PUSH H
-        LXI  H,0
-        SHLD HLBA
-        XRA  A
-        STA  HLBA+2
-        LXI  H,HDBUF
-        CALL HDRD
-        POP  D
-        RNZ                     ; Z сброшен - ошибка чтения, CY нет
-        LHLD HDBUF+84h
-        MOV  A,H
-        ORA  L
-        RZ
-        MOV  A,L                ; число < номера - CY
-        SUB  E
-        MOV  A,H
-        SBB  D
-        RET
-ordy1:  POP  PSW
-        JMP  OS_DRDY
+        INCLUDE ovwprt.inc
 ; Дискета активной панели защищена? (для «6», «8», атрибутов)
 owpact: LDA  ACTIVE
         CALL opdu

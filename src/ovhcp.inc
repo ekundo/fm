@@ -1,5 +1,5 @@
-; Список дискет НЖМД: «5» - копия дискеты на другой номер, «6» - поиск файла
-; (как СС+6), «7» - новая дискета (только плата ComboLite), «8» - очистка
+; Список дискет НЖМД: «5» - копия дискеты на другой номер, «9» - поиск файла
+; (как в панелях), «7» - новая дискета (только плата ComboLite), «8» - очистка
 ; каталога. Подключается в ovhdd.asm.
 ;
 ; Дискета N на винчестере - 1570 секторов с HDSEEK(N): 0..1567 - файловая
@@ -15,24 +15,19 @@
 HCHUNK  EQU  12                 ; секторов за раз: FBUF 8800h..A000h (ROWBUF цел; за A000h - кольцо блиттера)
 
 ; A - клавиша: Z - цифра-команда списка (не начинает набор номера).
-hcmdk:  CPI  '1'
-        RZ
-        CPI  '2'
-        RZ
-        CPI  '5'
-        RZ
+hcmdk:  CPI  '4'
+        JZ   hck1
         CPI  '6'
-        RZ
-        CPI  '7'
-        RZ
-        CPI  '8'
+        JZ   hck1
+        CPI  '9'+1
+        JNC  hck1
+        CMP  A
+        RET
+hck1:   ORA  A
         RET
 
-; ---- «6»: поиск файла по дискетам (СС+6) --------------------------------------
-hsrch:  LDA  hmode
-        ORA  A
-        JNZ  hloop
-        CALL hquit
+; ---- «9»: поиск файла по дискетам --------------------------------------
+hsrch:  CALL hquit              ; и из находок - искать другое
         JMP  hfind
 
 ; ---- «8»: очистить каталог дискеты ------------------------------------------
@@ -469,40 +464,7 @@ hcerr:  CALL hpost
 hcanc:  CALL oclr
         JMP  hloop
 
-; Перед записью на дискету hwn: T-72 - буфер дисковода на диск и долой.
-hpre:   LDA  OSKIND
-        DCR  A
-        CZ   0E203h
-        RET
-; После: буфер ещё раз долой, дискету - на её букву заново, панели - при выходе.
-hpost:  CALL hpre
-        MVI  E,0
-        CALL hpost1
-        MVI  E,1
-hpost1: PUSH D
-        CALL OS_HDG
-        POP  D
-        RC
-        LDA  hwn
-        CMP  L
-        RNZ
-        LDA  hwn+1
-        CMP  H
-        RNZ
-        MVI  A,1
-        STA  hrel
-        PUSH D
-        CALL OS_HDS
-        POP  D
-        LXI  H,1                ; и сброс диска в БДОС (ф. 37), как ovdisk:
-        MOV  A,E                ; иначе T-72 отдаёт старый каталог
-        ORA  A
-        JZ   hpo2
-        DAD  H
-hpo2:   XCHG
-        MVI  C,37
-        JMP  BDOS
-
+        INCLUDE ovpost.inc
 ; Номер hwn (hputw) или HL (hputn) - четыре 16-ричных знака в строку 23.
 hputw:  LHLD hwn
 hputn:  LXI  D,hnbuf

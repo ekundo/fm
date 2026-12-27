@@ -1,11 +1,11 @@
-; Накладка M_SET: «9» - настройки, как у CO (co.asm 23AC, 2479, 2456, 23CF,
+; Накладка M_SET: СС+7 - настройки, как у CO (co.asm 23AC, 2479, 2456, 23CF,
 ; 24E8, 249C). Меню - в строке 23 (общее меню CO 0CF1, ovui.inc). Значения
 ; - байты SETS ядра и поля панели; в подкачку их пишет ядро (STSAVE):
-; после «9», при выходе и перед запуском программы, как CO пишет CO.PRM.
+; после СС+7, при выходе и перед запуском программы, как CO пишет CO.PRM.
 
         INCLUDE ../out/core.sym
         ORG  OVLWIN
-        JMP  fset               ; 0 - «9»
+        JMP  fset               ; 0 - СС+7
         JMP  finst              ; 1 - поставить FM на C: (старт не с C:)
         JMP  osboot             ; 2 - «@BOOT ИМЯ» из меню пользователя
 
@@ -1630,7 +1630,7 @@ iname:  .db  'FM      COM','FM      OVL','FM      HLP'
         .db  'FM      MNU','FM      EXT'
 ; Версия - та же, что в tools/release.py и в шапке doc/FM.HLP.txt (release.py
 ; сверяет)
-mins:   .db  13,10,'File Manager 1.0.8',13,10
+mins:   .db  13,10,'File Manager 1.1.0',13,10
         .db  'Е. Кундо, 2026',13,10,13,10,'$'
 minsh:  .db  'Установка FM на '
 minsd:  .db  'C:',13,10,'$'

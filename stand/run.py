@@ -103,6 +103,7 @@ def main():
                     help='C: размечен заново: первая запись каталога свободна (empty) или занята прежним FM.COM, а OS.COM дальше (old)')
     ap.add_argument('--swp-rds', action='store_true',
                     help='на C: - FM.SWP, созданный под T-72 до RDS: последний блок-четвёрка в 192-195, в памяти RDS')
+    ap.add_argument('--drop', action='append', default=[], metavar='ИМЯ', help='убрать файл с C: (место для больших файлов)')
     ap.add_argument('--cedd', help='свой образ C: вместо base/co-t72.edd (как есть, без чистки)')
     ap.add_argument('--badsum', action='append', default=[], metavar='ИМЯ',
                     help='файл на C: - с неверными суммами секторов (как RDS.SYS после RDS)')
@@ -171,6 +172,8 @@ def main():
         kd(edd, 'put', edd, junk, 'FM.COM')
         if a.clean_c == 'old':
             kd(edd, 'put', edd, junk, 'OS.COM')
+    for n in a.drop:
+        kd(edd, 'del', edd, n)
     put(a.prog, name + '.COM')
     for f in a.file:
         n, p = f.split('=', 1)
