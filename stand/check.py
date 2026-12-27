@@ -1378,7 +1378,7 @@ SCEN = [
     # она была бы «не копией»), прочие файлы целы
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
       [(23, '>Диск заполнен   ')], c=False,
-      files={'B.DAT': {'t72': _R.randbytes(74 * 1024), 'rds': _R.randbytes(35 * 1024)}},
+      files={'B.DAT': {'t72': _R.randbytes(73 * 1024), 'rds': _R.randbytes(35 * 1024)}},
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
@@ -1844,7 +1844,9 @@ SCEN += [
       [(23, 'найден в файлах: 7'), (2, '║A1      ·'), (6, '║A5       '), (9, '║A8      ·')],
       files={'A1.TXT': _at(8190, 9000, b'AAB'), 'A2.TXT': _at(0, 256, b'aab'), 'A3.TXT': _at(16381, 16384, b'AAB'),
              'A4.TXT': _at(8189, 9000, b'AAAB'), 'A5.TXT': _at(8190, 9000, b'AAXB'), 'A6.TXT': _at(125, 128, b'aAb'),
-             'A7.TXT': _at(200, 384, b'\x1aAAB'), 'A8.TXT': _at(8317, 8320, b'AAB')}, wait=2500, blit=[(23, 'найден в файлах: 7')]),
+             'A7.TXT': _at(200, 384, b'\x1aAAB'), 'A8.TXT': _at(8317, 8320, b'AAB'),
+             'SAVEMON.COM': b''}, wait=2500,   # место: на полном C: RDS не выполняет AUTOEXEC.BAT
+      blit=[(23, 'найден в файлах: 7')]),
     # F2 без правок на двоичном файле (1Ah внутри): файл не обрезается
     S('edit2-f2-bin', [(0, '4'), (200, 'F2')], [(0, 'C: ')], files={'A.TXT': b'ABC\x1a' + bytes(range(256)) * 8},
       strict=True, out={'C:0:A.TXT': b'ABC\x1a' + bytes(range(256)) * 8}, wait=300),
