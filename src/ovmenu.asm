@@ -10,10 +10,17 @@
 ; программа (слово за «X:», .COM). Своё у FM: команда с приставкой «T72:»
 ; выполняется только под T-72, с «RDS:» - только под RDS.
 ;
+; «@HDD A:ДИСКЕТА» (своё у FM) - дискету НЖМД на диск. В начале пункта FM
+; ставит её сам, и остальное - как будто её строки нет; дальше - командой ОС.
+;
 ; Вложенные меню (своё у FM): пункт с единственной командой «>ИМЯ» открывает
 ; раздел - строки после «[ИМЯ]» до его «0)», а если такого раздела в файле
 ; нет, - файл ИМЯ.MNU (ищется как FM.MNU). Главное меню - от начала файла до
 ; первого «0)». «0» и АР2 в разделе - на уровень выше, до 4 уровней.
+; «>ДИСК:ИМЯ» - файл ИМЯ.MNU (без имени - FM.MNU) там: ДИСК - буква A..D,
+; номер дискеты НЖМД (16-ричный), её метка или номер и метка через пробел
+; (метка не та - искать по метке). Дискету читаем портами, A: и B: те же;
+; «>ИМЯ» в таком меню - раздел или файл там же.
 ;
 ; Всё, что должно пережить вложенный вызов (Ф2 - накладка M_VIEW), лежит в
 ; WBUF: накладку после него грузят заново.
@@ -33,21 +40,23 @@ MTOK    EQU  WBUF+2000h         ; пакет, до 4 КБ
 MLINE   EQU  WBUF+2F00h         ; строка (до 128 знаков и 0)
 MBLANK  EQU  WBUF+2F90h         ; пустая запись каталога - для «!» на пустой
 ; Где мы в меню - тоже в WBUF (переживает Ф2). Запись уровня - MOFF, MCURF,
-; MTITL подряд (MLVL байт); MSTK - записи уровней выше.
+; MDSK, MTITL подряд (MLVL байт); MSTK - записи уровней выше.
 MDEP    EQU  WBUF+1D00h         ; глубина, 0 - главное меню
 MOFF    EQU  MDEP+1             ; начало раздела - смещение от MFILE
 MCURF   EQU  MDEP+3             ; имя файла меню (8 знаков)
-MTITL   EQU  MDEP+11            ; имя раздела в шапку (до 10 знаков и 0)
-MLVL    EQU  21
+MDSK    EQU  MDEP+11            ; где он: 0 - искать, FFxxh - диск xx, иначе дискета НЖМД
+MTITL   EQU  MDEP+13            ; имя раздела в шапку (до 10 знаков и 0)
+MLVL    EQU  23
 MSTK    EQU  MDEP+1+MLVL        ; 4 уровня
 MFEND   EQU  MSTK+4*MLVL        ; конец файла в MFILE
-MLOADF  EQU  MFEND+2            ; какой файл сейчас в MFILE (8 знаков)
+MLOADF  EQU  MFEND+2            ; какой файл сейчас в MFILE (MCURF и MDSK)
 
 mmenu:  XRA  A                  ; главное меню FM.MNU
         STA  MDEP
         STA  MTITL
         LXI  H,0
         SHLD MOFF
+        SHLD MDSK
         LXI  H,mfcb+1
         LXI  D,MCURF
         MVI  B,8
@@ -168,14 +177,27 @@ mopen:  LXI  H,MCURF
         LXI  D,mfcb+1
         MVI  B,8
         CALL CPYB
-        LXI  H,mfcb
+        LHLD MDSK
+        MOV  A,H
+        ORA  L
+        JZ   mop2
+        INR  H
+        JNZ  mhload             ; дискета НЖМД
+        LXI  H,mfcb             ; диск назван
+        SHLD FFCB
+        CALL USER0
+        LDA  MDSK
+        CALL FFONE
+        CALL USERBK
+        JMP  mop3
+mop2:   LXI  H,mfcb
         CALL FFIND
-        RC
-        LXI  H,MCURF
-        LXI  D,MLOADF
-        MVI  B,8
-        CALL CPYB
+mop3:   RC
         CALL mload
+mop4:   LXI  H,MCURF
+        LXI  D,MLOADF
+        MVI  B,10
+        CALL CPYB
         ORA  A
         RET
 ; HL - начало раздела в MFILE.
@@ -191,7 +213,7 @@ mback:  LDA  MDEP
         CALL mpop
         LXI  H,MCURF
         LXI  D,MLOADF
-        MVI  B,8
+        MVI  B,10
 mbk1:   LDAX D
         CMP  M
         JNZ  mbk2
@@ -233,28 +255,24 @@ ml9:    ORA  A
 msubm:  LDA  MDEP
         CPI  4
         JNC  mkey               ; глубже - ничего
-        LXI  H,MLINE+1          ; имя - до пробела, не длиннее 15
-        LXI  D,mname
-        MVI  B,15
-msn1:   MOV  A,M
+        LXI  H,MLINE+1          ; последнее «:» - перед ним диск
+        MVI  D,0
+msl1:   MOV  A,M
         ORA  A
-        JZ   msn2
-        CPI  ' '
-        JZ   msn2
-        STAX D
-        INX  H
-        INX  D
-        DCR  B
-        JNZ  msn1
-msn2:   XRA  A
-        STAX D
+        JZ   msl2
+        CPI  ':'
+        JNZ  msl3
+        MOV  D,H
+        MOV  E,L
+msl3:   INX  H
+        JMP  msl1
+msl2:   ORA  D
+        JNZ  mslk
+        LXI  H,MLINE+1
+        CALL mgnam
         CALL mpush
-        LXI  H,mname            ; в шапку - первые 10 знаков
-        LXI  D,MTITL
-        MVI  B,10
-        CALL CPYB
-        XRA  A
-        STAX D
+        LXI  H,mname
+        CALL mstit
         LXI  H,MFILE
         SHLD mptr
 msc1:   LHLD MFEND              ; дошли до конца файла - раздела нет
@@ -315,8 +333,326 @@ msf3:   LXI  H,0
         LXI  H,mfcb+1           ; «Файл ИМЯ.MNU не найден», уровень - прежний
         MVI  A,'.'
         CALL NOTFND
-        CALL mpop
-        JMP  mkey
+msf4:   CALL mpop               ; (MFILE мог быть испорчен - прочитать заново)
+        JMP  mbk2
+; Имя HL до пробела, не длиннее 15 -> mname.
+mgnam:  LXI  D,mname
+        MVI  B,15
+msn1:   MOV  A,M
+        ORA  A
+        JZ   msn2
+        CPI  ' '
+        JZ   msn2
+        STAX D
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  msn1
+msn2:   XRA  A
+        STAX D
+        RET
+; HL - в шапку, первые 10 знаков.
+mstit:  LXI  D,MTITL
+        MVI  B,10
+        CALL CPYB
+        XRA  A
+        STAX D
+        RET
+; Ссылка с диском; DE - её «:».
+mslk:   XCHG
+        MVI  M,0
+        INX  H
+        CALL mgnam
+        CALL mpush
+        CALL mdisk
+        JC   msf4
+        LXI  H,mname            ; в шапку - имя, нет его - диск
+        MOV  A,M
+        ORA  A
+        PUSH PSW
+        JNZ  msk1
+        LHLD mlab
+msk1:   CALL mstit
+        POP  PSW
+        JNZ  msf
+        LXI  H,'M'*256+'F'
+        SHLD mname
+        STA  mname+2
+        JMP  msf
+
+; Диск ссылки (MLINE+1, до 0) -> MDSK, mlab - что от него в шапку. C - нет
+; такого (сообщение уже было).
+mdisk:  LXI  H,MLINE+1
+        SHLD mlab
+        MOV  A,M
+        ORA  A
+        JZ   mdnf
+        INX  H
+        MOV  A,M
+        ORA  A
+        JNZ  mdk1
+        DCX  H                  ; одна буква - диск
+        MOV  A,M
+        SUI  'A'
+        CPI  4
+        JNC  mdk1
+        MOV  L,A
+        MVI  H,0FFh
+        SHLD MDSK
+        CPI  3
+        CMC
+        RNC
+        LDA  DRVD
+        CPI  'Y'
+        RZ
+        JMP  mdnf
+mdk1:   MVI  E,0                ; НЖМД: сколько дискет - слово 84h (как hgmax
+        CALL OS_HDG             ; в ovhdd)
+        JC   mdnf
+        XCHG
+        SHLD mhmax
+        CALL mhfl
+        LXI  H,0
+        SHLD mnum
+        SHLD HLBA
+        XRA  A
+        STA  HLBA+2
+        LXI  H,HDBUF
+        CALL HDRD
+        JNZ  mdk2
+        LHLD HDBUF+84h
+        MOV  A,H
+        ORA  L
+        JZ   mdk2
+        SHLD mhmax
+mdk2:   LXI  H,MLINE+1          ; до 4 16-ричных и конец - номер
+        LXI  D,0
+        MVI  B,4
+mdk3:   MOV  A,M
+        INX  H
+        ORA  A
+        JZ   mdk5
+        CPI  ' '
+        JZ   mdk4
+        SUI  '0'
+        CPI  10
+        JC   mdk9
+        SUI  7
+        CPI  10
+        JC   mdk6
+        CPI  16
+        JNC  mdk6
+mdk9:   XCHG
+        DAD  H
+        DAD  H
+        DAD  H
+        DAD  H
+        ADD  L
+        MOV  L,A
+        XCHG
+        DCR  B
+        JP   mdk3
+        JMP  mdk6
+mdk4:   MOV  A,B                ; пробел - только за четырьмя: дальше метка,
+        ORA  A                  ; проверить, та же ли дискета
+        JNZ  mdk6
+        SHLD mlab
+        XCHG
+        SHLD mnum
+        CALL mnchk
+        JC   mdk6
+        CALL mlcmp
+        JNZ  mdk6
+        LHLD mnum
+        SHLD MDSK
+        RET
+mdk5:   XCHG                    ; только номер; такой нет - вдруг это метка
+        SHLD MDSK
+        CALL mnchk
+        RNC
+mdk6:   CALL oclr               ; по метке - подряд
+        LXI  H,tfnd
+        CALL oputs
+        LHLD mlab
+        CALL oputs
+        CALL SC_SHOW
+        LXI  H,0
+mdk7:   INX  H
+        SHLD mnum
+        CALL mnchk
+        JC   mdnf
+        CALL mlcmp
+        JZ   mdk8
+        CALL OS_KEY             ; АР2 - стоп
+        LHLD mnum
+        CPI  1Bh
+        JNZ  mdk7
+        CALL oclr
+        STC
+        RET
+mdk8:   LHLD mnum
+        SHLD MDSK
+        CALL oclr
+        ORA  A
+        RET
+mdnf:   CALL oclr               ; «Дискета ... не найдена»
+        LXI  H,tdnf
+        CALL oputs
+        LHLD mlab
+        CALL oputs
+        LXI  H,tdnf2
+        CALL oputs
+        CALL SC_SHOW
+        CALL GETKEY
+        CALL oclr
+        STC
+        RET
+tfnd:   .db  'Поиск дискеты ',0
+tdnf:   .db  'Дискета ',0
+tdnf2:  .db  ' не найдена',0
+; HL - дискета: C - 0 или больше mhmax. HL цел.
+mnchk:  MOV  A,H
+        ORA  L
+        STC
+        RZ
+        LDA  mhmax
+        SUB  L
+        LDA  mhmax+1
+        SBB  H
+        RET
+; Метка дискеты HL - та же, что в mlab? Z - да.
+mlcmp:  CALL HDGLAB
+        MOV  B,A
+        LHLD mlab
+        LXI  D,HDBUF+4
+        INR  B
+mlc1:   DCR  B
+        JZ   mlc2
+        LDAX D
+        CMP  M
+        RNZ
+        INX  H
+        INX  D
+        JMP  mlc1
+mlc2:   MOV  A,M
+        ORA  A
+        RET
+; Мимо БДОС: последний сектор T-72 держит у себя - на диск (как dhopen).
+mhfl:   LDA  OSKIND
+        DCR  A
+        CZ   0E203h
+        RET
+
+; Файл mfcb с дискеты НЖМД MDSK -> MFILE. C - нет его или не прочитался.
+; До 54 записей - это первый экстент, блоки по 2 КБ, номера 16-битные.
+mhload: CALL mhfl
+        LHLD MDSK
+        CALL HDSEEK
+        MVI  C,8
+mh1:    PUSH B
+        LXI  H,HDBUF
+        CALL HDRD
+        POP  B
+        STC
+        RNZ
+        LXI  H,HDBUF
+mh2:    PUSH H
+        MOV  A,M                ; пользователь 0
+        ORA  A
+        JNZ  mh4
+        LXI  D,mfcb+1
+        MVI  B,11
+mh3:    INX  H
+        LDAX D
+        XRA  M
+        ANI  7Fh
+        JNZ  mh4
+        INX  D
+        DCR  B
+        JNZ  mh3
+        INX  H
+        ORA  M                  ; экстент
+        JZ   mh5
+mh4:    POP  H
+        LXI  D,32
+        DAD  D
+        MOV  A,H
+        CPI  (HDBUF+512) >> 8
+        JNZ  mh2
+        PUSH B
+        LXI  D,1
+        CALL HDADD
+        POP  B
+        DCR  C
+        JNZ  mh1
+        STC
+        RET
+mh5:    POP  D
+        INX  H
+        INX  H
+        INX  H
+        MOV  A,M                ; записей
+        CPI  MFMAX
+        JC   mh6
+        MVI  A,MFMAX
+mh6:    STA  mhrec
+        ADI  3
+        RRC
+        RRC
+        ANI  3Fh
+        STA  mhsec
+        INX  H
+        SHLD mhblk
+        LXI  H,MFILE
+        SHLD mptr
+mh7:    LHLD mhblk
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        INX  H
+        SHLD mhblk
+        XCHG
+        DAD  H
+        DAD  H
+        PUSH H
+        LHLD MDSK
+        CALL HDSEEK
+        POP  D
+        CALL HDADD
+        MVI  C,4
+mh8:    LXI  H,mhsec
+        MOV  A,M
+        ORA  A
+        JZ   mh9
+        DCR  M
+        PUSH B
+        LHLD mptr
+        CALL HDRD
+        STC
+        POP  B
+        RNZ
+        LXI  H,mptr+1           ; + 512
+        INR  M
+        INR  M
+        PUSH B
+        LXI  D,1
+        CALL HDADD
+        POP  B
+        DCR  C
+        JNZ  mh8
+        JMP  mh7
+mh9:    LDA  mhrec              ; конец прочитанного
+        ORA  A
+        RAR
+        MOV  D,A
+        MVI  A,0
+        RAR
+        MOV  E,A
+        LXI  H,MFILE
+        DAD  D
+        CALL USER0
+        CALL mld2
+        JMP  mop4
 
 ; A - панель, где меню (не та, где курсор); PCOL0 по ней.
 mother: LDA  ACTIVE
@@ -610,6 +946,39 @@ mr1:    CALL mgetl
         LXI  H,MLINE
         CMP  M
         JNZ  mr1
+        CALL mhsv
+mrh:    LHLD mptr               ; «@HDD» в начале пункта - сразу, до программы
+        PUSH H
+        CALL mcmdl
+        CALL mishd
+        POP  H
+        JNZ  mrh2
+        CALL mhdag
+        JC   mbk2               ; (меню - заново: окно накладки могло смениться)
+        CALL mhdrd
+        JNZ  mrh1
+        LHLD mptr               ; mptr и mncmd - в окне накладки: оно сменится
+        PUSH H
+        LDA  mncmd
+        PUSH PSW
+        MVI  A,M_HDD
+        MVI  B,4
+        CALL OVLCALL
+        POP  PSW
+        STA  mncmd
+        POP  H
+        SHLD mptr
+        MVI  A,1
+        STA  MHSV
+mrh1:   LXI  H,mncmd
+        DCR  M
+        JNZ  mrh
+        XRA  A                  ; пункт - только «@HDD»: панели на A:, B: - заново
+        CALL mrel
+        MVI  A,1
+        CALL mrel
+        JMP  REDRAW
+mrh2:   SHLD mptr
         LDA  mncmd
         CPI  1
         JNZ  mbatch
@@ -630,8 +999,162 @@ mr1:    CALL mgetl
         MVI  E,P_DRV
         CALL PGET
         STA  RUNDRV
+        CALL mhrs
         LXI  H,CMDBUF
         JMP  RUNCMD
+
+; «@HDD» перед программой - на время: на старте (после программы или сброса)
+; FM вернёт дискеты из HDNA/HDNB, поэтому там - те, что были, а в HDTA/HDTB -
+; что стоит сейчас (hb2 в ovhdd). Пункт из одних
+; «@HDD» - насовсем. mhsv - запомнить, mhrs - вернуть в HDNA/HDNB.
+mhsv:   XRA  A
+        STA  MHSV
+        MOV  E,A
+        CALL mhs1
+        SHLD MHSV+1
+        MVI  E,1
+        CALL mhs1
+        SHLD MHSV+3
+        LXI  H,0
+        SHLD MHSV+5
+        SHLD MHSV+7
+        RET
+mhs1:   CALL OS_HDG
+        INX  H
+        RNC
+        LXI  H,0
+        RET
+mhrs:   LDA  MHSV
+        ORA  A
+        RZ
+        LHLD MHSV+1
+        SHLD HDNA
+        LHLD MHSV+3
+        SHLD HDNB
+        LHLD MHSV+5             ; что стоит на время: из середины пакета или
+        MVI  E,0                ; то, что уже на диске
+        CALL mhr1
+        SHLD HDTA
+        LHLD MHSV+7
+        MVI  E,1
+        CALL mhr1
+        SHLD HDTB
+        RET
+mhr1:   MOV  A,H
+        ORA  L
+        RNZ
+        JMP  mhs1
+mrel:   PUSH PSW
+        CALL PANPTR
+        MOV  A,M
+        CPI  2
+        JNC  mrl1
+        POP  PSW
+        JMP  DIRLOAD
+mrl1:   POP  PSW
+        RET
+; MLINE - «@HDD ...»? Z - да.
+mishd:  LXI  H,MLINE
+        LXI  D,thdd
+        JMP  mpref
+thdd:   .db  '@HDD'
+; НЖМД есть? Z - да.
+mhdrd:  MVI  E,0
+        CALL OS_HDG
+        SBB  A
+        RET
+; «@HDD A:ДИСКЕТА» (MLINE) -> MHARG: номер, метка или номер и метка, как в
+; ссылке; 0 или пусто - НГМД. C - нет такой (сообщение уже было).
+mhdag:  LXI  H,MLINE+4
+        CALL mskp
+        SHLD mlab
+        SUI  'A'
+        CPI  2
+        JNC  mdnf
+        STA  MHARG
+        INX  H
+        MOV  A,M
+        CPI  ':'
+        JNZ  mdnf
+        INX  H
+        CALL mskp
+        SHLD mlab
+        LXI  D,MLINE+1          ; туда, где её ищет mdisk
+        PUSH D
+mha1:   MOV  A,M
+        STAX D
+        INX  H
+        INX  D
+        ORA  A
+        JNZ  mha1
+        POP  H
+        SHLD mlab
+mha2:   MOV  A,M                ; одни нули или пусто - НГМД
+        INX  H
+        CPI  '0'
+        JZ   mha2
+        ORA  A
+        LXI  H,0
+        JZ   mha3
+        LHLD MDSK               ; где само меню - не менять
+        PUSH H
+        CALL mdk1
+        LHLD MDSK
+        XCHG
+        POP  H
+        SHLD MDSK
+        RC
+        XCHG
+mha3:   SHLD MHARG+1
+        ORA  A
+        RET
+mskp0:  INX  H
+mskp:   MOV  A,M
+        CPI  ' '
+        JZ   mskp0
+        RET
+; «@HDD» в середине пакета - команда самой ОС: «9 A:0012» или «HDD A:0012».
+; DE - куда. C - нет дискеты.
+mhdtx:  PUSH D
+        CALL mhdag
+        POP  D
+        RC
+        MVI  A,1
+        STA  MHSV
+        LHLD MHARG+1
+        INX  H
+        LDA  MHARG
+        ORA  A
+        JNZ  mht1
+        SHLD MHSV+5
+        JMP  mht2
+mht1:   SHLD MHSV+7
+mht2:   LDA  OSKIND
+        DCR  A
+        MVI  A,'9'
+        STAX D
+        JZ   mht3
+        LXI  H,thdd+1
+        MVI  B,3
+        CALL CPYB
+        DCX  D
+mht3:   INX  D
+        MVI  A,' '
+        STAX D
+        INX  D
+        LDA  MHARG
+        ADI  'A'
+        STAX D
+        INX  D
+        MVI  A,':'
+        STAX D
+        INX  D
+        LDA  MHARG+2
+        CALL HDHEX
+        LDA  MHARG+1
+        CALL HDHEX
+        ORA  A
+        RET
 
 ; Функции FM без своей клавиши (были СС+6 и СС+7 у CO без НЖМД): «@TAPE» -
 ; запись отмеченных или выделенного на магнитофон, «@PRINT» - печать
@@ -681,14 +1204,20 @@ mb1:    LDA  mncmd
         MOV  A,D                ; ещё строка (до 129 байт) не влезет до MLINE -
         CPI  (MTOK+0E00h) >> 8  ; остальные команды мимо
         JNC  mb2
-        DCR  A
-        STA  mncmd
+        LXI  H,mncmd
+        DCR  M
         PUSH D
         CALL mcmdl
+        CALL mishd
         POP  D
-        MVI  C,127
+        JNZ  mb5
+        CALL mhdtx
+        JC   mbk2
+        JMP  mb6
+mb5:    MVI  C,127
         CALL msub
         RC
+mb6:
         MVI  A,0Dh
         STAX D
         INX  D
@@ -749,6 +1278,7 @@ mb4:    XCHG
         STA  RUNDRV
         XRA  A
         STA  RUNUSR
+        CALL mhrs
         LXI  H,tbat
         JMP  RUNCMD
 mfclr:  LXI  D,12
@@ -849,6 +1379,12 @@ mrow:   .db  0
 mrowk:  .ds  20                 ; клавиши пунктов по строкам 2..21
 mname:  .ds  16
 mcnt:   .db  0
+mlab:   .dw  0
+mnum:   .dw  0
+mhmax:  .dw  0
+mhblk:  .dw  0
+mhrec:  .db  0
+mhsec:  .db  0
 mkeyc:  .db  0
 mncmd:  .db  0
 

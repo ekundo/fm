@@ -774,7 +774,7 @@ FFIND:  SHLD FFCB
         CALL USER0
         LDA  HOME               ; сперва дом FM, затем другой квазидиск (у CO
         DCR  A                  ; C:, D: - xdrive.asm)
-        CALL ffone
+        CALL FFONE
         JNC  ff9
         LDA  HOME
         CPI  4
@@ -784,21 +784,21 @@ FFIND:  SHLD FFCB
         CPI  'Y'
         JNZ  ff1
         MVI  A,3
-ff0:    CALL ffone
+ff0:    CALL FFONE
         JNC  ff9
 ff1:    XRA  A
-        CALL ffone
+        CALL FFONE
         JNC  ff9
         LDA  BENA
         CPI  'Y'
         STC
         JNZ  ff9
         MVI  A,1
-        CALL ffone
+        CALL FFONE
 ff9:    JMP  USERBK
 ; Один диск. Ошибка диска (пустой дисковод) - «нет», без вопроса ОС (CO
 ; 1248); у RDS перехвата нет - дисковод A:/B: сперва проверяем на готовность.
-ffone:  LXI  H,0
+FFONE:  LXI  H,0
         DAD  SP
         SHLD FFSP
         PUSH PSW

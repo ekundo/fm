@@ -185,9 +185,9 @@ hdi0:   STA  HDLEN
         STAX D
         INX  D
         MOV  A,H
-        CALL hdhex
+        CALL HDHEX
         MOV  A,L
-        CALL hdhex
+        CALL HDHEX
         MVI  A,' '
         STAX D
         INX  D
@@ -213,7 +213,7 @@ hdi2:   XRA  A
         LXI  H,LBUF
         MVI  A,R_HACT
         JMP  SC_PUTS
-hdhex:  PUSH PSW
+HDHEX:  PUSH PSW
         RRC
         RRC
         RRC

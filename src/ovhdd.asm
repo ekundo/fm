@@ -16,6 +16,7 @@
         JMP  hlist              ; 1 - (был ввод номера, теперь - в списке)
         JMP  hboot              ; 2 - старт
         JMP  hfind              ; 3 - СС+7 поиск файла
+        JMP  hmset              ; 4 - «@HDD» меню пользователя
 
 ROWD    EQU  23
         INCLUDE ovui.inc
@@ -57,16 +58,65 @@ hb0:    MOV  A,M
         DCR  B
         JNZ  hb0
         RET
-hb3:    LHLD HDNA
+; Дискета на диске (E) - не та, что помнит FM (HL): вернуть свою, только если
+; эту поставила система на старте (A: 0001; B: 0005 у T-72, 0000) или «@HDD»
+; меню на время (HDTA/HDTB). Иначе её выбрал человек («9 A:100») - запомнить.
+hb3:    LHLD HDTA
+        SHLD hbtmp
+        LHLD HDNA
+        LXI  B,2*256+2
         MVI  E,0
         CALL hb2
+        SHLD HDNA
+        LHLD HDTB
+        SHLD hbtmp
         LHLD HDNB
-        MVI  E,1
+        LXI  B,1*256+1
+        LDA  OSKIND
+        DCR  A
+        JNZ  hb4
+        MVI  C,6
+hb4:    MVI  E,1
+        CALL hb2
+        SHLD HDNB
+        LXI  H,0
+        SHLD HDTA
+        SHLD HDTB
+        RET
+; HL - помнит FM, B, C - ставит система (всё - номер + 1). HL - что запомнить.
 hb2:    MOV  A,H
         ORA  L
         RZ
+        PUSH H
+        PUSH B
+        PUSH D
+        CALL OS_HDG
+        POP  D
+        POP  B
+        INX  H                  ; HL - что там сейчас
+        MOV  A,H
+        ORA  A
+        JNZ  hb5
+        MOV  A,L
+        CMP  B
+        JZ   hb6
+        CMP  C
+        JZ   hb6
+hb5:    LDA  hbtmp
+        CMP  L
+        JNZ  hb7
+        LDA  hbtmp+1
+        CMP  H
+        JZ   hb6
+hb7:    POP  B                  ; выбор человека
+        RET
+hb6:    POP  H
+        PUSH H
         DCX  H
-        JMP  OS_HDS
+        CALL OS_HDS
+        POP  H
+        RET
+hbtmp:  .dw  0
         INCLUDE rdstrap.inc
 ; FM.SWP лежит в блоках RDS (rdsblk.inc). Под T-72 там может быть только его
 ; начало - 16 блоков снимка экрана; иначе - сделать заново: сперва кусок в этих
@@ -423,7 +473,10 @@ hsw1:    PUSH H
         SHLD HDNA
         JMP  hsw3
 hsw2:    SHLD HDNB
-hsw3:    LDA  ACTIVE
+hsw3:   LDA  hquiet
+        ORA  A
+        RNZ
+        LDA  ACTIVE
         XRI  1
         STA  DPAN
         CALL PANPTR
@@ -440,6 +493,15 @@ hsw3:    LDA  ACTIVE
 hwn:    .dw  0
 hwprv:  .dw  0
 
+; «@HDD A:0012» (ovmenu): дискету MHARG - на диск, без панелей: за ней запуск
+; программы, а чтение каталога заняло бы WBUF, где файл меню.
+hmset:  MVI  A,1
+        STA  hquiet
+        LDA  MHARG
+        STA  hdisk
+        LHLD MHARG+1
+        JMP  hset
+hquiet: .db  0
 ; Назначить дискету HL на hdisk, запомнить (HDNA/HDNB = номер + 1),
 ; перечитать панель.
 hset:   SHLD hwn             ; дискета HL уже на другой букве - обмен
@@ -472,7 +534,10 @@ hs2:    LDAX D
         INX  D
         XRA  A
         STAX D
-hs3:    LDA  ACTIVE             ; сразу - пустая панель: выбор виден до
+hs3:    LDA  hquiet
+        ORA  A
+        RNZ
+        LDA  ACTIVE             ; сразу - пустая панель: выбор виден до
         STA  DPAN               ; чтения каталога. Шапка и метка в рамке -
         CALL PANPTR             ; потом: метка - тоже чтение НЖМД, и рамку
         LXI  D,P_N              ; DRAWPAN всё равно перерисует (мигнула бы)

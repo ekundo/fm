@@ -177,6 +177,22 @@ class S:
                                             # B: должна совпасть с A: байт в байт (СС+3)
 
 
+MNUL = ('E) Свой\r\nDIR\r\nL) По метке\r\n>ПРОВЕРКА:\r\nN) По номеру\r\n>0002:\r\nO) Оба\r\n>0003 GAMES:\r\n'
+        'M) Переехала\r\n>0001 GAMES:ARCADE\r\nX) Нет\r\n>NOPE:\r\nY) За краем\r\n>0009:\r\nZ) Без файла\r\n>0002:NOFILE\r\n'
+        'A) Дисковод\r\n>A:\r\nB) Большое\r\n>0002:BIG\r\n0) Возврат\r\n\x1a').encode('koi8-r')
+_big = 'Q) В конец\r\n>КОНЕЦ\r\n0) Назад\r\n'.encode('koi8-r')
+_end = '[КОНЕЦ]\r\nK) Последний\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r')
+_big += b'; filler line\r\n' * ((54 * 128 - len(_big) - len(_end)) // 15)
+_big += b';' * (54 * 128 - len(_big) - len(_end) - 2) + b'\r\n' + _end
+# RAN.COM: создаёт пустой C:RAN.TXT - след, что программа выполнилась
+RANC = bytes((0x11, 0x0B, 1, 0x0E, 22, 0xCD, 5, 0, 0xC9, 0, 0, 3)) + b'RAN     TXT' + bytes(24)
+HLNK = [(0, '=', b'GAMES', 0, 3), (0, 'RAN.COM', RANC, 0, 3), (0, 'FM.MNU', '1) Первая\r\nDIR\r\nS) Ниже\r\n>SUB\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 1),
+        (0, 'SUB.MNU', 'I) Внутри 1\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 1),
+        (3, 'FM.MNU', 'U) Чужой пользователь\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 2),
+        (0, 'FM.MNU', '2) Вторая\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 2),
+        (0, 'BIG.MNU', _big, 0, 2),
+        (0, 'FM.MNU', 'G) Игровая\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 3),
+        (0, 'ARCADE.MNU', 'A) Аркада 01\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 3)]
 MNU2 = ('G) Графика\r\n>ГРАФИКА\r\nS) Файлом\r\n>SUB\r\n0) Возврат\r\n'
         '[ГРАФИКА]\r\nP) Просмотр картинок\r\nDIR\r\n0) Назад\r\n\x1a').encode('koi8-r')
 
@@ -239,7 +255,7 @@ SCEN = [
       aprep=[CLR, (0, 'A3.DAT', F1)] + [(5, 'F%d.X' % i, b'') for i in range(127)], touch=('A:0:A3.DAT',), wait=900),
     # каталог C: (64 записи) полон - прямая запись, экстент кончается
     S('file-dirfullc', [(0, 'F8')] + [(10, 'F8')] * 47 + [(60, '5'), (100, 'Return'), (60, 'Return')], [(23, '>Каталог заполнен   ')], c=False,
-      aprep=[CLR] + [(0, 'A%02d.X' % i, bytes([i]) * 128) for i in range(48)], wait=3000),
+      aprep=[CLR] + [(0, 'A%02d.X' % i, bytes([i]) * 128 if i < 24 else b'') for i in range(48)], wait=3000),
     # группа с заменой: нет, да, нет, да
     S('file-grpny', [(0, 'F8')] + [(10, 'F8')] * 3 + [(30, '5'), (100, 'Return'), (60, 'Return'), (150, 'N'), (150, 'Y'), (300, 'N'), (150, 'Y')],
       [(0, 'A: 4 файла'), (23, 'C>  ')], files={'A1.T': F1, 'A2.T': F2, 'A3.T': F3, 'A4.T': F4},
@@ -1000,6 +1016,83 @@ SCEN = [
     S('menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'C: ')], absent=[(None, 'FM       BAT')], c_home=True,
       files={'FM.MNU': ('E) Пакет\r\nDIR\r\nT72:E C:FM.BAT\r\nRDS:ERA C:FM.BAT\r\nC:FM\r\n'
                         '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=1500),
+    # в пакете - команды только своего пункта (1.0.7 дописывала и соседние)
+    S('menu-batch-own', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'C: ')], c_home=True,
+      files={'FM.MNU': ('E) Пакет\r\nDIR\r\nC:FM\r\nR) Другой\r\nTWO\r\n0) Возврат\r\n\x1a').encode('koi8-r')},
+      kept={'C:0:FM.BAT': b'DIR\r\nC:FM\r\n'.ljust(128, b'\x1a')}, wait=1500),
+    # ссылка на меню другой дискеты НЖМД: метка, номер, номер с меткой (верный и нет); A: и B: те же
+    *[S('menu-lnk-' + n, [(0, '2'), (150, k)], x, absent=[(None, 'E) Свой')] if f else [],
+        hdd=True, hprep=HLNK, files={'FM.MNU': MNUL}, wait=250)
+      for n, k, x, f in (
+          ('lab', 'L', [(0, 'Меню / ПРОВЕРКА'), (2, '1) Первая')], 1),
+          ('num', 'N', [(0, 'Меню / 0002'), (2, '2) Вторая')], 1),
+          ('both', 'O', [(0, 'Меню / GAMES'), (2, 'G) Игровая')], 1),
+          ('moved', 'M', [(0, 'Меню / ARCADE'), (2, 'A) Аркада 01')], 1),
+          ('no', 'X', [(23, 'Дискета NOPE не найдена')], 0),
+          ('over', 'Y', [(23, 'Дискета 0009 не найдена')], 0),
+          ('nofile', 'Z', [(23, 'Файл NOFILE'), (23, 'MNU не найден')], 0))],
+    # с дискеты - дальше: файл там же, раздел, и назад по «0» до своего меню
+    S('menu-lnk-in', [(0, '2'), (150, 'L'), (250, 'S')], [(0, 'Меню / SUB'), (2, 'I) Внутри 1')], hdd=True, hprep=HLNK,
+      files={'FM.MNU': MNUL, 'SUB.MNU': 'C) Чужой\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r')}, wait=250),
+    S('menu-lnk-back1', [(0, '2'), (150, 'L'), (250, 'S'), (250, '0')], [(0, 'Меню / ПРОВЕРКА'), (2, '1) Первая')],
+      hdd=True, hprep=HLNK, files={'FM.MNU': MNUL}, wait=250),
+    S('menu-lnk-back2', [(0, '2'), (150, 'L'), (250, 'S'), (250, '0'), (250, '0')], [(0, 'Меню пользователя'), (2, 'E) Свой')],
+      hdd=True, hprep=HLNK, files={'FM.MNU': MNUL}, wait=250),
+    S('menu-lnk-err-back', [(0, '2'), (150, 'X'), (250, 'space')], [(0, 'Меню пользователя'), (2, 'E) Свой')],
+      absent=[(23, 'Дискета')], hdd=True, hprep=HLNK, files={'FM.MNU': MNUL}, wait=250),
+    S('menu-lnk-run', [(0, '2'), (150, 'L'), (250, '1')], [(24, '1Помощь'), (0, 'C: ')], hdd=True, hprep=HLNK,
+      files={'FM.MNU': MNUL}, wait=900),
+    S('menu-lnk-f2', [(0, '2'), (150, 'L'), (250, 'F2'), (100, 'F2')], [(0, 'Меню / ПРОВЕРКА'), (2, '1) Первая')],
+      hdd=True, hprep=HLNK, files={'FM.MNU': MNUL}, wait=150),
+    # буква - обычный диск; без НЖМД дискеты нет
+    S('menu-lnk-drv', [(0, '2'), (150, 'A')], [(0, 'Меню / A'), (2, 'D) На дисководе')], files={'FM.MNU': MNUL},
+      afiles={'FM.MNU': (0, 'D) На дисководе\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'))}, wait=400),
+    S('menu-lnk-nohdd', [(0, '2'), (150, 'L')], [(23, 'Дискета ПРОВЕРКА не найдена')], files={'FM.MNU': MNUL}, wait=250),
+    # полный размер: 54 записи, конец - в последней
+    S('menu-lnk-big', [(0, '2'), (150, 'B'), (300, 'Q')], [(0, 'Меню / КОНЕЦ'), (2, 'K) Последний')], hdd=True, hprep=HLNK,
+      files={'FM.MNU': MNUL}, wait=250),
+    # «@HDD»: программа с дискеты - одной командой, без FM.BAT; FM вернулся и поставил
+    # прежнюю дискету; пункт из одной «@HDD» - насовсем
+    *[S('menu-hdd-' + n, [(0, '2'), (150, 'H')], x, hdd=True, hprep=HLNK, c_home=True,
+        files={'FM.MNU': ('H) Пункт\r\n' + m + '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=w, **kw)
+      for n, m, x, w, kw in (
+          ('run', '@HDD A:3\r\nA:RAN\r\n', [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 1500,
+           dict(kept={'C:0:RAN.TXT': b''}, gone=('C:0:FM.BAT',))),
+          ('lab', '@HDD A:GAMES\r\nX:RAN\r\n', [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 1500, dict(kept={'C:0:RAN.TXT': b''})),
+          ('both', '@HDD A:0001 GAMES\r\nA:RAN\r\n', [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 1500, dict(kept={'C:0:RAN.TXT': b''})),
+          ('batch', '@HDD A:0003\r\nA:RAN\r\n@HDD A:2\r\nT72:E C:FM.BAT\r\nRDS:ERA C:FM.BAT\r\nC:FM\r\n',
+           [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 2000, dict(kept={'C:0:RAN.TXT': b''}, gone=('C:0:FM.BAT',))),
+          ('only', '@HDD A:3\r\n', [(1, '0003 GAMES'), (0, 'A: '), (24, '1Помощь')], 300, {}),
+          ('fdd', '@HDD A:0\r\n', [(1, '0000 НГМД'), (24, '1Помощь')], 400, {}),
+          ('no', '@HDD A:NOPE\r\nA:RAN\r\n', [(23, 'Дискета NOPE не найдена'), (0, 'Меню пользователя')], 300,
+           dict(gone=('C:0:RAN.TXT',))))],
+    # раздел «ПРИМЕРЫ» из FM.MNU поставки: каждый пример делает то, что в подписи
+    *[S('menu-ex-' + n, [(0, '2'), (150, 'N')] + [(150, c) for c in k], x, hdd=True, c_home=True,
+        hprep=HLNK + [(0, 'GAME.COM', RANC, 0, 3), (0, 'ARCADE.MNU', '1) Аркада на A:\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 1)],
+        files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=w, **kw)
+      for n, k, x, w, kw in (
+          ('open', '', [(0, 'Меню / ПРИМЕРЫ'), (2, '1) Каталог дискеты 0001'), (8, '7) Ссылки на другие меню'), (9, '0) Назад')], 200, {}),
+          ('dir', '1', [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 1500, dict(gone=('C:0:FM.BAT',))),
+          ('set', '2', [(1, '0002'), (0, 'A: '), (24, '1Помощь')], 300, {}),
+          ('fdd', '3', [(1, '0000 НГМД'), (24, '1Помощь')], 400, {}),
+          *[('game' + c, c, [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 1500, dict(kept={'C:0:RAN.TXT': b''}, gone=('C:0:FM.BAT',)))
+            for c in '456'],
+          ('refs', '7', [(0, 'Меню / ССЫЛКИ'), (2, '1) Диск A:, FM.MNU'), (10, '9) ARCADE.MNU, поиск по дискам'), (11, '0) Назад')], 200, {}),
+          *[('ref' + c, '7' + c, [(0, 'Меню / '), (2, x)], 350, {})
+            for c, x in zip('123456789', ('1) Первая', '1) Аркада на A:', 'G) Игровая', 'A) Аркада 01', 'G) Игровая', 'A) Аркада 01',
+                                          'G) Игровая', 'A) Аркада 01', '1) Аркада на A:'))])],
+    # дискету, поставленную командой системы, FM на старте не меняет, хотя помнит свою (0002)
+    S('hdd-own', [(0, 'Return'), (150, '0'), (5, '0'), (5, '0'), (5, '2'), (5, 'Return'), (250, '2'), (150, 'H')],
+      [(1, '0003 GAMES'), (24, '1Помощь')], hdd=True, hprep=HLNK, c=False, wait=1300,
+      files={'FM.MNU': 'H) Пункт\r\nT72:9 A:3\r\nRDS:HDD A:3\r\n0) Возврат\r\n\x1a'.encode('koi8-r')}),
+    # свою (0002) после «@HDD» с программой - вернуть; дискета 0002 при этом на B: - обмен, и обе назад
+    S('menu-hdd-own', [(0, 'Return'), (150, '0'), (5, '0'), (5, '0'), (5, '2'), (5, 'Return'), (250, '2'), (150, 'H')],
+      [(1, '0002'), (24, '1Помощь')], absent=[(1, 'GAMES')], hdd=True, hprep=HLNK, c=False, wait=1500, kept={'C:0:RAN.TXT': b''},
+      files={'FM.MNU': 'H) Пункт\r\n@HDD A:3\r\nA:RAN\r\n0) Возврат\r\n\x1a'.encode('koi8-r')}),
+    S('menu-hdd-swap', [(0, 'Return'), (150, '0'), (5, '0'), (5, '0'), (5, '2'), (5, 'Return'), (250, '2'), (150, 'H')],
+      [(1, '0002'), (24, '1Помощь')], absent=[(1, 'GAMES')], hdd=True, hprep=HLNK + [(0, 'RAN.COM', RANC, 0, 2)], c=False, wait=1500,
+      kept={'C:0:RAN.TXT': b''},
+      files={'FM.MNU': 'H) Пункт\r\n@HDD B:2\r\nB:RAN\r\n0) Возврат\r\n\x1a'.encode('koi8-r')}),
     # дом FM - D:: на C: ничего не ставится, перезапуск, история, помощь, копия
     S('d-menu-batch', [(0, '2'), (150, 'E')], [(24, '1Помощь'), (0, 'C: ')], absent=[(None, 'FM       BAT')],
       on_d=True, files={'FM.MNU': ('E) Пакет\r\nDIR\r\nT72:E D:FM.BAT\r\nRDS:ERA D:FM.BAT\r\nD:FM\r\n'
@@ -1285,7 +1378,7 @@ SCEN = [
     # она была бы «не копией»), прочие файлы целы
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
       [(23, '>Диск заполнен   ')], c=False,
-      files={'B.DAT': {'t72': _R.randbytes(76 * 1024), 'rds': _R.randbytes(38 * 1024)}},
+      files={'B.DAT': {'t72': _R.randbytes(74 * 1024), 'rds': _R.randbytes(35 * 1024)}},
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
@@ -1902,7 +1995,10 @@ def prep(path, items, geom):
     for u, n, data, *r in items:
         attr, disk = (r + [0, 1])[:2] if len(r) < 2 else r
         base = mkhdd.data_lba(disk) * 512 if geom == 'HDD' else 0
-        if n is None:
+        if n == '=':                     # метка дискеты
+            o = base + mkhdd.LABSEC * 512
+            img[o:o + 512] = (b'HDLB' + data.ljust(32)).ljust(512, b'\xe5')
+        elif n is None:
             o = base + g.data_start
             img[o:o + g.dir_entries * 32] = b'\xe5' * (g.dir_entries * 32)
         else:

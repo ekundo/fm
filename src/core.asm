@@ -769,7 +769,7 @@ STSAVE: LDA  STBUF+2            ; «вернёмся» и параметры - �
         MVI  B,4
         CALL CPYB
         LXI  H,SAVMK
-        MVI  B,5
+        MVI  B,SAVZ
         CALL CPYB
         CALL STWR
         MVI  B,1                ; и на плату
@@ -820,7 +820,7 @@ STLOAD: XRA  A
         CPI  'Z'
         JNZ  sl8
         LXI  D,SAVMK
-        MVI  B,5
+        MVI  B,SAVZ
         CALL CPYB
 sl8:    LDA  STBUF+2
         DCR  A
@@ -1484,7 +1484,7 @@ oo2:    LDAX D
         SUI  3
         CPI  2
         JNC  oo4
-        LDA  OVDIR+127          ; блоков в файле - build.py, до 56
+        LDA  OVDIR+127          ; блоков в файле - build.py, до 64
         MOV  C,A
         LXI  H,FCBO
         LXI  D,OVBLK
@@ -1948,7 +1948,7 @@ KVAL:   .db  0
 
 ; Запись подкачки DE -> KPORT, KBASE (начало сектора), KCRC.
 KDADR:  MOV  A,E                ; блок = KMAP[DE >> 3] - дорожка T (записи
-        ANI  0F8h               ; до 271: D - 0 или 1, он - разряд 5)
+        ANI  0F8h               ; до 511: D - 0 или 1, он - разряд 5)
         ORA  D
         RRC
         RRC
@@ -2314,7 +2314,7 @@ BAR2S7:
 
 CORE_END:
 OVDIR   EQU  VVARS              ; каталог FM.OVL, 128 байт: в ядре места нет
-OVBLK   EQU  VVARS+128          ; карта блоков FM.OVL, до 56
+OVBLK   EQU  VVARS+112          ; карта блоков FM.OVL, до 64 (поверх пустого хвоста OVDIR)
 MMAP    EQU  VVARS+184          ; MAPF: карта
 MNB     EQU  VVARS+186          ; MAPF: блоков
 KMAP    EQU  VVARS+187          ; карта для KDADR: SWBLK или OVBLK

@@ -30,6 +30,8 @@ SCRV    EQU  VVARS+237          ; сдвиг экрана драйвера пр�
 STKTOP  EQU  7000h              ; стек 6F00-6FFF
 WBUF    EQU  7000h              ; рабочий буфер, 12 КБ
 WBUFEND EQU  0A000h
+MHARG   EQU  WBUF+1DF0h         ; ovmenu -> ovhdd: диск (0 A:, 1 B:) и дискета (2 байта)
+MHSV    EQU  WBUF+1DF4h         ; ovmenu: была «@HDD» (1), дискеты A: и B: до неё, из середины пакета (номер + 1)
 RING    EQU  0A000h             ; окно КД: кольцо блиттера, 4 КБ
 WVARS   EQU  0B000h             ; окно КД: прочие переменные, до BBFF
 HIST    EQU  WVARS+200h         ; история команд, 1 КБ (за HDBUF)
