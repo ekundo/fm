@@ -61,11 +61,15 @@ ocnt:   .db  0
 onew:   .ds  11
 
         INCLUDE ovcopy.inc
+orerdu: PUSH PSW                ; диск сменился: пустой пользователь -> 0
+        CALL DIRLDU
+        JMP  orerd1
 ; ==== перечитать панели ===========================================================
 ; Панель A - каталог заново, нарисовать; у активной - курсор (на 1).
 oreread:
         PUSH PSW
         CALL DIRLOAD
+orerd1:
         POP  PSW
         PUSH PSW
         CALL DRAWPAN
@@ -1174,7 +1178,7 @@ fk3:    INR  B
         MOV  M,B
         INX  H                  ; P_SORT..: как были; P_CUR/P_TOP - DIRLOAD
         LDA  ACTIVE
-        CALL oreread
+        CALL orerdu
         CALL DRAWCMD
         CALL oclr
         JMP  SC_SHOW

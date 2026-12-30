@@ -570,11 +570,7 @@ kenter: CALL CURREC
         CALL DIRLOAD
         LDA  ACTIVE
         CALL DRAWPAN
-        LDA  ACTIVE
-        STA  DPAN
-        MVI  A,1
-        CALL HILITE
-        CALL DRAWCMD
+        CALL DRAWT1
         JMP  ksh
 kbar:   CALL BARTGL
         JMP  ksh
@@ -839,7 +835,7 @@ sl9:    LDA  COLBG              ; цвета - ОС (CO 151F)
         JMP  OS_COLR
 
 ; Панель A на старте: каталог, курсор - как был до запуска, рисунок.
-stpan:  CALL DIRLOAD
+stpan:  CALL DIRLDU
         CALL STCUR
         LDA  DPAN
         JMP  DRAWPAN
@@ -1225,12 +1221,13 @@ DRAWALL:
         CALL DRAWPAN
         MVI  A,1
         CALL DRAWPAN
-DRAWTL: LDA  ACTIVE
+DRAWTL: CALL DRAWT1
+        JMP  DRAWBAR
+DRAWT1: LDA  ACTIVE
         STA  DPAN
         MVI  A,1
         CALL HILITE
-        CALL DRAWCMD
-        JMP  DRAWBAR
+        JMP  DRAWCMD
 
 HEXD1:  ANI  0Fh                ; цифра A -> знак 0-9, A-F
         ADI  90h

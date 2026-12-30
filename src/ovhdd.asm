@@ -487,7 +487,7 @@ hsw3:   LDA  hquiet
         LDA  ACTIVE
         XRI  1
         PUSH PSW
-        CALL DIRLOAD
+        CALL DIRLDU
         POP  PSW
         JMP  DRAWPAN
 hwn:    .dw  0
@@ -547,7 +547,7 @@ hs3:    LDA  hquiet
         CALL SC_SHOW
         LDA  ACTIVE             ; как «7-Диск» (CO 28AE): только активная
         PUSH PSW
-        CALL DIRLOAD
+        CALL DIRLDU
         POP  PSW
         PUSH PSW
         CALL DRAWPAN
@@ -825,7 +825,7 @@ hquit:  CALL oclr
         LDA  ACTIVE
         XRI  1
         PUSH PSW
-        CALL DIRLOAD
+        CALL DIRLDU
         POP  PSW
         PUSH PSW
         CALL DRAWPAN
@@ -833,7 +833,7 @@ hquit:  CALL oclr
         STA  DPAN
         CALL DRAWHD1
         LDA  ACTIVE
-        CALL DIRLOAD
+        CALL DIRLDU
 hqr1:   LDA  ACTIVE             ; АР2: панель как была (CO 2DC3)
         PUSH PSW
         CALL DRAWPAN

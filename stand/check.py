@@ -52,6 +52,9 @@ def ss(k):
 
 LINES = b'\r\n'.join(('%03d The quick brown fox jumps over lazy dog' % i).encode()
                      for i in range(1, 80)) + b'\r\n\x1a'
+# пользователь 1 на дискетах 0001 и 0003, на 0002 его нет; U1 - перейти к нему
+U1 = [(0, 'Down'), (20, 'Return')]
+U1H = [(1, 'U1.TXT', b'x' * 300, 0, 1), (1, 'U3.TXT', b'x' * 300, 0, 3)]
 
 LINES2 = LINES.replace(b'quick', b'QUICK')
 A0B2 = [(0, 'Return'), (200, '3'), (5, '0'), (5, '0'), (5, '0'), (5, 'Return'), (300, 'Tab'), (40, '7'), (60, 'Left'),
@@ -1511,6 +1514,31 @@ SCEN = [
       absent=[(None, 'A        TXT')], hdd=True, c=False, wait=300),
     S('hdd-del', [(0, 'Down'), (40, '8'), (60, 'Left'), (40, 'Return')], [(0, 'A: 0 файлов,')],
       absent=[(None, 'A        TXT')], hdd=True, c=False, wait=300),
+    # пользователь панели при смене дискеты (issue 1): на новой у него пусто - к 0;
+    # есть файлы, хотя бы скрытые, - остаётся; стёрли последний файл - остаётся
+    # до смены диска или нового старта
+    S('user-hdd', U1 + [(150, 'Home'), (20, 'Return'), (150, 'Down'), (20, 'Return')],
+      [(1, '0002'), (0, ' A: 1 файл,'), (3, '║B        COM│'), (23, ' A>')],
+      absent=[(None, 'user '), (23, '1A>'), (0, '1A:')], hdd=True, hprep=U1H, c=False, wait=200),
+    S('user-hdd-num', U1 + [(150, 'Home'), (20, 'Return'), (150, '3'), (5, '0'), (5, '0'), (5, '2'), (5, 'Return')],
+      [(1, '0002'), (0, ' A: 1 файл,'), (23, ' A>')], absent=[(None, 'user '), (23, '1A>')], hdd=True, hprep=U1H, c=False, wait=200),
+    S('user-hdd-keep', U1 + [(150, 'Home'), (20, 'Return'), (150, 'Down'), (20, 'Down'), (20, 'Return')],
+      [(1, '0003'), (0, '1A: 1 файл,'), (None, 'U3       TXT'), (None, 'user 0 dir'), (23, '1A>')],
+      hdd=True, hprep=U1H, c=False, wait=200),
+    S('user-hdd-hid', U1 + [(150, ss('7')), (60, 'Right'), (60, 'Right'), (30, 'Return'), (60, 'Right'), (30, 'Return'), (150, 'Home'), (20, 'Return'), (150, 'Down'), (20, 'Return')],
+      [(1, '0002'), (0, '1A: 0+1'), (None, 'user 0 dir'), (23, '1A>')],
+      hdd=True, hprep=U1H + [(1, 'HID.TXT', b'x' * 300, 2, 2)], c=False, wait=200),
+    S('user-del', U1 + [(150, 'Down'), (20, 'Down'), (20, '8'), (60, 'Left'), (40, 'Return')],
+      [(0, '1A: 0 файлов,'), (None, 'user 0 dir')], hdd=True, hprep=U1H, c=False, wait=300),
+    S('user-del-7', U1 + [(150, 'Down'), (20, 'Down'), (20, '8'), (60, 'Left'), (40, 'Return'), (300, '7'), (60, 'Return')],
+      [(0, ' A: 1 файл,'), (None, 'A        TXT'), (23, ' A>')], absent=[(None, 'user '), (23, '1A>')],
+      hdd=True, hprep=U1H, c=False, wait=300),
+    S('user-del-run', U1 + [(150, 'Down'), (20, 'Down'), (20, '8'), (60, 'Left'), (40, 'Return'), (300, 'D'), (20, 'I'), (20, 'R'), (20, 'Return')],
+      [(0, ' A: 1 файл,'), (None, 'A        TXT'), (23, ' A>')], absent=[(None, 'user '), (23, '1A>')],
+      hdd=True, hprep=U1H, c=False, wait=900),
+    S('user-7', [(0, 'Return'), (150, '7'), (60, 'Right'), (30, 'Right'), (40, 'Return')],
+      [(0, ' C: '), (23, ' C>')], absent=[(None, 'user '), (23, '1C>')], c=False, wait=200,
+      afiles={'U1.TXT': (1, b'x' * 300)}),
     # мышь в списке дискет: щелчок - курсор на строку (0003), двойной - открыть
     S('hdd-click', [(0, 'Return'), (200, 'm:340:203:0'), (0, 'm:340:203:1'), (0, 'm:340:203:0')],
       [(None, '0001│ПРОВЕРКА')], absent=[(None, 'A        TXT')], hdd=True, wait=100, c=False),

@@ -1050,7 +1050,7 @@ mrel:   PUSH PSW
         CPI  2
         JNC  mrl1
         POP  PSW
-        JMP  DIRLOAD
+        JMP  DIRLDU
 mrl1:   POP  PSW
         RET
 ; MLINE - «@HDD ...»? Z - да.

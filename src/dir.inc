@@ -25,6 +25,28 @@ E_MARK  EQU  8
 E_KB    EQU  12
 E_USR   EQU  13
 
+; То же, что DIRLOAD, когда в панель попал другой диск или дискета: у её
+; пользователя там ни одной записи - панель уходит к пользователю 0 (issue 1;
+; CO оставлял пустого). После удаления последнего файла пользователь прежний:
+; иначе следующая копия с соседней панели молча легла бы пользователю 0.
+DIRLDU: CALL DIRLOAD
+        LDA  DUSR               ; 0 - и после ошибки диска
+        ORA  A
+        RZ
+        MOV  E,A
+        MVI  D,0
+        LXI  H,USEEN
+        DAD  D
+        MOV  A,M
+        ORA  A
+        RNZ
+        LDA  DPAN
+        PUSH PSW
+        CALL PANPTR
+        INX  H
+        MVI  M,0                ; P_USR
+        CALL DRAWCMD            ; «1A>» -> « A>»
+        POP  PSW
 ; Прочитать каталог панели A (0/1).
 DIRLOAD:
         STA  DPAN
@@ -75,11 +97,10 @@ dl2c:   INX  H
         INX  H                  ; DRM
         INX  H
         INX  H
-        MOV  A,M                ; AL0, AL1 - первые биты карты
+        MOV  E,M                ; AL0, AL1 - первые биты карты
         INX  H
-        MOV  H,M
-        MOV  L,A
-        PUSH H
+        MOV  D,M
+        PUSH D
         LXI  H,DBMP             ; карта - нули, 512 байт
         XRA  A
         MOV  B,A
@@ -110,11 +131,9 @@ dl2c:   INX  H
 dl5:    CALL BDOS
         CPI  0FFh
         JZ   dl9
-        ADD  A                  ; запись каталога - WBUF + 32*A
-        ADD  A
-        ADD  A
-        ADD  A
-        ADD  A
+        RRC                     ; запись каталога - WBUF + 32*A, A = 0..3
+        RRC
+        RRC
         MOV  L,A
         MVI  H,WBUF >> 8
         CALL DREC
@@ -141,29 +160,28 @@ dl10:   LDA  DUSR
         INR  B
 dl11:   DCR  C
         JP   dl10
-        CALL dlup
-        MOV  A,B
-        STA  DNUS
+        PUSH B
         CALL DFREE
-        SHLD DFRE
+        POP  B
+dlfin:  SHLD DFRE
+        PUSH B
         LXI  H,0
         CALL OS_ETRP
+        POP  B
+        CALL dlup               ; и с ошибкой «..» - иначе дискету не сменить
+        MOV  A,B
+        STA  DNUS
         JMP  PANPUT             ; итоги - в переменные панели
 dlerr:  LHLD DLSP
         SPHL
-        LXI  H,0
-        CALL OS_ETRP
-dlnone: XRA  A
+        XRA  A
         STA  DCNT
         STA  DHID
+        STA  DUSR               ; DIRLDU: пользователя не менять
         MOV  H,A
         MOV  L,A
-        SHLD DFRE
-        MOV  B,A                ; и с ошибкой «..» - иначе дискету не сменить
-        CALL dlup
-        MOV  A,B
-        STA  DNUS
-        JMP  PANPUT
+        MOV  B,A
+        JMP  dlfin
 ; Каталог дискеты НЖМД - 8 секторов ATA. Через БДОС он шёл 35-50 кадров на 50
 ; файлов: вход на диск читает его целиком, а каждая ф. 18 копирует 128 байт.
 ; Несписанное: RDS пишет каталог сразу (b7h.inc DRIV40), в буфере у неё только
@@ -265,11 +283,7 @@ DLSP:   .dw  0
 DENTRY: MOV  A,M
         CPI  32
         RNC                     ; пустая (E5h) или не файл
-        MOV  B,A
-        LDA  DUSR
-        CMP  B
-        JZ   de1
-        MOV  A,B                ; чужой пользователь (0..15) - запомнить
+        MOV  B,A                ; пользователь (0..15, и свой) - запомнить
         CPI  16
         RNC
         MOV  E,A
@@ -279,8 +293,10 @@ DENTRY: MOV  A,M
         DAD  D
         MVI  M,1
         POP  H
-        RET
-de1:    INX  H                  ; HL - имя
+        LDA  DUSR
+        CMP  B
+        RNZ                     ; чужой
+        INX  H                  ; HL - имя
         MOV  A,M                ; с пробела или знака меньше - не файл (у
         ANI  7Fh                ; 0001_Boot платы записи из нулей шли в
         CPI  21h                ; список пустыми строками)
@@ -425,13 +441,9 @@ du2b:   MOV  A,M
 du3:    LHLD DLIST              ; запись 0
         MVI  M,'.'
         INX  H
-        MVI  B,10
-du4:    MVI  M,' '
-        INX  H
-        DCR  B
-        JNZ  du4
-        MVI  M,' '
-        INX  H
+        MVI  A,' '
+        MVI  B,11
+        CALL MFILL
         MVI  M,0
         INX  H
         MOV  A,C
