@@ -22,6 +22,16 @@
 ; (метка не та - искать по метке). Дискету читаем портами, A: и B: те же;
 ; «>ИМЯ» в таком меню - раздел или файл там же.
 ;
+; Меню - в активной панели (у CO - в соседней), курсор сразу в нём; ТАБ - в
+; файлы соседней панели и обратно: активная панель всегда та, где курсор, и файл
+; для «!» - её. Курсор (своё у FM): в меню стрелки вверх и
+; вниз - по пунктам, ВК - выполнить, вправо - войти в раздел, влево - выйти из
+; него. Клавиши пунктов, «0», АР2 и СТР (сразу в главное меню) работают, где бы
+; курсор ни был. Нижняя строка на это время - своя (mbar).
+;
+; Где стояли, когда выполнили пункт, - в записи MMREC подкачки: следующая «2»
+; откроет меню там же. Закрыли меню сами - с начала.
+;
 ; Всё, что должно пережить вложенный вызов (Ф2 - накладка M_VIEW), лежит в
 ; WBUF: накладку после него грузят заново.
 
@@ -39,30 +49,49 @@ MNTAB   EQU  26
 MTOK    EQU  WBUF+2000h         ; пакет, до 4 КБ
 MLINE   EQU  WBUF+2F00h         ; строка (до 128 знаков и 0)
 MBLANK  EQU  WBUF+2F90h         ; пустая запись каталога - для «!» на пустой
+MIPTR   EQU  WBUF+1C40h         ; где в MFILE заголовок пункта, 26 слов
+MMREC   EQU  265                ; запись FM.SWP: место в меню (128 байт с MSAV)
 ; Где мы в меню - тоже в WBUF (переживает Ф2). Запись уровня - MOFF, MCURF,
-; MDSK, MTITL подряд (MLVL байт); MSTK - записи уровней выше.
-MDEP    EQU  WBUF+1D00h         ; глубина, 0 - главное меню
+; MDSK, MTITL, MCUR, MTOP подряд (MLVL байт); MSTK - записи уровней выше.
+MSAV    EQU  WBUF+1CFFh         ; 'M' - место записано
+MDEP    EQU  MSAV+1             ; глубина, 0 - главное меню
 MOFF    EQU  MDEP+1             ; начало раздела - смещение от MFILE
 MCURF   EQU  MDEP+3             ; имя файла меню (8 знаков)
 MDSK    EQU  MDEP+11            ; где он: 0 - искать, FFxxh - диск xx, иначе дискета НЖМД
 MTITL   EQU  MDEP+13            ; имя раздела в шапку (до 10 знаков и 0)
-MLVL    EQU  23
+MCUR    EQU  MDEP+24            ; пункт под курсором, с 0
+MTOP    EQU  MDEP+25            ; первый видимый пункт
+MLVL    EQU  25
 MSTK    EQU  MDEP+1+MLVL        ; 4 уровня
-MFEND   EQU  MSTK+4*MLVL        ; конец файла в MFILE
+MFOC    EQU  MSTK+4*MLVL        ; 1 - курсор в меню, 0 - в файлах соседней панели
+MFEND   EQU  MFOC+1             ; конец файла в MFILE
 MLOADF  EQU  MFEND+2            ; какой файл сейчас в MFILE (MCURF и MDSK)
+MPAN    EQU  MLOADF+11          ; панель, где меню
+MNI     EQU  MLOADF+10            ; пунктов (с «0)»)
+MROWS   EQU  20                 ; видно пунктов: строки 2..21
 
-mmenu:  XRA  A                  ; главное меню FM.MNU
-        STA  MDEP
-        STA  MTITL
-        LXI  H,0
-        SHLD MOFF
-        SHLD MDSK
-        LXI  H,mfcb+1
-        LXI  D,MCURF
-        MVI  B,8
-        CALL CPYB
-        CALL mopen
+mmenu:  XRA  A
+        STA  MSAV
+        LXI  H,MSAV
+        LXI  D,MMREC
+        MVI  B,1
+        CALL SWRD
+        LDA  MSAV
+        CPI  'M'
+        JNZ  mmn1
+        XRA  A                  ; место - на один раз
+        CALL mmwr
+        LDA  MDEP
+        CPI  5
+        JNC  mmn1
+        CALL mopen              ; нет того файла или раздела - главное меню
+        JNC  mmn2
+mmn1:   CALL mfrsh
         JC   mnf
+mmn2:   MVI  A,1
+        STA  MFOC
+        LDA  ACTIVE
+        STA  MPAN
         CALL mdraw
 mkey:   MVI  A,3                ; щелчок - сюда (FEh, место - MSCELL)
         CALL GETKM
@@ -72,7 +101,28 @@ mkey1:  CPI  '0'
         JZ   mback
         CPI  1Bh
         JZ   mback
-        CPI  1Ah
+        CPI  1Fh                ; СТР
+        JZ   mroot
+        CPI  09h                ; ТАБ и «влево-вверх», как между панелями
+        JZ   mtab
+        CPI  0Ch
+        JZ   mtab
+        MOV  C,A
+        LDA  MFOC
+        ORA  A
+        MOV  A,C
+        JZ   mkey2
+        CPI  1Ah                ; курсор в меню
+        JZ   fdn
+        CPI  19h
+        JZ   fup
+        CPI  18h
+        JZ   frt
+        CPI  08h
+        JZ   flt
+        CPI  0Dh
+        JZ   fcr
+mkey2:  CPI  1Ah
         JZ   mdn
         CPI  19h
         JZ   mup
@@ -91,12 +141,15 @@ mkey1:  CPI  '0'
         MVI  B,MNTAB
 mk1:    MOV  A,M
         CMP  C
-        JZ   mrun
+        JZ   mk2
         INX  H
         INX  H
         DCR  B
         JNZ  mk1
         JMP  mkey
+mk2:    MVI  A,MNTAB
+        SUB  B
+        JMP  mrun
 
 ; Щелчок по пункту - как его клавиша; мимо пунктов - ничего.
 mmclk:  LXI  H,MSHIT
@@ -104,7 +157,11 @@ mmclk:  LXI  H,MSHIT
         ORA  A
         JZ   mkey               ; «Ч» с клавиатуры
         MVI  M,0
+        CALL mpcol              ; (курсор файлов ставил PCOL своей панели)
         LHLD MSCELL             ; L - колонка, H - строка
+        MOV  A,H
+        CPI  24
+        JZ   mbclk
         LDA  PCOL
         MOV  B,A
         MOV  A,L
@@ -112,28 +169,276 @@ mmclk:  LXI  H,MSHIT
         DCR  A
         CPI  38
         JNC  mkey
-        LDA  mrow               ; пункты - строки 2..mrow-1
-        DCR  A
-        CMP  H
-        JC   mkey
-        MOV  A,H
+        MOV  A,H                ; пункты - со строки 2
         SUI  2
-        JC   mkey
-        MOV  E,A
-        MVI  D,0
-        LXI  H,mrowk
-        DAD  D
-        MOV  A,M
+        CPI  MROWS
+        JNC  mkey
+        LXI  H,MTOP
+        ADD  M
+        LXI  H,MNI
+        CMP  M
+        JNC  mkey
+        JMP  mitgo
+; Щелчок по нижней строке: колонка L - клавиша (места - как в mbar).
+mbclk:  MOV  A,L
+        LXI  H,tbkey
+mbc1:   CMP  M
+        INX  H
+        JC   mbc2
+        INX  H
+        JMP  mbc1
+mbc2:   MOV  A,M
         JMP  mkey1
+tbkey:  .db  63,00h, 71,1Fh, 255,'0'
 
+; Нижняя строка: места - как у панелей, но без цифр (цифры тут - пункты меню);
+; подписаны только СТР (в разделе) и «0». Рисуется, когда меняется.
+mbar:   LDA  MDEP
+        ORA  A
+        JZ   mbr1
+        MVI  A,1
+mbr1:   LXI  H,mbst
+        CMP  M
+        RZ
+        MOV  M,A
+        PUSH PSW
+        LXI  D,1800h
+        LXI  H,tbno1            ; 1-8 (у первого пробел один)
+        MVI  B,8
+mbr2:   PUSH B
+        CALL BARDRW             ; (E - дальше по строке)
+        POP  B
+        LXI  H,tbno
+        DCR  B
+        JNZ  mbr2
+        POP  PSW
+        ORA  A
+        JZ   mbr3
+        LXI  H,tbtop            ; СТР - на месте 9
+        CALL BARDRW
+        LXI  H,tbup
+        JMP  BARDRW
+mbr3:   CALL BARDRW
+        LXI  H,tbext
+        JMP  BARDRW
+mbst:   .db  0FFh               ; что на экране; FFh - строка панелей
+; Строка панелей - обратно.
+mbarx:  LXI  H,mbst
+        MOV  A,M
+        INR  A
+        RZ
+        MVI  M,0FFh
+        JMP  DRAWBAR
+tbno:   .db  1,'  ',2,'      ',0
+tbno1:  .db  1,' ',2,'      ',0
+tbtop:  .db  1,' СТР',2,'Меню',0
+tbup:   .db  1,' 0',2,'Назад ',0
+tbext:  .db  1,' 0',2,'Выход ',0
+
+; Пункт A выполнить; «0)» - то же, что клавиша «0».
+mitgo:  MOV  C,A
+        CALL mtent
+        MOV  A,M
+        CPI  '0'
+        JZ   mback
+        MOV  A,C
+        JMP  mrun
+
+; ---- курсор в меню --------------------------------------------------------------
+mtab:   LXI  H,MFOC
+        MOV  A,M
+        XRI  1
+        MOV  M,A
+        LDA  ACTIVE
+        XRI  1
+        STA  ACTIVE
+        LDA  MPAN               ; соседняя панель: шапка и курсор
+        XRI  1
+        STA  DPAN
+        LDA  MFOC
+        XRI  1
+        CALL HILITE
+        CALL DRAWHD1
+        CALL DRAWCMD
+        CALL mpcol
+        CALL mhead
+        CALL mvis
+        JC   mtab1
+        CALL mcurd
+        CALL mbar
+        CALL SC_SHOW
+        JMP  mkey
+mtab1:  CALL mdraw
+        JMP  mkey
+fcr:    LDA  MCUR
+        JMP  mitgo
+frt:    LDA  MCUR               ; вправо - только в раздел
+        CALL mtent
+        INX  H
+        MOV  A,M
+        DCR  A
+        JNZ  mkey
+        LDA  MCUR
+        CALL miget
+        CALL mcmdl
+        LDA  MLINE
+        CPI  '>'
+        JZ   fcr
+        JMP  mkey
+flt:    LDA  MDEP               ; влево - из раздела; из главного - некуда
+        ORA  A
+        JNZ  mback
+        JMP  mkey
+fdn:    LDA  MCUR
+        MOV  C,A
+fdn1:   INR  C
+        LDA  MNI
+        DCR  A
+        CMP  C
+        JC   mkey
+        CALL mitok
+        JZ   fdn1
+        JMP  fgo
+fup:    LDA  MCUR
+        MOV  C,A
+fup1:   DCR  C
+        JM   mkey
+        CALL mitok
+        JZ   fup1
+fgo:    MOV  A,C
+        CALL mmove
+        JMP  mkey
+
+; Курсор - на пункт A; в файлах (MFOC = 0) его не видно, но место помнится.
+mmove:  LXI  H,MCUR
+        CMP  M
+        RZ
+        MOV  C,M
+        MOV  M,A
+        LDA  MFOC
+        ORA  A
+        RZ
+        CALL mpcol
+        PUSH B
+        CALL mvis
+        POP  B
+        JC   mdraw              ; окно сдвинулось
+        LXI  H,MTOP             ; обе строки - за лучом, как CSYNC
+        LDA  MCUR
+        CMP  C
+        JNC  mmv1
+        MOV  A,C
+mmv1:   SUB  M
+        ADI  2
+        MOV  D,A
+        PUSH B
+        CALL RSYNC
+        POP  B
+        MOV  A,C
+        MVI  B,R_NORM
+        CALL mitem
+        CALL mcurd
+        JMP  SC_SHOW
+; Пункт MCUR - ролью курсора, если он в меню.
+mcurd:  LDA  MFOC
+        ORA  A
+        MVI  B,R_NORM
+        JZ   mcd1
+        MVI  B,R_CURS
+mcd1:   LDA  MCUR
+; Пункт A - ролью B, на всю ширину (38 знаков).
+mitem:  PUSH PSW
+        PUSH B
+        CALL miget
+        LXI  H,MLINE
+        MVI  C,38
+mit1:   MOV  A,M
+        ORA  A
+        JZ   mit2
+        INX  H
+        DCR  C
+        JNZ  mit1
+        JMP  mit3
+mit2:   MVI  M,' '
+        INX  H
+        DCR  C
+        JNZ  mit2
+mit3:   MVI  M,0
+        POP  B
+        POP  PSW
+; MLINE - в строку пункта A, роль B.
+mitpu:  LXI  H,MTOP
+        SUB  M
+        ADI  2
+        MOV  D,A
+        LDA  PCOL
+        INR  A
+        MOV  E,A
+        LXI  H,MLINE
+        MOV  A,B
+        JMP  SC_PUTS
+; Заголовок пункта A - в MLINE, mptr - за ним.
+miget:  MOV  L,A
+        MVI  H,0
+        DAD  H
+        LXI  D,MIPTR
+        DAD  D
+        MOV  E,M
+        INX  H
+        MOV  D,M
+        XCHG
+        SHLD mptr
+        JMP  mgetl
+; HL - запись MTAB пункта A. C цел.
+mtent:  MOV  L,A
+        MVI  H,0
+        DAD  H
+        LXI  D,MTAB
+        DAD  D
+        RET
+; Пункт C: Z - выполнять нечего (команд для этой ОС нет). C цел.
+mitok:  MOV  A,C
+        CALL mtent
+        MOV  A,M
+        INX  H
+        CPI  '0'
+        JNZ  mio1
+        ORA  A                  ; «0)» - всегда
+        RET
+mio1:   MOV  A,M
+        ORA  A
+        RET
+; MTOP - чтобы MCUR был виден. C - сдвинулся.
+mvis:   LXI  H,MTOP
+        LDA  MCUR
+        CMP  M
+        JC   mvs1
+        SUI  MROWS-1
+        JC   mvs2
+        CMP  M
+        JZ   mvs2
+        JC   mvs2
+mvs1:   MOV  M,A
+        STC
+        RET
+mvs2:   ORA  A
+        RET
+mpcol:  CALL mother             ; PCOL - снова меню
+        STA  DPAN
+        JMP  PCOL0
 mnf:    LXI  H,mfcb+1           ; «Файл FM      ?MNU не найден»
         MVI  A,03h
         JMP  NOTFND
 
 ; Выход: панель на месте меню - заново (CO mnuout).
-mout:   CALL CLKFLD
+mout:   CALL mbarx
+        CALL CLKFLD
         CALL mother
         CALL DRAWPAN
+        LDA  ACTIVE
+        STA  DPAN
+        MVI  A,1
+        CALL HILITE
         JMP  SC_SHOW
 
 ; ---- клавиши панели, пока меню на экране ------------------------------------
@@ -172,6 +477,74 @@ menc:   MVI  A,M_VIEW
         CALL mdraw              ; меню могли затереть
         JMP  mkey
 
+; Место - в подкачку: A = 'M' - записать, 0 - забыть.
+msave:  MVI  A,'M'
+mmwr:   STA  MSAV
+        LXI  H,MSAV
+        LXI  D,MMREC
+        MVI  B,1
+        JMP  SWWR
+; Главное меню FM.MNU с начала. C - нет его.
+mfrsh:  XRA  A
+        STA  MDEP
+        STA  MTITL
+        LXI  H,0
+        SHLD MCUR
+        SHLD MOFF
+        SHLD MDSK
+        LXI  H,tfm
+        LXI  D,MCURF
+        MVI  B,8
+        CALL CPYB
+        JMP  mopen
+tfm:    .db  'FM      '
+; MOFF - начало раздела MTITL в прочитанном файле? C - нет (файл изменили).
+mchk:   LHLD MOFF
+        MOV  A,H
+        ORA  L
+        RZ                      ; с начала файла
+        LXI  D,MFILE
+        DAD  D
+        XCHG
+        LHLD MFEND
+        MOV  A,L
+        SUB  E
+        MOV  A,H
+        SBB  D
+        RC
+        XCHG                    ; назад к началу строки «[ИМЯ]»
+        DCX  H
+        DCX  H
+mch1:   DCX  H
+        MOV  A,H
+        CPI  MFILE >> 8
+        JC   mch2
+        MOV  A,M
+        CPI  0Ah
+        JNZ  mch1
+mch2:   INX  H
+        MOV  A,M
+        CPI  '['
+        JNZ  mch9
+        INX  H
+        LXI  D,MTITL            ; в ней первые 10 знаков имени
+        MVI  B,10
+mch3:   LDAX D
+        ORA  A
+        JZ   mch4
+        CMP  M
+        JNZ  mch9
+        INX  H
+        INX  D
+        DCR  B
+        JNZ  mch3
+        RET                     ; NC
+mch4:   MOV  A,M
+        CPI  ']'
+        RZ
+mch9:   STC
+        RET
+
 ; Найти и прочитать файл меню MCURF, таблица - с раздела MOFF. C - нет.
 mopen:  LXI  H,MCURF
         LXI  D,mfcb+1
@@ -198,14 +571,19 @@ mop4:   LXI  H,MCURF
         LXI  D,MLOADF
         MVI  B,10
         CALL CPYB
-        ORA  A
-        RET
+        JMP  mchk
 ; HL - начало раздела в MFILE.
 msecp:  LHLD MOFF
         LXI  D,MFILE
         DAD  D
         RET
 
+; СТР: сразу в главное меню, курсор там - на пункте, с которого ушли.
+mroot:  LDA  MDEP
+        ORA  A
+        JZ   mkey
+        MVI  A,1
+        STA  MDEP
 ; «0», АР2: в разделе - на уровень выше (файл другой - прочитать заново).
 mback:  LDA  MDEP
         ORA  A
@@ -221,9 +599,13 @@ mbk1:   LDAX D
         INX  D
         DCR  B
         JNZ  mbk1
-        CALL mtabb              ; тот же файл
+        CALL mchk               ; тот же файл
+        JC   mbk4
+        CALL mtabb
         JMP  mbk3
 mbk2:   CALL mopen
+        JNC  mbk3
+mbk4:   CALL mfrsh              ; того меню больше нет - главное
         JC   mout
 mbk3:   CALL mdraw
         JMP  mkey
@@ -233,6 +615,8 @@ mpush:  CALL mlvl
         LXI  H,MOFF
         MVI  B,MLVL
         CALL CPYB
+        LXI  H,0
+        SHLD MCUR
         LXI  H,MDEP
         INR  M
         RET
@@ -654,9 +1038,8 @@ mh9:    LDA  mhrec              ; конец прочитанного
         CALL mld2
         JMP  mop4
 
-; A - панель, где меню (не та, где курсор); PCOL0 по ней.
-mother: LDA  ACTIVE
-        XRI  1
+; A - панель, где меню.
+mother: LDA  MPAN
         RET
 
 ; ---- чтение FM.MNU в MFILE; конец - «ВК 0) ВК» --------------------------------
@@ -716,11 +1099,16 @@ mt0:    MVI  M,0
         INX  H
         DCR  B
         JNZ  mt0
+        XRA  A
+        STA  MNI
         CALL msecp
         SHLD mptr
         LXI  H,MTAB-2           ; до первого пункта - «перед таблицей»
         SHLD mtp
-mt1:    CALL mgetl
+mt1:    LHLD mptr
+        PUSH H
+        CALL mgetl
+        POP  B                  ; BC - начало строки
         RC
         LDA  MLINE+1
         CPI  ')'
@@ -735,6 +1123,15 @@ mt1:    CALL mgetl
         ADC  D
         RC                      ; 27-й - конец (CO mnutab)
         SHLD mtp
+        LXI  D,MIPTR-MTAB
+        PUSH H
+        DAD  D
+        MOV  M,C
+        INX  H
+        MOV  M,B
+        LXI  H,MNI
+        INR  M
+        POP  H
         LDA  MLINE
         MOV  M,A
         CPI  '0'
@@ -835,13 +1232,6 @@ trds:   .db  'RDS:'
 mdraw:  CALL mother
         STA  DPAN
         CALL PCOL0
-        LDA  PCOL
-        MOV  E,A
-        MVI  D,0
-        MVI  B,1
-        MVI  C,40
-        MVI  A,R_NORM
-        CALL SC_FILL
         LDA  PCOL               ; внутри рамки панели (своё у FM: CO пишет
         INR  A                  ; поверх рамки от края до края)
         MOV  E,A
@@ -849,6 +1239,65 @@ mdraw:  CALL mother
         MVI  B,20
         MVI  C,38
         MVI  A,R_NORM
+        CALL SC_FILL
+        CALL mhead
+        LDA  MCUR               ; (файл могли сократить)
+        LXI  H,MNI
+        CMP  M
+        JC   mdv
+        XRA  A
+        STA  MCUR
+mdv:    LDA  MCUR               ; под курсором - то, что можно выполнить
+        MOV  C,A
+        CALL mitok
+        JNZ  mdv1
+        LXI  H,MCUR
+        INR  M
+        LDA  MNI
+        CMP  M
+        JNZ  mdv
+        MVI  M,0
+mdv1:   CALL mvis
+        LDA  MTOP
+md1:    STA  mcnt               ; пункт: не дальше 38 знаков (у CO 40, 3A01)
+        LXI  H,MNI              ; и строки 21 - дальше рамка
+        CMP  M
+        JNC  md9
+        LXI  H,MTOP
+        SUB  M
+        CPI  MROWS
+        JNC  md9
+        LDA  mcnt
+        CALL miget
+        XRA  A
+        STA  MLINE+38
+        LDA  mcnt
+        MVI  B,R_NORM
+        CALL mitpu
+        LDA  mcnt
+        INR  A
+        JMP  md1
+md9:    LDA  MFOC
+        ORA  A
+        CNZ  mcurd
+        CALL mbar
+        JMP  SC_SHOW
+; Шапка меню; курсор в нём - негативом (место часов справа не трогать).
+mhead:  LDA  MFOC
+        ORA  A
+        MVI  A,R_NORM
+        JZ   mhd1
+        MVI  A,R_HACT
+mhd1:   STA  mhrol
+        LDA  PCOL
+        MOV  E,A
+        ORA  A
+        MVI  C,40
+        JZ   mhd2
+        MVI  C,34
+mhd2:   MVI  D,0
+        MVI  B,1
+        LDA  mhrol
         CALL SC_FILL
         LDA  PCOL               ; CO 39D3: ТАБ (колонка 8) и 4 пробела -
         ADI  8                  ; «М» в колонке 12 панели
@@ -860,64 +1309,28 @@ mdraw:  CALL mother
         JZ   mdh
         LXI  H,tsub             ; раздел: «Меню / ИМЯ»
         PUSH D
-        MVI  A,R_NORM
+        LDA  mhrol
         CALL SC_PUTS
         POP  D
         MOV  A,E
         ADI  11
         MOV  E,A
         LXI  H,MTITL
-mdh:    MVI  A,R_NORM
-        CALL SC_PUTS
-        CALL msecp
-        SHLD mptr
-        MVI  A,2
-        STA  mrow
-        MVI  A,MNTAB+1
-        STA  mcnt
-md1:    CALL mgetl
-        LDA  MLINE+1
-        CPI  ')'
-        JNZ  md1
-        LDA  mrow               ; пункт: не дальше 38 знаков (у CO 40, 3A01)
-        CPI  22                 ; и строки 21 - дальше рамка
-        JNC  md2
-        MOV  D,A
-        INR  A
-        STA  mrow
-        SUI  3                  ; клавиша строки - для мыши
-        MOV  C,A
-        MVI  B,0
-        LXI  H,mrowk
-        DAD  B
-        LDA  MLINE
-        MOV  M,A
-        XRA  A
-        STA  MLINE+38
-        LDA  PCOL
-        INR  A
-        MOV  E,A
-        LXI  H,MLINE
-        MVI  A,R_NORM
-        CALL SC_PUTS
-md2:    LDA  MLINE
-        CPI  '0'
-        JZ   md9
-        LXI  H,mcnt
-        DCR  M
-        JNZ  md1
-md9:    JMP  SC_SHOW
+mdh:    LDA  mhrol
+        JMP  SC_PUTS
 thead:  .db  '    Меню пользователя',0
 tsub:   .db  '    Меню / ',0
 
-; ---- пункт HL (запись MTAB) - выполнить ---------------------------------------
-mrun:   MOV  A,M
-        STA  mkeyc
+; ---- пункт A (номер с 0) - выполнить -------------------------------------------
+mrun:   STA  mitm
+        CALL mtent
         INX  H
         MOV  A,M
         STA  mncmd
         ORA  A                  ; команд для этой ОС нет (или пункт - разделитель):
         JZ   mkey               ; пустой пакет выбросил бы из FM в систему
+        LDA  mitm               ; курсор - на него: сюда вернутся из раздела
+        CALL mmove
         CALL CURREC             ; файл для «!»: под курсором; нет его, «..»
         JZ   mrb                ; или строка пользователя - пусто
         PUSH H
@@ -935,17 +1348,8 @@ mr00:   MVI  M,' '
         JNZ  mr00
         LXI  H,MBLANK
 mr0:    SHLD EXREC
-        CALL msecp              ; заголовок пункта - первый с этой клавишей
-        SHLD mptr
-mr1:    CALL mgetl
-        JC   mkey
-        LDA  MLINE+1
-        CPI  ')'
-        JNZ  mr1
-        LDA  mkeyc
-        LXI  H,MLINE
-        CMP  M
-        JNZ  mr1
+        LDA  mitm
+        CALL miget
         CALL mhsv
 mrh:    LHLD mptr               ; «@HDD» в начале пункта - сразу, до программы
         PUSH H
@@ -973,6 +1377,7 @@ mrh:    LHLD mptr               ; «@HDD» в начале пункта - сра
 mrh1:   LXI  H,mncmd
         DCR  M
         JNZ  mrh
+        CALL msave
         XRA  A                  ; пункт - только «@HDD»: панели на A:, B: - заново
         CALL mrel
         MVI  A,1
@@ -1006,7 +1411,8 @@ mrh2:   SHLD mptr
 ; «@HDD» перед программой - на время: на старте (после программы или сброса)
 ; FM вернёт дискеты из HDNA/HDNB, поэтому там - те, что были, а в HDTA/HDTB -
 ; что стоит сейчас (hb2 в ovhdd). Пункт из одних
-; «@HDD» - насовсем. mhsv - запомнить, mhrs - вернуть в HDNA/HDNB.
+; «@HDD» - насовсем. mhsv - запомнить, mhrs - вернуть в HDNA/HDNB (и место в
+; меню - записать).
 mhsv:   XRA  A
         STA  MHSV
         MOV  E,A
@@ -1024,7 +1430,8 @@ mhs1:   CALL OS_HDG
         RNC
         LXI  H,0
         RET
-mhrs:   LDA  MHSV
+mhrs:   CALL msave
+        LDA  MHSV
         ORA  A
         RZ
         LHLD MHSV+1
@@ -1192,9 +1599,15 @@ mi0:    LDA  MLINE+1
         CPI  'P'
         MVI  A,M_VIEW
         MVI  B,4
-        RNZ
-mi1:    CALL OVLCALL            ; потом меню - долой, как по АР2
-        JMP  mout
+        JNZ  mout
+mi1:    PUSH PSW
+        PUSH B
+        CALL msave
+        CALL mout               ; меню - долой: файлы под ним
+        POP  B
+        POP  PSW
+        CALL OVLCALL
+        JMP  SC_SHOW
 
 ; Пакет: команды - в MTOK с ВК ПС, конец - 1Ah; C:FM.BAT (CO 2C9E, 3C07).
 mbatch: LXI  D,MTOK
@@ -1375,8 +1788,8 @@ tbat:   .db  '<FM.BAT',0
 mptr:   .dw  0
 mtp:    .dw  0
 mend:   .dw  0
-mrow:   .db  0
-mrowk:  .ds  20                 ; клавиши пунктов по строкам 2..21
+mitm:   .db  0
+mhrol:  .db  0
 mname:  .ds  16
 mcnt:   .db  0
 mlab:   .dw  0
@@ -1385,7 +1798,6 @@ mhmax:  .dw  0
 mhblk:  .dw  0
 mhrec:  .db  0
 mhsec:  .db  0
-mkeyc:  .db  0
 mncmd:  .db  0
 
         END
