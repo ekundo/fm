@@ -13,6 +13,10 @@
 ; «@HDD A:ДИСКЕТА» (своё у FM) - дискету НЖМД на диск. В начале пункта FM
 ; ставит её сам, и остальное - как будто её строки нет; дальше - командой ОС.
 ;
+; «@FDD A:ДИСКЕТА [ИМЯ.COM | /B]» (своё у FM) - дискету НЖМД в виртуальный дисковод
+; платы, насовсем: каталог в панели, запуск файла с неё или загрузка. Только в
+; начале пункта.
+;
 ; Вложенные меню (своё у FM): пункт с единственной командой «>ИМЯ» открывает
 ; раздел - строки после «[ИМЯ]» до его «0)», а если такого раздела в файле
 ; нет, - файл ИМЯ.MNU (ищется как FM.MNU). Главное меню - от начала файла до
@@ -44,12 +48,14 @@ ROWD    EQU  23
 
 MFILE   EQU  WBUF               ; FM.MNU, не больше 54 записей (у CO 48, extbuf)
 MFMAX   EQU  54
-MTAB    EQU  WBUF+1C00h         ; пункты: клавиша, число команд; 26 штук
-MNTAB   EQU  26
+MTAB    EQU  WBUF+1C00h         ; пункты: клавиша, число команд; с «0)» - MNTAB штук
+MNTAB   EQU  63                 ; (у CO 26); больше - таблицы дойдут до MSAV
 MTOK    EQU  WBUF+2000h         ; пакет, до 4 КБ
 MLINE   EQU  WBUF+2F00h         ; строка (до 128 знаков и 0)
 MBLANK  EQU  WBUF+2F90h         ; пустая запись каталога - для «!» на пустой
-MIPTR   EQU  WBUF+1C40h         ; где в MFILE заголовок пункта, 26 слов
+MFNAM   EQU  WBUF+2FA0h         ; «@FDD»: «A:ИМЯ» и 0; «/» - загрузка, 0 - файла нет
+MFLET   EQU  MFNAM+12           ; «@FDD» поставила образ: диск + 1
+MIPTR   EQU  MTAB+2*MNTAB       ; где в MFILE заголовок пункта, слова
 MMREC   EQU  265                ; запись FM.SWP: место в меню (128 байт с MSAV)
 ; Где мы в меню - тоже в WBUF (переживает Ф2). Запись уровня - MOFF, MCURF,
 ; MDSK, MTITL, MCUR, MTOP подряд (MLVL байт); MSTK - записи уровней выше.
@@ -136,6 +142,8 @@ mkey2:  CPI  1Ah
         JZ   mptk
         ORA  A                  ; Ф1 (00h) - не пункт: пустые ячейки MTAB -
         JZ   mkey               ; нули (у CO Ф1 в меню ничего не делает)
+        CPI  ' '                ; « )» - пункт без клавиши: только курсор и мышь
+        JZ   mkey
         MOV  C,A                ; пункт с этой клавишей?
         LXI  H,MTAB
         MVI  B,MNTAB
@@ -1121,7 +1129,7 @@ mt1:    LHLD mptr
         ADD  E
         MOV  A,H
         ADC  D
-        RC                      ; 27-й - конец (CO mnutab)
+        RC                      ; лишний - конец (CO mnutab)
         SHLD mtp
         LXI  D,MIPTR-MTAB
         PUSH H
@@ -1350,13 +1358,16 @@ mr00:   MVI  M,' '
 mr0:    SHLD EXREC
         LDA  mitm
         CALL miget
+        XRA  A
+        STA  MFNAM
+        STA  MFLET
         CALL mhsv
 mrh:    LHLD mptr               ; «@HDD» в начале пункта - сразу, до программы
         PUSH H
         CALL mcmdl
         CALL mishd
         POP  H
-        JNZ  mrh2
+        JNZ  mfdd
         CALL mhdag
         JC   mbk2               ; (меню - заново: окно накладки могло смениться)
         CALL mhdrd
@@ -1378,11 +1389,204 @@ mrh1:   LXI  H,mncmd
         DCR  M
         JNZ  mrh
         CALL msave
-        XRA  A                  ; пункт - только «@HDD»: панели на A:, B: - заново
+        LDA  MFLET              ; «@FDD»: активная панель - на её диск
+        DCR  A
+        JM   mrh3
+        PUSH PSW
+        LDA  ACTIVE
+        CALL PANPTR
+        POP  PSW
+        CMP  M
+        MOV  M,A
+        JZ   mrh3
+        INX  H
+        MVI  M,0                ; пользователь 0
+mrh3:   XRA  A                  ; пункт - только «@HDD»: панели на A:, B: - заново
         CALL mrel
         MVI  A,1
         CALL mrel
         JMP  REDRAW
+; «@FDD» в начале пункта; HL - его строка.
+mfdd:   CALL misfd
+        JNZ  mrh2
+        CALL mfopt
+        CALL mhdag
+        JC   mbk2
+        LDA  MFNAM
+        ORA  A
+        JZ   mfd2
+        CPI  '/'
+        JZ   mfd1
+        LDA  MHARG
+        ADI  'A'
+        STA  MFNAM
+        JMP  mfd2
+mfd1:   XRA  A                  ; загрузка - всегда с A:
+        STA  MHARG
+mfd2:   LHLD mptr
+        PUSH H
+        LDA  mncmd
+        PUSH PSW
+        MVI  A,M_FDD
+        MVI  B,0
+        CALL OVLCALL
+        LXI  H,tfno
+        DCR  A
+        JZ   mfd8
+        LXI  H,tferr
+        DCR  A
+        JZ   mfd8
+        LHLD MHARG+1
+        MOV  A,H
+        ORA  L
+        JZ   mfd3
+        LDA  MHARG
+        INR  A
+        STA  MFLET
+        CALL mhdst              ; дискета была на другом диске - обмен
+        LXI  H,0
+        SHLD MHARG+1
+mfd3:   CALL mhdst              ; на букве - дисковод
+        LXI  H,1                ; и после программы тоже
+        LDA  MHARG
+        ORA  A
+        JNZ  mfd4
+        SHLD MHSV+1
+        JMP  mfd5
+mfd4:   SHLD MHSV+3
+mfd5:   POP  PSW
+        STA  mncmd
+        POP  H
+        SHLD mptr
+        LDA  MFNAM
+        ORA  A
+        JZ   mrh1
+        CPI  '/'
+        JZ   mfd7
+        LXI  H,mncmd
+        DCR  M
+        JNZ  mbatch             ; за файлом ещё команды
+        LXI  D,CMDBUF
+        CALL mfput
+        XRA  A
+        STAX D
+        STA  RUNUSR             ; программе - её диск, пользователь 0
+        LDA  MHARG
+        STA  RUNDRV
+        CALL mhrs
+        LXI  H,CMDBUF
+        JMP  RUNCMD
+mfd7:   CALL mhrs
+        MVI  A,M_FDD
+        MVI  B,1
+        CALL OVLCALL
+        LXI  H,tfnb             ; вернулись - загрузчика нет
+        CALL mfmsg
+        MVI  A,1
+        STA  mncmd
+        JMP  mrh1
+mfd8:   POP  PSW
+        POP  PSW
+        CALL mfmsg
+        JMP  mbk2
+mfmsg:  PUSH H
+        CALL oclr
+        POP  H
+        CALL oputs
+        CALL SC_SHOW
+        CALL GETKEY
+        JMP  oclr
+tfno:   .db  'Нет платы с виртуальным НГМД',0
+tferr:  .db  'Не удалось подключить образ к НГМД',0
+tfnb:   .db  'На дискете нет загрузчика',0
+tfmid:  .db  '@FDD - только в начале пункта',0
+; MHARG - на диск, если НЖМД есть.
+mhdst:  CALL mhdrd
+        RNZ
+        MVI  A,M_HDD
+        MVI  B,4
+        JMP  OVLCALL
+; MFNAM -> DE.
+mfput:  LXI  H,MFNAM
+mfp1:   MOV  A,M
+        ORA  A
+        RZ
+        STAX D
+        INX  H
+        INX  D
+        JMP  mfp1
+; MLINE - «@FDD ...»? Z - да. HL, DE целы.
+misfd:  PUSH H
+        PUSH D
+        LXI  H,MLINE
+        LXI  D,tfdd
+        CALL mpref
+        POP  D
+        POP  H
+        RET
+tfdd:   .db  '@FDD'
+; Последнее слово MLINE - «/B» или «ИМЯ.COM» - в MFNAM и долой из строки.
+mfopt:  LXI  H,MLINE
+mfo1:   MOV  A,M
+        INX  H
+        ORA  A
+        JNZ  mfo1
+        DCX  H
+        CALL mfcut
+        LDA  MLINE+4
+        CPI  ' '
+        RNZ
+mfo3:   DCX  H
+        MOV  A,M
+        CPI  ' '
+        JNZ  mfo3
+        INX  H                  ; слово
+        PUSH H
+        MOV  A,M
+        INX  H
+        CPI  '/'
+        JNZ  mfo4
+        MOV  A,M
+        CPI  'B'
+        JNZ  mfo8
+        MVI  A,'/'
+        JMP  mfo7
+mfo4:   MOV  A,M                ; «A:...» - сам диск
+        CPI  ':'
+        JZ   mfo8
+        DCX  H
+        LXI  D,MFNAM+2
+        MVI  B,9
+mfo5:   MOV  A,M
+        INX  H
+        ORA  A
+        JZ   mfo8
+        CPI  '.'
+        JZ   mfo6
+        STAX D
+        INX  D
+        DCR  B
+        JNZ  mfo5
+mfo8:   POP  H
+        RET
+mfo6:   XRA  A
+        STAX D
+        LXI  D,tcom
+        CALL mpref              ; «COM» и конец строки
+        JNZ  mfo8
+        MVI  A,':'
+        STA  MFNAM+1
+mfo7:   STA  MFNAM
+        POP  H
+; Конец строки - HL, пробелы перед ним - долой.
+mfcut:  MVI  M,0
+        DCX  H
+        MOV  A,M
+        CPI  ' '
+        JZ   mfcut
+        INX  H
+        RET
+tcom:   .db  'COM',0
 mrh2:   SHLD mptr
         LDA  mncmd
         CPI  1
@@ -1611,6 +1815,16 @@ mi1:    PUSH PSW
 
 ; Пакет: команды - в MTOK с ВК ПС, конец - 1Ah; C:FM.BAT (CO 2C9E, 3C07).
 mbatch: LXI  D,MTOK
+        LDA  MFNAM              ; файл из «@FDD» - первой командой
+        ORA  A
+        JZ   mb1
+        CALL mfput
+        MVI  A,0Dh
+        STAX D
+        INX  D
+        MVI  A,0Ah
+        STAX D
+        INX  D
 mb1:    LDA  mncmd
         ORA  A
         JZ   mb2
@@ -1627,7 +1841,12 @@ mb1:    LDA  mncmd
         CALL mhdtx
         JC   mbk2
         JMP  mb6
-mb5:    MVI  C,127
+mb5:    CALL misfd
+        JNZ  mb7
+        LXI  H,tfmid
+        CALL mfmsg
+        JMP  mbk2
+mb7:    MVI  C,127
         CALL msub
         RC
 mb6:

@@ -42,6 +42,7 @@ MODULES = [
     (17, 'ovdisk.asm', 0x4000, 0x2000),
     (20, 'ovkv.asm', 0x4000, 0x2000),
     (21, 'ovhit.asm', 0x4000, 0x2000),
+    (22, 'ovfdd.asm', 0x4000, 0x2000),
     (18, 'edscr.asm', 0x9400, 0x470),
     (19, 'ovsav.asm', 0x9400, 0x470),
 ]

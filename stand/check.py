@@ -203,6 +203,13 @@ HLNK = [(0, '=', b'GAMES', 0, 3), (0, 'RAN.COM', RANC, 0, 3), (0, 'FM.MNU', '1) 
 MNU2 = ('G) Графика\r\n>ГРАФИКА\r\nS) Файлом\r\n>SUB\r\n0) Возврат\r\n'
         '[ГРАФИКА]\r\nP) Просмотр картинок\r\nDIR\r\n0) Назад\r\n\x1a').encode('koi8-r')
 
+def many(n):
+    k = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.ljust(n)
+    return (''.join('%s) Пункт %02d\r\n>%s\r\n' % (c, i + 1, 'БУКВА' if c == 'Z' else 'КОНЕЦ') for i, c in enumerate(k)) + '0) Возврат\r\n'
+            '[КОНЕЦ]\r\n1) Внутри\r\nDIR\r\n0) Назад\r\n[БУКВА]\r\n1) Буква\r\nDIR\r\n0) Назад\r\n\x1a').encode('koi8-r')
+
+
+MNUX, MNUX2 = many(62), many(70)
 # курсор в меню: разделитель без команд, чужая ОС, две «D», программа со следом, 25 пунктов
 MNUC = ('D) Каталог\r\nDIR\r\n-) ------\r\nG) Раздел\r\n>РАЗДЕЛ\r\nD) Вторая D\r\n>ДРУГОЙ\r\nL) Длинное\r\n>ДЛИННОЕ\r\n'
         'R) След\r\nRAN\r\n0) Возврат\r\n'
@@ -449,7 +456,7 @@ SCEN = [
     S('view-hex-big', [(0, '3'), (120, 'F5'), (100, 'F8'), (60, '1'), (20, '0'), (20, 'A'), (20, '0'), (20, '0'),
                        (20, 'Return')],
       [(0, 'Адрес 10A00  Длина 11000'), (1, '10A00     0A 0A 0A 0A 0A 0A 0A 0A  0A')],
-      files={'A.BIN': bytes((i >> 8) & 0xFF for i in range(0x11000))}, wait=200,
+      room=True, files={'A.BIN': bytes((i >> 8) & 0xFF for i in range(0x11000))}, wait=200,
       os_=('t72',)),                    # 68 КБ и RDS.COM на стендовом C: не влезают
     S('view-hex-bigf', [(0, '3'), (120, 'F5'), (100, 'Right Alt'), (40, 'Q'), (20, 'Z'), (20, 'Return')],
       [(0, 'Адрес 08FF0'), (1, '08FF0     8F 8F 8F 8F 8F 8F 8F 8F  8F 8F 8F 8F 8F 8F 8F 51'), (2, '09000     5A 90')],
@@ -675,7 +682,7 @@ SCEN = [
     # 44 КБ: окно 12 КБ, остальное - в FM.EDT; правка в конце, в начале и в середине
     S('edit-long', [(0, '4'), (300, 'F8'), (400, 'Z'), (20, 'F7'), (400, 'A'), (20, 'F2'), (600, '4'),
                     (300, 'F8')],
-      [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')], files={'A.TXT': MID}, wait=500),
+      [(0, 'Строка   601  Колонка   2'), (21, '0600 The quick'), (22, 'Z')], room=True, files={'A.TXT': MID}, wait=500),
     # прокрутка сдвигом видеопамяти: вниз за край, вверх за край, ВК и F3 внизу
     S('edit-scroll', [(0, '4')] + [(150 if i == 0 else 25, 'Down') for i in range(26)],
       [(0, 'Строка    27'), (1, '006 The quick'), (21, '026 The quick'), (22, '027 The quick')],
@@ -705,11 +712,11 @@ SCEN = [
       [(0, 'Строка   601  Колонка   1'), (21, '0600 The quick')], files={'A.TXT': MID}, wait=60),
     S('edit-jump2', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
                      (20, 'F8'), (300, 'F7'), (300, 'F8')],
-      [(0, 'Строка   602  Колонка   1  *'), (21, '0600 The quick')], files={'A.TXT': MID}, wait=300),
+      [(0, 'Строка   602  Колонка   1  *'), (21, '0600 The quick')], room=True, files={'A.TXT': MID}, wait=300),
     S('edit-jump3', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
                      (20, 'F8'), (300, 'Z'), (20, 'F7'), (300, 'F2'), (600, '4'), (200, 'F8')],
       [(0, 'Строка   602  Колонка   2'), (20, '0599 The quick'), (21, '0600 The quick'), (22, 'Z')],
-      files={'A.TXT': MID}, wait=300),
+      room=True, files={'A.TXT': MID}, wait=300),
     S('edit-jump4', [(0, '4'), (300, 'F8'), (300, 'F7'), (60, 'F4'), (60, 'F4'), (60, 'Q'), (20, 'Return'),
                      (20, 'F2'), (600, '4'), (200, 'F4'), (60, 'F4')],
       [(0, 'Строка    43'), (1, 'Q'), (2, '0043 The quick')], absent=[(1, 'The')], files={'A.TXT': MID400}, room=True, wait=100),
@@ -1186,12 +1193,46 @@ SCEN = [
           ('fdd', '@HDD A:0\r\n', [(1, '0000 НГМД'), (24, '1Помощь')], 400, {}),
           ('no', '@HDD A:NOPE\r\nA:RAN\r\n', [(23, 'Дискета NOPE не найдена'), (0, 'Меню пользователя')], 300,
            dict(gone=('C:0:RAN.TXT',))))],
+    # 62 пункта и «0)»: за Z - без клавиш; пробел их не запускает, 63-й лишний не виден, «0» работает
+    *[S('menu-many-' + n, [(0, '2')] + k, x, absent=ab, wait=w, **dict(dict(files={'FM.MNU': MNUX}), **kw))
+      for n, k, x, ab, w, kw in (
+          ('end', [(150, 'Down')] + [(15, 'Down')] * 62, [(0, 'Меню пользователя'), (21, mc('0) Возврат')), (20, ' ) Пункт 62')], (), 100, {}),
+          ('ent', [(150, 'Down')] + [(15, 'Down')] * 60 + [(40, 'Return')], [(0, 'Меню / КОНЕЦ'), (2, mc('1) Внутри'))], (), 150, {}),
+          ('key', [(150, 'Z')], [(0, 'Меню / БУКВА')], (), 150, {}),
+          ('mou', [(150, 'Down')] + [(15, 'Down')] * 62 + [(40, 'm:40:55:0'), (20, 'm:40:55:1'), (10, 'm:40:55:0')],
+           [(0, 'Меню / КОНЕЦ'), (2, '1) Внутри')], (), 150, {}),
+          ('spc', [(150, 'space')], [(0, 'Меню пользователя'), (2, mc('1) Пункт 01'))], [(0, 'КОНЕЦ')], 200, {}),
+          ('over', [(150, '0')], [(24, '1Помощь')], [(0, 'Меню')], 100, dict(files={'FM.MNU': MNUX2})))],
+    # «@FDD»: дискета НЖМД - в виртуальный дисковод платы: каталог, запуск файла, загрузка
+    *[S('menu-fdd-' + n, [(0, '2'), (150, 'H')] + kw.pop('tailkeys', []), x, hprep=HLNK, c_home=True,
+        files={'FM.MNU': ('H) Пункт\r\n' + m + '0) Возврат\r\n\x1a').encode('koi8-r')}, wait=w, **dict(dict(hdd=True, vfd=True), **kw))
+      for n, m, x, w, kw in (
+          ('cat', '@FDD A:3\r\n', [(1, ' 0000 GAMES '), (0, 'A: '), (None, 'RAN      COM'), (24, '1Помощь')], 500, {}),
+          ('lab', '@FDD A:0001 GAMES\r\n', [(1, ' 0000 GAMES '), (0, 'A: '), (None, 'RAN      COM')], 500, {}),
+          ('b', '@FDD B:GAMES\r\n', [(1, ' 0000 GAMES '), (0, 'B: '), (None, 'RAN      COM')], 500, {}),
+          ('run', '@FDD A:0003 GAMES RAN.COM\r\n', [(1, ' 0000 GAMES '), (24, '1Помощь')], 1500,
+           dict(kept={'C:0:RAN.TXT': b''}, gone=('C:0:FM.BAT',))),
+          ('num', '@FDD A:3 RAN.COM\r\n', [(1, ' 0000 GAMES '), (24, '1Помощь')], 1500, dict(kept={'C:0:RAN.TXT': b''})),
+          ('cmd', '@FDD A:3\r\nA:RAN\r\n', [(1, ' 0000 GAMES '), (24, '1Помощь')], 1500, dict(kept={'C:0:RAN.TXT': b''})),
+          ('batch', '@FDD A:GAMES RAN.COM\r\nT72:E C:FM.BAT\r\nRDS:ERA C:FM.BAT\r\nC:FM\r\n',
+           [(1, ' 0000 GAMES '), (24, '1Помощь')], 2000, dict(kept={'C:0:RAN.TXT': b''}, gone=('C:0:FM.BAT',))),
+          ('out', '@FDD A:3\r\n@FDD A:0\r\n', [(1, ' 0000 НГМД '), (24, '1Помощь')], 700, {}),
+          ('other', '@FDD A:3\r\n@FDD B:0\r\n', [(1, ' 0000 GAMES ')], 700, {}),
+          ('boot', '@FDD A:0003 GAMES /B\r\n', [(24, '1Помощь')], 2500, {}),
+          ('noboot', '@FDD A:3 /B\r\n', [(23, 'На дискете нет загрузчика')], 500, dict(vfd='noboot')),
+          ('noboot2', '@FDD A:3 /B\r\n', [(1, ' 0000 GAMES '), (0, 'A: '), (24, '1Помощь')], 500,
+           dict(vfd='noboot', tailkeys=[(500, 'Return')])),
+          ('no', '@FDD A:NOPE RAN.COM\r\n', [(23, 'Дискета NOPE не найдена'), (0, 'Меню пользователя')], 400, dict(gone=('C:0:RAN.TXT',))),
+          ('nocard', '@FDD A:3 RAN.COM\r\n', [(23, 'Нет платы с виртуальным НГМД'), (0, 'Меню пользователя')], 400,
+           dict(vfd=False, gone=('C:0:RAN.TXT',))),
+          ('mid', 'DIR\r\n@FDD A:3\r\n', [(23, '@FDD - только в начале пункта')], 400, dict(gone=('C:0:FM.BAT',))))],
     # раздел «ПРИМЕРЫ» из FM.MNU поставки: каждый пример делает то, что в подписи
     *[S('menu-ex-' + n, [(0, '2'), (150, 'N')] + [(150, c) for c in k], x, hdd=True, c_home=True,
         hprep=HLNK + [(0, 'GAME.COM', RANC, 0, 3), (0, 'ARCADE.MNU', '1) Аркада на A:\r\nDIR\r\n0) Назад\r\n\x1a'.encode('koi8-r'), 0, 1)],
         files={'A.TXT': LINES, 'FM.MNU': open(os.path.join(FM, 'out', 'FM.MNU'), 'rb').read()}, wait=w, **kw)
       for n, k, x, w, kw in (
-          ('open', '', [(0, 'Меню / ПРИМЕРЫ'), (2, '1) Каталог дискеты 0001'), (8, '7) Ссылки на другие меню'), (9, '0) Назад')], 200, {}),
+          ('open', '', [(0, 'Меню / ПРИМЕРЫ'), (2, '1) Каталог дискеты 0001'), (8, '7) Ссылки на другие меню'), (9, '8) Дискета GAMES'), (10, '0) Назад')], 200, {}),
+          ('vfd', '8', [(1, ' 0000 GAMES '), (0, 'A: ')], 500, dict(vfd=True)),
           ('dir', '1', [(1, '0001 ПРОВЕРКА'), (24, '1Помощь')], 1500, dict(gone=('C:0:FM.BAT',))),
           ('set', '2', [(1, '0002'), (0, 'A: '), (24, '1Помощь')], 300, {}),
           ('fdd', '3', [(1, '0000 НГМД'), (24, '1Помощь')], 400, {}),
@@ -1246,13 +1287,13 @@ SCEN = [
       files={'A.TXT': MID400}, wait=120, touch=('A:0:A.TXT',)),
     # мышь двигали посреди копии, поиска, копии дискеты - стрелка идёт за ней (стояла до конца)
     S('mouse-copy', [(20, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (150, 'm:446:120:0')],
-      [(23, ' из   3 C:=>A: '), (23, '%')], files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
+      [(23, ' из   3 C:=>A: '), (23, '%')], room=True, files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
       touch=('A:0:A.TXT', 'A:0:A1.TXT', 'A:0:A2.TXT'), ptr=(446, 60)),
     S('mouse-copy2', [(20, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (300, 'm:446:120:0')],
-      [(23, ' из   3 C:=>A: '), (23, '%')], files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
+      [(23, ' из   3 C:=>A: '), (23, '%')], room=True, files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
       touch=('A:0:A.TXT', 'A:0:A1.TXT', 'A:0:A2.TXT'), ptr=(446, 60)),
     S('mouse-copy3', [(20, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (450, 'm:446:120:0')],
-      [(23, ' из   3 C:=>A: '), (23, '%')], files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
+      [(23, ' из   3 C:=>A: '), (23, '%')], room=True, files={'A.TXT': MID400, 'A1.TXT': MID400, 'A2.TXT': MID400}, wait=40,
       touch=('A:0:A.TXT', 'A:0:A1.TXT', 'A:0:A2.TXT'), ptr=(446, 60)),
     # вопрос посреди группы, на нём заставка: стрелка не попала в копию экрана
     S('mouse-ask', PAUSE1 + [(60, 'm:446:60:0'), (20, 'F8'), (20, 'F8'), (20, '5'), (100, 'Return'), (60, 'Return'), (900, 'Space'),
@@ -1498,7 +1539,7 @@ SCEN = [
     # она была бы «не копией»), прочие файлы целы
     S('cp-full', [(0, 'Down'), (10, 'Down'), (10, 'Down'), (30, '5'), (100, 'Return'), (60, 'Return')],
       [(23, '>Диск заполнен   ')], c=False,
-      files={'B.DAT': {'t72': _R.randbytes(68 * 1024), 'rds': _R.randbytes(31 * 1024)}},
+      files={'B.DAT': {'t72': _R.randbytes(64 * 1024), 'rds': _R.randbytes(27 * 1024)}},
       afiles={k: (0, v) for k, v in SZ.items()}, wait=600, c_home=True),
     # замена: на A: свой A.TXT, «Y» - на A: копия с C: байт в байт
     S('cp-over', [(0, '5'), (100, 'Return'), (60, 'Return'), (100, 'Y')],
@@ -1893,7 +1934,7 @@ SCEN = [
     # вопрос посреди группы (защищённые): после ответа - вопрос о следующем, без следов хода
     S('prog-delro', [(0, 'F8')] + [(10, 'F8')] * 2 + [(20, ss('2')), (120, 'Left'), (40, 'Left'), (40, 'Return'), (150, '8'), (60, 'Left'),
                      (40, 'Return'), (100, 'N')],
-      [(23, 'C> Удалить файл A0.TXT (защищен)? (Y/N)    ')], absent=[(23, '░'), (23, '%')], files=PRG, wait=80),
+      [(23, 'C> Удалить файл A0.TXT (защищен)? (Y/N)    ')], absent=[(23, '░'), (23, '%')], room=True, files=PRG, wait=80),
     # СС+6: поиск текста во всех файлах (нет отмеченных), регистр не важен,
     # текст на стыке порций чтения (8 КБ) тоже находится
     S('text-all', [(0, ss('9')), (40, 'n'), (5, 'e'), (5, 'E'), (5, 'd'), (5, 'l'), (5, 'e'), (5, 'Return')],
@@ -2041,7 +2082,7 @@ SCEN += [
     # конце, с повтором первого знака; A5 - нет (AA в конце порции, дальше XB)
     S('find2-text', [(0, ss('9')), (60, 'A'), (30, 'A'), (30, 'B'), (30, 'Return')],
       [(23, 'найден в файлах: 7'), (2, '║A1      ·'), (6, '║A5       '), (9, '║A8      ·')],
-      files={'A1.TXT': _at(8190, 9000, b'AAB'), 'A2.TXT': _at(0, 256, b'aab'), 'A3.TXT': _at(16381, 16384, b'AAB'),
+      room=True, files={'A1.TXT': _at(8190, 9000, b'AAB'), 'A2.TXT': _at(0, 256, b'aab'), 'A3.TXT': _at(16381, 16384, b'AAB'),
              'A4.TXT': _at(8189, 9000, b'AAAB'), 'A5.TXT': _at(8190, 9000, b'AAXB'), 'A6.TXT': _at(125, 128, b'aAb'),
              'A7.TXT': _at(200, 384, b'\x1aAAB'), 'A8.TXT': _at(8317, 8320, b'AAB'),
              'SAVEMON.COM': b''}, wait=2500,   # место: на полном C: RDS не выполняет AUTOEXEC.BAT
@@ -2338,7 +2379,7 @@ def run1(sc, osn, fmcom, fmovl, fmhlp, hdd, keep, verbose, blit=False, on_d=Fals
         shutil.copy(bf, os.path.join(d, 'b.before'))
         cmd += ['--v06x-arg=--fdd', '--v06x-arg=' + bf]
     if sc.vfd:
-        sd = mksd(d, os.path.join(d, 'h.hdd'))
+        sd = mksd(d, os.path.join(d, 'h.hdd'), sc.vfd == 'noboot')
         if sc.pre:
             p = copy.copy(sc)
             p.keys, p.pre, p.wait, p.expect, p.absent, p.blit = sc.pre, None, 300, [], (), None
@@ -2538,12 +2579,14 @@ def kdcheck(d, sc):
     return bad
 
 
-def mksd(d, hdd):
+def mksd(d, hdd, noboot=False):
     """Карта платы: fdd/NNNN_Метка.fdd - дискеты винчестера hdd целиком
     (системные дорожки - с base/co-t72.fdd, дальше 1560 секторов дискеты)."""
     sys.path.insert(0, os.path.join(FM, 'tools'))
     import mkhdd
     sysf = open(os.path.join(FM, 'base', 'co-t72.fdd'), 'rb').read()[:8 * 5120]
+    if noboot:
+        sysf = bytes(1024) + sysf[1024:]
     img = open(hdd, 'rb').read()
     big = mkhdd.read_count(img) > 9
     fd = os.path.join(d, 'sd', 'fdd')
