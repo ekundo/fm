@@ -118,11 +118,16 @@ ri3:    LXI  B,00FFh
 ; Клавиша - прямо из кольца RDS, как её INKEY. Через BIOS (TSKEY) нельзя:
 ; он рисует курсор консоли XOR-ом поверх нашей картинки. Коды - как у T-72:
 ; у RDS «влево-вверх» - 0Bh, СТР - 0Ch, у T-72 - 0Ch и 1Fh.
-R_KEY:  DI
-        MVI  A,20h
-        OUT  10h
-        LHLD DBLK
-        LXI  D,1Fh
+; POVTK (+2Eh) - сколько кадров клавишу держат: RDS повторяет её с 50, это 1 с.
+; Не даём счётчику быть меньше KRRDS - остаётся 0,3 с, как у T-72 (os-t72.asm).
+R_KEY:  CALL SCRADR             ; HL - +19h
+        LXI  D,2Eh-19h
+        DAD  D                  ; POVTK
+        MVI  A,KRRDS-1
+        CMP  M
+        JC   rk0
+        MVI  M,KRRDS
+rk0:    LXI  D,1Fh-2Eh
         DAD  D                  ; KEYCNT
         MOV  A,M
         ORA  A
@@ -140,9 +145,7 @@ R_KEY:  DI
         MVI  B,0
         DAD  B
         MOV  B,M
-rk1:    MVI  A,WIN
-        OUT  10h
-        EI
+rk1:    CALL SCREND
         MOV  A,B
         CPI  0Ch
         JNZ  rk2
@@ -221,11 +224,11 @@ SCREND: MVI  A,WIN
         OUT  10h
         EI
         RET
-SCRADR: DI
+SCRADR: LXI  D,19h
+scra1:  DI
         MVI  A,20h
         OUT  10h
         LHLD DBLK
-        LXI  D,19h
         DAD  D
         RET
 
@@ -351,14 +354,8 @@ rc2:    MOV  M,C
         JNZ  rc1
         JMP  SCREND
 ; DI, окно - на ОЗУ ОС, HL - SETCOL (+3) блока данных.
-SCRWIN: DI
-        MVI  A,20h
-        OUT  10h
-        LHLD DBLK
-        INX  H
-        INX  H
-        INX  H
-        RET
+SCRWIN: LXI  D,3
+        JMP  scra1
 
 R_UNRG: MVI  C,80h
         MVI  B,12

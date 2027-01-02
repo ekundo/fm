@@ -96,7 +96,16 @@ T_INIT: CALL te0                ; PALSET - 0 с загрузки: драйвер
 ; Клавиша мимо БДОС: F81B - FFh, если нет (через БДОС теряется Ф1 и
 ; работают ^S, ^C). FFC6 - признак «пора мигнуть курсором», его ставит
 ; прерывание; при опросе F81B рисовал бы курсор поверх нашей картинки.
+; FFB0 - сколько кадров клавишу держат: T-72 повторяет её с 24, это 0,5 с. Не
+; даём счётчику быть меньше KRT72 - остаётся 0,3 с. Частота повтора прежняя,
+; сам счётчик T-72 сбрасывает, когда клавишу отпустили.
 T_KEY:  DI                      ; иначе прерывание между сбросом и проверкой
+        LXI  H,0FFB0h
+        MVI  A,KRT72-1
+        CMP  M
+        JC   tky1
+        MVI  M,KRT72
+tky1:
         XRA  A                  ; FFC6 (раз в 8 кадров) рисовало курсор T-72
         STA  0FFC6h             ; поверх FM; опрос (FE57) начинается с EI, и
         JMP  0F81Bh             ; FFC6 он читает раньше, чем пустит прерывание
@@ -166,10 +175,8 @@ pi1:    MOV  A,C
         POP  B
         POP  H
         POP  PSW
-        PUSH H
-        LHLD PLAIN
-        XTHL
-        RET
+        JMP  0                  ; операнд - обычное прерывание
+PLAIN   EQU  $-2
 
 ; Палитру ставили - вернуть системную: «ЭСК P фон знак» консолью, T-72
 ; заново грузит её из FFBF/FFC0.
@@ -216,7 +223,7 @@ T_SSCR: STA  0FFABh
 T_RUN:  MOV  A,B
         CPI  2
         JZ   trscr
-        STA  RUNRET
+        PUSH PSW                ; 0 - без возврата
         LXI  D,0DF15h           ; знаки
         MVI  B,0
 tr1:    MOV  A,M
@@ -235,7 +242,7 @@ tr2:    MVI  A,0Dh
         STA  0DF14h
         CALL rhome
         LXI  H,RHK1
-        LDA  RUNRET
+        POP  PSW
         ORA  A
         JNZ  tr4
         LXI  H,RHK0             ; без возврата (CO 2066)
@@ -246,10 +253,8 @@ RHK0:   PUSH H
         SHLD 0C05Dh
         POP  H
         RET
-RUNRET: .db  1
-RHK1:   PUSH H
-        LXI  H,0C713h           ; ввод строки - на место
-        SHLD 0C05Dh
+RHK1:   CALL RHK0               ; ввод строки - на место
+        PUSH H
         CALL trs2               ; DA31: JMP DF63
         POP  H
         RET
@@ -426,6 +431,5 @@ ths3:   ANI  0Fh
         RET
 
 PALSET: .db  0
-PLAIN:  .dw  0
 PALT:   .ds  16
         END
