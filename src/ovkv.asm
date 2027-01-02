@@ -4,7 +4,9 @@
 ; Платы, карты или запроса нет - всё, как раньше, только в FM.SWP.
 ;
 ; state   - запись STREC (128 байт, признак «вернёмся» нулём) и сумма истории (2);
-; history - 8 записей HREC (1 КБ).
+; history - 8 записей HREC (1 КБ);
+; menu    - запись MMREC (128 байт): место в меню «2». Есть, только пока его не
+;           открыли: место - на один раз.
 ; Плата главнее FM.SWP: они расходятся, только если C: откатился. После запуска
 ; программы (признак «вернёмся») FM читает FM.SWP: его он записал только что.
 
@@ -12,7 +14,8 @@
         ORG  OVLWIN
         JMP  kvload             ; 0 - старт: state с платы - в FM.SWP, потом STLOAD и HLOAD
         JMP  kvsave             ; 1 - после STSAVE: из FM.SWP - на плату
-        JMP  kvhist             ; 2 - после первого кадра: история с платы
+        JMP  kvhist             ; 2 - после первого кадра: место в меню и история с платы
+        JMP  kvforg             ; 3 - меню открыли: место на плате забыть
 
 HSIZE   EQU  1024
 KSIZE   EQU  130
@@ -47,6 +50,7 @@ kvhist: LDA  STRET
         RNZ
         CALL kvopn
         RC
+        CALL kmenu
         CALL kgets
         JC   kh8
         CALL khsum              ; суммы сошлись - та же
@@ -74,11 +78,52 @@ kvhist: LDA  STRET
         CALL HLOAD
 kh8:    JMP  vcclos
 
+; Место в меню с платы - в FM.SWP. Ключа нет - забыть и то, что в FM.SWP: оно из
+; образа C:. Карта не ответила - не трогать.
+kmenu:  LXI  H,tkmnu
+        CALL kopen
+        JC   km1
+        LXI  D,128
+        CALL keq
+        RNZ
+        LXI  H,kbuf
+        CALL kread
+        RC
+        JMP  km2
+km1:    LDA  hvr
+        CPI  13
+        RNZ
+        XRA  A
+        STA  kbuf
+km2:    LXI  H,kbuf
+        LXI  D,MMREC
+        MVI  B,1
+        JMP  SWWR
+
+kvforg: CALL kvopn
+        RC
+        LXI  H,tkmnu
+        MVI  A,5                ; DEL
+        CALL kname
+        JMP  vcclos
+
 kvsave: LDA  SWOK               ; подкачки нет - сохранять нечего
         ORA  A
         RZ
         CALL kvopn
         RC
+        XRA  A
+        STA  kbuf
+        LXI  H,kbuf
+        LXI  D,MMREC
+        MVI  B,1
+        CALL SWRD
+        LDA  kbuf
+        CPI  'M'
+        LXI  H,tkmnu
+        LXI  D,128
+        LXI  B,kbuf
+        CZ   kwrite
         CALL khsum              ; DE - сумма истории
         XCHG
         SHLD ksw+128
@@ -364,6 +409,7 @@ kw5:    MVI  A,4                ; SAVE
 
 tksta:  .db  'file.manager/state',0
 tkhis:  .db  'file.manager/history',0
+tkmnu:  .db  'file.manager/menu',0
 kptr:   .dw  0
 kcnt:   .dw  0
 klen:   .dw  0

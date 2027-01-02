@@ -3,7 +3,8 @@
 ;
 ; FM.MNU: строки до ВК (за ВК - ещё байт, ПС). Строка, у которой второй знак
 ; «)», - пункт; первый знак - его клавиша. Прочие строки - команды пункта.
-; Строка «0)» - последний пункт и конец. Команда одна - запуск с возвратом;
+; Строка «0)» - конец меню; на экране она первая (своё у FM), а курсор при
+; открытии - на пункте под ней. Команда одна - запуск с возвратом;
 ; ни одной или больше - пакет C:FM.BAT, запуск «<FM.BAT» с C:, пользователь 0
 ; (вернуться и стереть FM.BAT должен сам пакет). В командах «!.!» - D:ИМЯ.ТИП,
 ; «!» - D:ИМЯ файла под курсором; «X:» в начале - диск, где нашлась
@@ -56,7 +57,6 @@ MBLANK  EQU  WBUF+2F90h         ; пустая запись каталога - �
 MFNAM   EQU  WBUF+2FA0h         ; «@FDD»: «A:ИМЯ» и 0; «/» - загрузка, 0 - файла нет
 MFLET   EQU  MFNAM+12           ; «@FDD» поставила образ: диск + 1
 MIPTR   EQU  MTAB+2*MNTAB       ; где в MFILE заголовок пункта, слова
-MMREC   EQU  265                ; запись FM.SWP: место в меню (128 байт с MSAV)
 ; Где мы в меню - тоже в WBUF (переживает Ф2). Запись уровня - MOFF, MCURF,
 ; MDSK, MTITL, MCUR, MTOP подряд (MLVL байт); MSTK - записи уровней выше.
 MSAV    EQU  WBUF+1CFFh         ; 'M' - место записано
@@ -65,7 +65,7 @@ MOFF    EQU  MDEP+1             ; начало раздела - смещение
 MCURF   EQU  MDEP+3             ; имя файла меню (8 знаков)
 MDSK    EQU  MDEP+11            ; где он: 0 - искать, FFxxh - диск xx, иначе дискета НЖМД
 MTITL   EQU  MDEP+13            ; имя раздела в шапку (до 10 знаков и 0)
-MCUR    EQU  MDEP+24            ; пункт под курсором, с 0
+MCUR    EQU  MDEP+24            ; пункт под курсором; 0 - «0)»
 MTOP    EQU  MDEP+25            ; первый видимый пункт
 MLVL    EQU  25
 MSTK    EQU  MDEP+1+MLVL        ; 4 уровня
@@ -87,6 +87,8 @@ mmenu:  XRA  A
         JNZ  mmn1
         XRA  A                  ; место - на один раз
         CALL mmwr
+        MVI  B,3                ; и на плате
+        CALL KVCALL
         LDA  MDEP
         CPI  5
         JNC  mmn1
@@ -497,9 +499,10 @@ mfrsh:  XRA  A
         STA  MDEP
         STA  MTITL
         LXI  H,0
-        SHLD MCUR
         SHLD MOFF
         SHLD MDSK
+        INX  H                  ; курсор - под «0)», MTOP = 0
+        SHLD MCUR
         LXI  H,tfm
         LXI  D,MCURF
         MVI  B,8
@@ -623,7 +626,7 @@ mpush:  CALL mlvl
         LXI  H,MOFF
         MVI  B,MLVL
         CALL CPYB
-        LXI  H,0
+        LXI  H,1
         SHLD MCUR
         LXI  H,MDEP
         INR  M
@@ -1107,12 +1110,17 @@ mt0:    MVI  M,0
         INX  H
         DCR  B
         JNZ  mt0
-        XRA  A
-        STA  MNI
         CALL msecp
         SHLD mptr
-        LXI  H,MTAB-2           ; до первого пункта - «перед таблицей»
+        LXI  H,MTAB             ; место 0 - «0)»; пока её нет - та, что в конце файла
+        MVI  M,'0'
         SHLD mtp
+        LHLD MFEND
+        INX  H
+        INX  H
+        SHLD MIPTR
+        MVI  A,1
+        STA  MNI
 mt1:    LHLD mptr
         PUSH H
         CALL mgetl
@@ -1121,6 +1129,9 @@ mt1:    LHLD mptr
         LDA  MLINE+1
         CPI  ')'
         JNZ  mt3
+        LDA  MLINE
+        CPI  '0'
+        JZ   mt4
         LHLD mtp                ; пункт
         INX  H
         INX  H
@@ -1142,18 +1153,17 @@ mt1:    LHLD mptr
         POP  H
         LDA  MLINE
         MOV  M,A
-        CPI  '0'
-        RZ
         JMP  mt1
+mt4:    MOV  H,B                ; «0)» - конец; видна первой
+        MOV  L,C
+        SHLD MIPTR
+        RET
 mt3:    CALL mfilt              ; команда для другой ОС - не в счёт
         JC   mt1
         LHLD mtp                ; команда - пункту
-        LXI  D,MTAB
         MOV  A,L
-        SUB  E
-        MOV  A,H
-        SBB  D
-        JC   mt1                ; до первого пункта - не в счёт
+        CPI  MTAB & 0FFh
+        JZ   mt1                ; до первого пункта - не в счёт
         INX  H
         INR  M
         JMP  mt1
